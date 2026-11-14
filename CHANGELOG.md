@@ -4,6 +4,40 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.3.7 - 2026-11-14
+
+### Added
+
+- **Modular Class Cooldowns HUD (`SuperSwingTimer_CooldownHUD.lua` / `/sst cd`).** Added a dedicated centered dynamic cooldown group anchored **4 px below `ns.playerPowerBar`** (with automatic fallback to `ns.hunterCastBar` / `ns.rangedBar` / `ns.ohBar` / `ns.mhBar` and optional Detached Move Mode dragging). Displays crisp **25×25 px** icons with **0 px** horizontal spacing and balanced centering (`-25 / 0 / +25` for 3 icons, configurable up to 8 per row).
+- **Dynamic Known-Only Filtering & Rank/Override Deduplication.** Discovers only abilities your character currently knows (`C_SpellBook.IsSpellKnownOrInSpellBook`, `IsPlayerSpell`, `IsSpellKnown`, plus talent/rune overrides via `FindSpellOverrideByID` / `C_Spell.GetOverrideSpell`), refreshing automatically on `SPELLS_CHANGED`, `LEARNED_SPELL_IN_TAB`, `PLAYER_TALENT_UPDATE`, `PLAYER_LEVEL_UP`, and `RUNE_UPDATED`. Includes **Arcane Shot** alongside **Aimed Shot** and **Multi-Shot** for Hunters, plus curated rotational/defensive/utility cooldowns across all 9 classes.
+- **Inverted Dark-to-Light Swipe & 5-Second Expiring Gold Glow.** Cooldown icons use `SetReverse(false)` with an obsidian cooldown swipe (`0, 0, 0, 0.82`)—opposite the buff/debuff icons—so abilities start dark on cooldown and brighten clockwise as recovery approaches. In the final 5 seconds (`cooldownHudGlowSeconds`), icons trigger a gold ready glow via secret-safe `C_CurveUtil.CreateCurve()` + `C_Spell.GetSpellCooldownDuration(id, true)` on WoW Forever (`16001`) or edge-triggered `ns.Glow.SetIcon` + GCD filtering on Classic Era/SoD (`11509`), TBC Anniversary (`20506`), and Titanforge WotLK (`38002`).
+- **Obsidian Studio Settings Dashboard (`800w x 1100h`).** Rebuilt `SuperSwingTimerConfigPanel` into an `800×1100` sidebar studio modeled after the addon's logo palette (`#16181A` chassis, `#101215` sidebar rail, `#1D1D1F` flat cards blending cleanly with the logo art, `#07D8FF` electric cyan active accents, `#7A5C30` bronze borders, `#2ED173` unlocked/pass indicators, and `#F23329` crimson alerts).
+- **9 Organized Sidebar Tabs & Cross-Tab Live Search.** Split all configuration settings into **Overview & Bars** (`general`), **Sizing & Layout** (`sizing`), **Textures & Spark** (`visuals`), **Colors & Seals** (`colors`), **Class Modules** (`class`), **Class Cooldowns** (`cooldowns`), **Forever & SoD** (`forever`), **Diagnostics** (`diagnostics`), and **Reset & Info** (`reset`). Typing in the sidebar search box filters matching options across every tab with gold `(n)` match count badges.
+- **Enterprise Diagnostics Console & Alerting (`SuperSwingTimer_Diag.lua`, `/sst diag ui`).** Embedded a live Diagnostics Console inside the dashboard (defaulting to **Full** view) with severity-colored KPIs (`Checks`, `Errors`, `Taint`, `Warnings`, `Profiler`), **Compact**, **Full**, **Errors/Warn**, **Export MD**, **Run Tests**, **Profile 10s**, and **Clear** controls. Added dedicated `timers`, `warnings`, and `taints` checks alongside enriched `client`, `addon`, `secrets`, `cooldownHud` (including known spell list and pixel/gap geometry), and `events` telemetry.
+- **Lightweight Blizzard AddOns Launcher Canvas (`SuperSwingTimerBlizzardOptionsPanel`).** Kept **Super Swing Timer** registered cleanly inside **Menu → Options → AddOns** with `/sst` usage instructions, **Open Dashboard (`/sst`)**, **Diagnostics (`/sst diag`)**, **Unlock & Move Bars**, **Reset All Defaults**, and a synced bar-lock toggle.
+- **Logo Assets for High-DPI Crispness (`Media\Logo_128.tga` & `Media\Logo_64.tga`).** Generated mip-clean 128×128 and 64×64 uncompressed TGA versions of `Logo.tga` for the dashboard header, Blizzard AddOns canvas, and Reset & Info hero card.
+- **Previously Unexposed Settings Wired Into UI.** Added full UI controls for Class Cooldowns (anchor mode, ready visibility, hide OOC, 25×25 icon size, spacing, Y-gap below Power Bar, max per row, OOC alpha, 5s glow toggle/window, countdown numbers, charges badge, desaturation, category filters, per-spell toggles with `[Known]` badges), Paladin twist padding controls, Judgement & Seal of Vengeance bars, per-seal MH bar colors, GCD ticker alpha/color (`gcdTickerColor`), Forever aura toggles (`showForeverDebuffIcons`, `showForeverStanceIcon`, `foreverDebuffIconSize`), Hunter Rapid Fire & Warrior Shield Block & Shaman Flame Shock bars, and weave spark/triangle layers and dimensions.
+
+### Changed
+
+- **Four-Family Client Isolation & Secret-Safe API Wrapping.** Formally separated `Classic Era + SoD` (`11509`), `TBC Anniversary` (`20506`), `Titanforge WotLK` (`38002`), and `WoW Forever` (`16001`) via explicit client flags (`ns.clientFamily`, `ns.isClassicEra`, `ns.isSoD`, `ns.isTBC`, `ns.isTitanforge`, `ns.isForever`) while passing `issecretvalue` / `canaccessvalue` / `canaccesstable` / `canaccesssecrets` and secret Duration/Curve APIs cleanly without breaking Classic clients.
+- **Responsive `800×1100` Scaling & Slash Navigation.** `ns.ApplyConfigPanelResponsiveSize` preserves logical `800×1100` dimensions and scales smoothly (`0.50`–`1.0`) when viewport height is below `1124px`. Slash commands now accept `/sst <tab>` (including `/sst cd`, `/sst cooldowns`, `/sst diagnostics`), `/sst diag ui`, `/sst diag warnings`, and refresh open dashboard controls on `/sst glow` or `/sst reset`.
+
+### Fixed
+
+- **Lua Warning, Taint Block, and Dashboard KPI Reporting (`SuperSwingTimer_Diag.lua`).** Fixed `LUA_WARNING` event parsing to support Blizzard's 2-argument `(warnType, warningText)` signature as well as 1-argument warnings, guarded optional diagnostic event registration in `pcall`, added `D.EnsureInstalled()` re-chaining on `PLAYER_ENTERING_WORLD`, added per-signature rate-limited chat alerts for SST errors/warnings/taints (instead of silently suppressing everything after the first error), and populated `D.GetSummary()` with `client`, `taintCount`, `luaWarnings`, `warningCount`, and `profiling` so the Diagnostics KPI bar displays live counts instead of `0`.
+- **`gcdTickerColor` Synchronization & Factory Reset Version Preservation.** Updating **GCD Ticker Bar Color** updates both `db.colors.gcdTickerColor` and legacy alias `db.colors.gcdTicker` plus the live ticker bar immediately; `ns.ResetConfigDefaults()` preserves `db.version` (`ns.DB_CURRENT_VERSION = 70`).
+- **Weave Spark Layer, Cooldown Spacing `0px` Scaling & `wowlua_ls` Nil-Safety.** Fixed `RefreshAllVisualSubsystems` and Weave Spark controls to call `ns.GetWeaveSparkLayer()`, prevented `ns.Scale(0)` truthy-fallback from inflating 0px cooldown icon spacing, and eliminated `need-check-nil` and signature warnings flagged by `wowlua_ls`.
+
+### Performance
+
+- **Power Bar & Paladin Seal Zone State Caching (`SuperSwingTimer_ClassMods.lua`).** Cached `ns.UpdatePowerBarAnchor` layout geometry (`_lastAnchor`, `_lastAnchorW`, `_lastAnchorH`), `sealZone:SetColorTexture` state (`_lastColorKey`), and `ApplyDruidEnergyTickColor` RGBA state to eliminate redundant frame re-layouts and color writes when unchanged.
+
+### Notes
+
+- Database schema incremented through `ns.DB_CURRENT_VERSION = 70` (`v68` Cooldown HUD defaults, `v69` flush `25×25px` / `0px`-spaced cooldown icons, `v70` tighter `4px` Y-gap below Power Bar — preserving any player-customized values).
+- TOC `## Version: v0.3.7`, `ns.GetDisplayVersion()` fallback in `SuperSwingTimer_Constants.lua`, and headless mock metadata in `run_tests.lua` bumped to `v0.3.7`.
+
 ## v0.3.6 - 2026-11-14
 
 ### Changed

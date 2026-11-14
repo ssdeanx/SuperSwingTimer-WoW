@@ -34,7 +34,8 @@ local _, ns = ...
 -- 1. Client detection
 -- ============================================================
 local function IsForeverClient()
-    return type(ns.HasNativeSwingTimer) == "function" and ns.HasNativeSwingTimer() == true
+    return (ns.IsForeverClient and ns.IsForeverClient())
+        or (type(ns.HasNativeSwingTimer) == "function" and ns.HasNativeSwingTimer() == true)
 end
 
 ns.isForever = IsForeverClient()
@@ -139,7 +140,7 @@ end
 --  @param spellID (number) aura spell ID
 --  @return (table|nil) { spellID, stacks, duration, expirationTime }
 function ns.GetForeverPlayerAura(spellID)
-    if not ns.isForever or type(spellID) ~= "number" then
+    if not IsForeverClient() or type(spellID) ~= "number" then
         return nil
     end
     local cUnitAuras = GetGlobal("C_UnitAuras")
@@ -153,7 +154,12 @@ function ns.GetForeverPlayerAura(spellID)
         return nil
     end
     local ok, auraData = pcall(cUnitAuras.GetPlayerAuraBySpellID, spellID)
-    if not ok or type(auraData) ~= "table" or ns.IsSecretValue(auraData) then
+    if not ok or not ns.CanAccessTable(auraData) or ns.IsSecretValue(auraData) then
+        return nil
+    end
+    if not ns.CanAccessAllValues(
+        auraData.spellId, auraData.applications, auraData.duration, auraData.expirationTime
+    ) then
         return nil
     end
     if ns.IsSecretValue(auraData.spellId) or ns.IsSecretValue(auraData.applications)
@@ -1063,10 +1069,11 @@ end
 --  @param auraFrame (Frame|nil) Anchored AuraButton
 --  @return (number) Plain frame level for the overlay
 local function ResolveGlowOverlayLevel(auraFrame)
-    if not (auraFrame and auraFrame.GetFrameLevel) then
+    local getFrameLevel = auraFrame and auraFrame.GetFrameLevel
+    if type(getFrameLevel) ~= "function" then
         return FOREVER_GLOW_FALLBACK_LEVEL
     end
-    local ok, level = pcall(auraFrame.GetFrameLevel, auraFrame)
+    local ok, level = pcall(getFrameLevel, auraFrame)
     if not ok then
         return FOREVER_GLOW_FALLBACK_LEVEL
     end
@@ -1842,12 +1849,14 @@ local function GetActiveShapeshiftTexture()
         return nil
     end
     local okNum, numForms = pcall(getNumForms)
-    if not okNum or ns.IsSecretValue(numForms) or type(numForms) ~= "number" or numForms <= 0 then
+    if not okNum or not ns.CanAccessValue(numForms) or ns.IsSecretValue(numForms)
+        or type(numForms) ~= "number" or numForms <= 0 then
         return nil
     end
     for i = 1, numForms do
         local ok, texture, isActive = pcall(getFormInfo, i)
-        if ok and not ns.IsSecretValue(isActive) and isActive == true
+        if ok and ns.CanAccessAllValues(texture, isActive)
+            and not ns.IsSecretValue(isActive) and isActive == true
             and not ns.IsSecretValue(texture) and texture and texture ~= QUESTION_MARK_ICON then
             return texture
         end
@@ -1898,7 +1907,7 @@ local function UpdateLeftStanceIcon(bar)
     local slotPlainShown = false
     if state.stanceSlot and state.stanceSlot.IsShown then
         local slotShownOk, slotIsShown = pcall(state.stanceSlot.IsShown, state.stanceSlot)
-        if slotShownOk and not ns.IsSecretValue(slotIsShown) and slotIsShown == true then
+        if slotShownOk and ns.CanAccessValue(slotIsShown) and not ns.IsSecretValue(slotIsShown) and slotIsShown == true then
             slotPlainShown = true
         end
     end
@@ -1949,7 +1958,7 @@ function ns.IsForeverDebuffRowPopulated(probeOk, height)
     if not probeOk then
         return false
     end
-    if ns.IsSecretValue(height) then
+    if not ns.CanAccessValue(height) or ns.IsSecretValue(height) then
         return true
     end
     return type(height) == "number" and height > 1

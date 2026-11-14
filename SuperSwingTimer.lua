@@ -1194,6 +1194,62 @@ local function MigrateDB(targetDb)
                     db.foreverDebuffIconSize = 30
                 end
             end
+        },
+        {
+            version = 68,
+            apply = function (db)
+                if db.showCooldownHud == nil then db.showCooldownHud = true end
+                if not db.cooldownHudAnchorMode then db.cooldownHudAnchorMode = "below_power" end
+                if db.cooldownHudIconSize == nil then db.cooldownHudIconSize = 32 end
+                if db.cooldownHudIconSpacing == nil then db.cooldownHudIconSpacing = 6 end
+                if db.cooldownHudGap == nil then db.cooldownHudGap = 10 end
+                if db.cooldownHudMaxPerRow == nil then db.cooldownHudMaxPerRow = 8 end
+                if db.cooldownHudShowReady == nil then db.cooldownHudShowReady = true end
+                if db.cooldownHudShowGlow == nil then db.cooldownHudShowGlow = true end
+                if db.cooldownHudGlowSeconds == nil then db.cooldownHudGlowSeconds = 5 end
+                if db.cooldownHudDesaturateOnCd == nil then db.cooldownHudDesaturateOnCd = false end
+                if db.cooldownHudShowNumbers == nil then db.cooldownHudShowNumbers = true end
+                if db.cooldownHudShowCharges == nil then db.cooldownHudShowCharges = true end
+                if db.cooldownHudHideOoc == nil then db.cooldownHudHideOoc = false end
+                if db.cooldownHudOocAlpha == nil then db.cooldownHudOocAlpha = 0.75 end
+                if type(db.cooldownHudShowCategories) ~= "table" then
+                    db.cooldownHudShowCategories = { offensive = true, defensive = true, utility = true }
+                else
+                    if db.cooldownHudShowCategories.offensive == nil then db.cooldownHudShowCategories.offensive = true end
+                    if db.cooldownHudShowCategories.defensive == nil then db.cooldownHudShowCategories.defensive = true end
+                    if db.cooldownHudShowCategories.utility == nil then db.cooldownHudShowCategories.utility = true end
+                end
+                if type(db.cooldownHudDisabledSpells) ~= "table" then
+                    db.cooldownHudDisabledSpells = {}
+                end
+                db.positions = db.positions or {}
+                if not db.positions.cooldownHud then
+                    db.positions.cooldownHud = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -165 }
+                end
+            end
+        },
+        {
+            version = 69,
+            apply = function (db)
+                -- Tighten Cooldown HUD defaults to flush 25x25 icons with 0px gap,
+                -- leaving any player-chosen custom values untouched.
+                if db.cooldownHudIconSize == nil or db.cooldownHudIconSize == 32 then
+                    db.cooldownHudIconSize = 25
+                end
+                if db.cooldownHudIconSpacing == nil or db.cooldownHudIconSpacing == 6 then
+                    db.cooldownHudIconSpacing = 0
+                end
+            end
+        },
+        {
+            version = 70,
+            apply = function (db)
+                -- Align Cooldown HUD vertical gap with the 4px bar stack beneath the power bar,
+                -- leaving any player-chosen custom gap untouched.
+                if db.cooldownHudGap == nil or db.cooldownHudGap == 10 then
+                    db.cooldownHudGap = 4
+                end
+            end
         }
     }
 
@@ -1210,7 +1266,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 67
+ns.DB_CURRENT_VERSION = 70
 
 -- ============================================================
 -- Initialization
@@ -1272,6 +1328,11 @@ local function OnAddonLoaded()
     ns.ApplyBarBorderColor(SuperSwingTimerDB.barBorderColor or ns.DB_DEFAULTS.barBorderColor)
     ns.ApplyBarBorderSize(SuperSwingTimerDB.barBorderSize or ns.DB_DEFAULTS.barBorderSize)
 
+    -- Create centered Class Cooldowns HUD below power bar
+    if ns.InitCooldownHUD then
+        ns.InitCooldownHUD()
+    end
+
     -- Create config panel (hidden)
     ns.InitConfig()
     if ns.ApplyBlizzardSwingTimerVisibility then
@@ -1304,6 +1365,7 @@ RegisterSlashCommands = function ()
             SuperSwingTimerDB.showGlowEffects = enable
             if ns.Glow and ns.Glow.Refresh then ns.Glow.Refresh() end
             if ns.RefreshForeverAuraGlows then ns.RefreshForeverAuraGlows() end
+            if ns.panel and ns.panel.RefreshAll then ns.panel.RefreshAll() end
             print("|cff00ccffSuper Swing Timer:|r Glow effects " .. (enable and "enabled." or "disabled."))
         elseif msg == "reset" then
             local ok, err = pcall(ns.ResetConfigDefaults)
@@ -1332,6 +1394,7 @@ RegisterSlashCommands = function ()
                 ns.barTestActive = false
                 ns.barTestStartTime = nil
                 if ns.HideBarPreview then ns.HideBarPreview() end
+                if ns.RefreshCooldownHUD then ns.RefreshCooldownHUD() end
                 print("|cff00ccffSuper Swing Timer:|r Test preview stopped.")
             else
                 if ns.StartBarTestPreview then
@@ -1341,15 +1404,33 @@ RegisterSlashCommands = function ()
                 end
                 print("|cff00ccffSuper Swing Timer:|r Test preview running (20s). Type |cff00ff00/sst test|r to stop early.")
             end
+        elseif msg == "cd" or msg == "cooldown" or msg == "cooldowns" then
+            local ok, err = pcall(ns.ShowDashboard, "cooldowns")
+            if not ok then
+                if ns.Diag and ns.Diag.Record then
+                    pcall(ns.Diag.Record, "config: " .. tostring(err), nil, "slash")
+                end
+                print("|cff00ccffSuper Swing Timer:|r Could not open cooldowns tab: " .. tostring(err))
+            end
+        elseif msg == "general" or msg == "sizing" or msg == "visuals" or msg == "colors"
+            or msg == "class" or msg == "forever" or msg == "diagnostics" then
+            local ok, err = pcall(ns.ShowDashboard, msg)
+            if not ok then
+                if ns.Diag and ns.Diag.Record then
+                    pcall(ns.Diag.Record, "config: " .. tostring(err), nil, "slash")
+                end
+                print("|cff00ccffSuper Swing Timer:|r Could not open dashboard tab: " .. tostring(err))
+            end
         elseif msg == "help" then
             print("|cff00ccffSuper Swing Timer (/sst):|r")
             print("  |cff888888Aliases: /sst, /stt, /super, /superswingtimer, /swang|r")
-            print("  |cff00ff00/sst|r - Open/close settings panel")
+            print("  |cff00ff00/sst|r - Open/close settings dashboard (800x1100)")
+            print("  |cff00ff00/sst <tab>|r - Open tab (general, sizing, visuals, colors, class, cooldowns, forever, diagnostics)")
             print("  |cff00ff00/sst move|r or |cff00ff00/sst unlock|r - Unlock bars and show reposition anchors")
             print("  |cff00ff00/sst lock|r - Lock bars in current position")
             print("  |cff00ff00/sst test|r - Toggle test bars preview")
             print("  |cff00ff00/sst glow|r - Toggle LibCustomGlow effects")
-            print("  |cff00ff00/sst diag|r - Diagnostics, recent errors, and export")
+            print("  |cff00ff00/sst diag|r [ui] - Diagnostics in chat or dashboard Diagnostics tab")
             print("  |cff00ff00/sst reset|r - Restore all default settings")
         else
             local ok, err = pcall(ns.ToggleConfig)
@@ -1385,6 +1466,11 @@ local function RegisterUnitEventSafe(targetFrame, event, unit1, unit2)
 end
 ns.RegisterUnitEventSafe = RegisterUnitEventSafe
 
+local function RegisterOptionalEvent(targetFrame, event)
+    if not targetFrame or not targetFrame.RegisterEvent then return end
+    pcall(targetFrame.RegisterEvent, targetFrame, event)
+end
+
 -- Register events conditionally in ADDON_LOADED once class is known
 local function RegisterEvents()
     local cfg = ns.classConfig or {}
@@ -1405,6 +1491,17 @@ local function RegisterEvents()
     frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 
+    -- Class Cooldowns HUD events (known-spell discovery while leveling + live swipe/glow updates)
+    frame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+    frame:RegisterEvent("SPELLS_CHANGED")
+    frame:RegisterEvent("PLAYER_LEVEL_UP")
+    RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+    RegisterOptionalEvent(frame, "SPELL_UPDATE_CHARGES")
+    RegisterOptionalEvent(frame, "LEARNED_SPELL_IN_TAB")
+    RegisterOptionalEvent(frame, "PLAYER_TALENT_UPDATE")
+    RegisterOptionalEvent(frame, "ACTIVE_TALENT_GROUP_CHANGED")
+    RegisterOptionalEvent(frame, "RUNE_UPDATED")
+
     if cfg.melee then
         RegisterUnitEventSafe(frame, "UNIT_AURA", "player", "target")
         frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -1417,10 +1514,6 @@ local function RegisterEvents()
         RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_DELAYED", "player")
         RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_CHANNEL_START", "player")
         RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_CHANNEL_STOP", "player")
-    end
-
-    if cfg.melee and ns.playerClass == "SHAMAN" then
-        frame:RegisterEvent("SPELLS_CHANGED")
     end
 
     if ns.playerClass and POWER_CLASSES[ns.playerClass] then
@@ -1436,7 +1529,6 @@ local function RegisterEvents()
 
     if cfg.ranged then
         RegisterUnitEventSafe(frame, "UNIT_RANGEDDAMAGE", "player")
-        frame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
         frame:RegisterEvent("START_AUTOREPEAT_SPELL")
         frame:RegisterEvent("STOP_AUTOREPEAT_SPELL")
         frame:RegisterEvent("PLAYER_STARTED_MOVING")
@@ -1510,9 +1602,10 @@ frame:SetScript("OnEvent", function (self, event, ...)
         end
     elseif event == "PLAYER_SWING_RANGE_UPDATE" then
         local swingType, isInRange, checksRange = ...
-        if not ns.IsSecretValue(swingType) and swingType ~= nil then
+        if ns.CanAccessValue(swingType) and not ns.IsSecretValue(swingType) and swingType ~= nil then
             ns.swingRangeCache = ns.swingRangeCache or {}
-            if not ns.IsSecretValue(checksRange) and not ns.IsSecretValue(isInRange) and checksRange then
+            if ns.CanAccessAllValues(checksRange, isInRange)
+                and not ns.IsSecretValue(checksRange) and not ns.IsSecretValue(isInRange) and checksRange then
                 ns.swingRangeCache[swingType] = (isInRange == true)
             else
                 ns.swingRangeCache[swingType] = nil
@@ -1527,6 +1620,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
         ns.HandleSpellcastSucceeded(...)
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
             ns.HandleWeavingSpellcast(event, ...)
+        end
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
     elseif event == "UNIT_SPELLCAST_START" then
         if ns.HandleSpellcastStart then
@@ -1748,6 +1844,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
             ns.SyncRangedTimerSpeed(nil, true)
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
+        end
         if ns.playerClass == "HUNTER" and ns.GetAutoShotCooldown then
             if ns.IsHunterRangedPinnedByMovement and ns.IsHunterRangedPinnedByMovement() then
                 if ns.UpdateCastZoneVisual then
@@ -1770,6 +1869,10 @@ frame:SetScript("OnEvent", function (self, event, ...)
                     ns.ApplyVisibility()
                 end
             end
+        end
+    elseif event == "SPELL_UPDATE_CHARGES" then
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
     elseif event == "UNIT_INVENTORY_CHANGED" then
         ns.UpdateOHBar()
@@ -1815,12 +1918,19 @@ frame:SetScript("OnEvent", function (self, event, ...)
         if ns.ClearWeavePreview then
             ns.ClearWeavePreview()
         end
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
+        end
         if ns.SetUpdateEnabled and ns.HasActiveTimers then
             ns.SetUpdateEnabled(ns.HasActiveTimers())
         end
-    elseif event == "SPELLS_CHANGED" then
-        if ns.playerClass == "SHAMAN" and ns.RebuildWeaveSpellCatalog then
+    elseif event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "PLAYER_TALENT_UPDATE"
+        or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "RUNE_UPDATED" then
+        if event == "SPELLS_CHANGED" and ns.playerClass == "SHAMAN" and ns.RebuildWeaveSpellCatalog then
             ns.RebuildWeaveSpellCatalog()
+        end
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
     elseif event == "START_AUTOREPEAT_SPELL" then
         -- Hunter starts auto-shooting
@@ -1872,6 +1982,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
         if ns.UpdatePlayerPowerBar then
             ns.UpdatePlayerPowerBar()
         end
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
+        end
         if ns.playerClass == "WARRIOR" and ns.UpdateWarriorShieldBlockBar then
             ns.UpdateWarriorShieldBlockBar(0, true)
         end
@@ -1886,6 +1999,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
         ns.combatLocked = false
         if ns.UpdatePlayerPowerBar then
             ns.UpdatePlayerPowerBar()
+        end
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
         ns.warriorOverpowerProcUntil = nil
         ns.casting = false

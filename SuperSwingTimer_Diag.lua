@@ -43,7 +43,7 @@ local D = {}
 ns.Diag = D
 
 D.addonName = addonName or "SuperSwingTimer"
-D.maxErrors = 40
+D.maxErrors = 60
 D.errors = {}
 D.errorTotal = 0
 D.errorUnique = 0
@@ -51,6 +51,7 @@ D.lastErrorAt = nil
 D.installed = false
 D.fallbackSlashRegistered = false
 D.profile = nil
+D._chatAlertCount = 0
 
 local COLORS = {
     ok = "|cff44ff44",
@@ -116,14 +117,35 @@ end
 -- @param stack (string|nil) Stack trace
 -- @param source (string|nil) "lua" | "warning" | "taint" | "init" | "slash" | "diag"
 -- @return (table) stored entry
+local function entryKindForSource(sourceKey)
+    if sourceKey == "warning" then return "warning" end
+    if sourceKey == "taint" then return "taint" end
+    return "error"
+end
+
 local function isAttributed(message, stack, source)
-    if source == "init" or source == "slash" or source == "diag" or source == "glow" then
+    if source == "init" or source == "slash" or source == "diag" or source == "glow" or source == "cooldown" then
         return true
     end
-    if tostring(message or ""):find("SuperSwingTimer", 1, true) then
+    local msgLower = tostring(message or ""):lower()
+    if msgLower:find("superswingtimer", 1, true) then
         return true
     end
-    return stack ~= nil and tostring(stack):find("SuperSwingTimer", 1, true) ~= nil
+    if stack ~= nil and tostring(stack):lower():find("superswingtimer", 1, true) ~= nil then
+        return true
+    end
+    return false
+end
+
+local CHAT_ALERT_CAP = 8
+
+local function formatKindTag(kind, useColor)
+    if kind == "taint" then
+        return useColor and (COLORS.fail .. "[TAINT]" .. COLORS.reset) or "[TAINT]"
+    elseif kind == "warning" then
+        return useColor and (COLORS.warn .. "[WARN]" .. COLORS.reset) or "[WARN]"
+    end
+    return useColor and (COLORS.fail .. "[ERROR]" .. COLORS.reset) or "[ERROR]"
 end
 
 function D.Record(message, stack, source)
@@ -131,6 +153,7 @@ function D.Record(message, stack, source)
     local sig = signatureFor(text, stack)
     local stamp = now()
     local sourceKey = source or "lua"
+    local kind = entryKindForSource(sourceKey)
     local attributed = isAttributed(text, stack, sourceKey)
 
     for _, entry in ipairs(D.errors) do
@@ -138,6 +161,7 @@ function D.Record(message, stack, source)
             entry.count = entry.count + 1
             entry.lastSeen = stamp
             entry.attributed = entry.attributed or attributed
+            entry.kind = entry.kind or kind
             if sourceKey ~= entry.source then
                 entry.sources = entry.sources or { [entry.source] = true }
                 entry.sources[sourceKey] = true
@@ -153,6 +177,7 @@ function D.Record(message, stack, source)
         message = text:sub(1, 500),
         stack = stack and tostring(stack):sub(1, 2500) or nil,
         source = sourceKey,
+        kind = kind,
         attributed = attributed,
         count = 1,
         firstSeen = stamp,
@@ -177,18 +202,31 @@ function D.Record(message, stack, source)
     D.errorTotal = D.errorTotal + 1
     D.errorUnique = D.errorUnique + 1
     D.lastErrorAt = stamp
-    if attributed and not D._errorHintShown then
+    if attributed and not entry.notified then
+        entry.notified = true
         D._errorHintShown = true
-        pcall(D.Print, "error captured. Type |cffffffff/stt diag|r for details.")
+        local alertCount = (D._chatAlertCount or 0)
+        if alertCount < CHAT_ALERT_CAP then
+            D._chatAlertCount = alertCount + 1
+            local snippet = firstLine(text)
+            if #snippet > 110 then
+                snippet = snippet:sub(1, 107) .. "..."
+            end
+            local suffix = (D._chatAlertCount == CHAT_ALERT_CAP)
+                and " (alert cap reached; view all in |cffffffff/sst diag errors|r)"
+                or " (|cffffffff/sst diag errors|r)"
+            pcall(D.Print, string_format("%s %s%s", formatKindTag(kind, true), snippet, suffix))
+        end
     end
     return entry
 end
 
 --- Wrap the Blizzard/client error handler so SST can observe errors that
 -- reach the top level without replacing the user's normal error display.
--- Safe to call more than once; the first install wins.
-function D.Install()
-    if D.installed then return true end
+-- Safe to call more than once; pass forceRewrap=true to re-chain if another
+-- addon replaced seterrorhandler later in load order.
+function D.Install(forceRewrap)
+    if D.installed and not forceRewrap then return true end
     local getHandler = rawget(_G, "geterrorhandler")
     local setHandler = rawget(_G, "seterrorhandler")
     if type(getHandler) ~= "function" or type(setHandler) ~= "function" then
@@ -199,10 +237,19 @@ function D.Install()
     if not ok or type(current) ~= "function" then
         current = nil
     end
+    if current and current == D.wrapper then
+        D.installed = true
+        return true
+    end
 
     local function wrapper(message)
-        pcall(D.Record, message, safeStack(3), "lua")
-        if current then
+        if D._activeErrorMessage ~= message then
+            local prev = D._activeErrorMessage
+            D._activeErrorMessage = message
+            pcall(D.Record, message, safeStack(3), "lua")
+            D._activeErrorMessage = prev
+        end
+        if current and current ~= wrapper then
             pcall(current, message)
         end
     end
@@ -213,6 +260,17 @@ function D.Install()
     D.wrapper = wrapper
     D.installed = true
     return true
+end
+
+function D.EnsureInstalled()
+    local getHandler = rawget(_G, "geterrorhandler")
+    if type(getHandler) ~= "function" then return false end
+    local ok, current = pcall(getHandler)
+    if ok and D.wrapper and current == D.wrapper then
+        D.installed = true
+        return true
+    end
+    return D.Install(true)
 end
 
 local function getMetadata(field)
@@ -263,6 +321,7 @@ local function projectName()
     end
     return id ~= nil and ("project " .. tostring(id)) or "unknown client"
 end
+D.GetClientDisplayLabel = projectName
 
 local function clientHeader()
     local version, build, _, toc = nil, nil, nil, nil
@@ -293,6 +352,61 @@ local function addCheck(id, label, run)
     CHECKS[#CHECKS + 1] = { id = id, label = label, run = run }
 end
 
+local function collectCaptureCounts()
+    local c = {
+        sstErr = 0, extErr = 0, sstErrSig = 0,
+        sstWarn = 0, extWarn = 0, sstWarnSig = 0,
+        sstTaint = 0, extTaint = 0, sstTaintSig = 0,
+        latestErr = nil, latestWarn = nil, latestTaint = nil,
+    }
+    for _, entry in ipairs(D.errors) do
+        local kind = entry.kind or entryKindForSource(entry.source)
+        local n = entry.count or 1
+        local isSst = (entry.attributed == true)
+        if kind == "warning" then
+            if isSst then
+                c.sstWarn = c.sstWarn + n
+                c.sstWarnSig = c.sstWarnSig + 1
+            else
+                c.extWarn = c.extWarn + n
+            end
+            if not c.latestWarn then c.latestWarn = entry end
+        elseif kind == "taint" then
+            if isSst then
+                c.sstTaint = c.sstTaint + n
+                c.sstTaintSig = c.sstTaintSig + 1
+            else
+                c.extTaint = c.extTaint + n
+            end
+            if not c.latestTaint then c.latestTaint = entry end
+        else
+            if isSst then
+                c.sstErr = c.sstErr + n
+                c.sstErrSig = c.sstErrSig + 1
+            else
+                c.extErr = c.extErr + n
+            end
+            if not c.latestErr then c.latestErr = entry end
+        end
+    end
+    c.totalSst = c.sstErr + c.sstWarn + c.sstTaint
+    c.totalExt = c.extErr + c.extWarn + c.extTaint
+    c.totalWarn = c.sstWarn + c.extWarn
+    c.totalTaint = c.sstTaint + c.extTaint
+    c.totalErr = c.sstErr + c.extErr
+    return c
+end
+
+local function shortSnippet(entry, maxLen)
+    if not entry then return "" end
+    local msg = firstLine(entry.message)
+    local limit = maxLen or 72
+    if #msg > limit then
+        msg = msg:sub(1, limit - 3) .. "..."
+    end
+    return msg
+end
+
 addCheck("client", "client", function()
     local version, build, _, toc = nil, nil, nil, nil
     if type(GetBuildInfo) == "function" then
@@ -300,14 +414,33 @@ addCheck("client", "client", function()
         if ok then version, build, toc = v, b, t end
     end
     if not version then return "skip", "GetBuildInfo unavailable" end
-    return "ok", string_format("%s.%s | %s | toc %s",
-        tostring(version), tostring(build or "?"), projectName(), tostring(toc or "?"))
+    local localeFn = rawget(_G, "GetLocale")
+    local locale = type(localeFn) == "function" and select(2, pcall(localeFn)) or "?"
+    local projId = rawget(_G, "WOW_PROJECT_ID")
+    return "ok", string_format("%s.%s | %s | toc %s | family=%s sod=%s proj=%s locale=%s",
+        tostring(version), tostring(build or "?"), projectName(), tostring(toc or "?"),
+        tostring(ns.clientFamily or "?"), tostring(ns.isSoD == true),
+        tostring(projId or "?"), tostring(locale or "?"))
 end)
 
 addCheck("addon", "addon", function()
     local version = getMetadata("Version")
-    if not version then return "warn", "version metadata unavailable" end
-    return "ok", tostring(version)
+    local db = rawget(_G, "SuperSwingTimerDB")
+    local scale = (type(ns.GetGlobalScale) == "function" and ns.GetGlobalScale()) or (type(db) == "table" and db.globalScale) or 1
+    local locked = (type(ns.AreBarsLocked) == "function" and ns.AreBarsLocked()) or (type(db) == "table" and db.locked == true)
+    local minimal = type(db) == "table" and db.minimalMode == true
+    local barW = ns.BAR_WIDTH or (type(db) == "table" and db.barWidth) or "?"
+    local barH = ns.BAR_HEIGHT or (type(db) == "table" and db.barHeight) or "?"
+    local pwrH = ns.POWER_BAR_HEIGHT or (type(db) == "table" and db.powerBarHeight) or "?"
+    local detail = string_format("%s | db v%s | scale %.2f | lock=%s minimal=%s | bar %sx%s pwr=%s",
+        tostring(version or "v?"),
+        tostring(type(db) == "table" and db.version or "?"),
+        tonumber(scale) or 1,
+        tostring(locked == true),
+        tostring(minimal),
+        tostring(barW), tostring(barH), tostring(pwrH))
+    if not version then return "warn", "version metadata unavailable | " .. detail end
+    return "ok", detail
 end)
 
 addCheck("libs", "libs", function()
@@ -417,10 +550,51 @@ addCheck("secrets", "secrets", function()
     end
 
     local detail = string_format("restrictions=%s | %s", buildFlag, table_concat(samples, " "))
+    local cSec = rawget(_G, "C_Secrets")
+    local canAccess = rawget(_G, "canaccesssecrets")
+    local extra = {}
+    if type(canAccess) == "function" then
+        local ok, v = pcall(canAccess)
+        if ok then extra[#extra + 1] = "canAccess=" .. tostring(v) end
+    end
+    if type(cSec) == "table" then
+        if type(cSec.ShouldCooldownsBeSecret) == "function" then
+            local ok, v = pcall(cSec.ShouldCooldownsBeSecret)
+            if ok then extra[#extra + 1] = "cdSecret=" .. tostring(v) end
+        end
+        if type(cSec.ShouldAurasBeSecret) == "function" then
+            local ok, v = pcall(cSec.ShouldAurasBeSecret)
+            if ok then extra[#extra + 1] = "auraSecret=" .. tostring(v) end
+        end
+    end
+    if #extra > 0 then
+        detail = detail .. " | " .. table_concat(extra, " ")
+    end
     if detail:find("=error", 1, true) then
         return "warn", detail
     end
     return "ok", detail
+end)
+
+addCheck("timers", "timers", function()
+    local timers = ns.timers
+    if type(timers) ~= "table" then
+        return "warn", "ns.timers not initialized"
+    end
+    local function fmtTimer(label, t)
+        if type(t) ~= "table" then return label .. "=nil" end
+        return string_format("%s=%s(%.2fs)", label, tostring(t.state or "?"), tonumber(t.duration) or 0)
+    end
+    local parts = {
+        fmtTimer("MH", timers.mh),
+        fmtTimer("OH", timers.oh),
+        fmtTimer("Rng", timers.ranged),
+        fmtTimer("En", timers.enemy),
+        "combat=" .. tostring(ns.playerInCombat == true),
+        "native=" .. tostring(type(ns.HasNativeSwingTimer) == "function" and ns.HasNativeSwingTimer() or false),
+        "cleuRestricted=" .. tostring(type(ns.IsRestrictedCombatLog) == "function" and ns.IsRestrictedCombatLog() or false),
+    }
+    return "ok", table_concat(parts, " ")
 end)
 
 addCheck("auraGroup", "aura groups", function()
@@ -608,7 +782,17 @@ addCheck("events", "events", function()
     if #missing > 0 then
         return "fail", "missing " .. table_concat(missing, ", ")
     end
-    return "ok", string_format("%d/%d core events", #required, #required)
+    local getHandler = rawget(_G, "geterrorhandler")
+    local okErr, curErr = type(getHandler) == "function" and pcall(getHandler) or false, nil
+    local hookState = (okErr and D.wrapper and curErr == D.wrapper) and "top"
+        or (D.installed and "chained/overridden" or "unhooked")
+    local optEvents = {}
+    for _, ev in ipairs({ "PLAYER_SWING", "COMBAT_LOG_EVENT_UNFILTERED", "SPELL_UPDATE_COOLDOWN", "UNIT_SPELLCAST_SUCCEEDED" }) do
+        if frame:IsEventRegistered(ev) then
+            optEvents[#optEvents + 1] = ev
+        end
+    end
+    return "ok", string_format("%d/%d core | errHook=%s | opt=%d", #required, #required, hookState, #optEvents)
 end)
 
 addCheck("render", "render", function()
@@ -622,6 +806,51 @@ addCheck("render", "render", function()
         return "warn", detail .. " | loop on while idle"
     end
     return "ok", detail
+end)
+
+addCheck("cooldownHud", "cooldownHud", function()
+    if type(ns.GetCooldownHUDState) ~= "function" then
+        return "skip", "Cooldown HUD not loaded"
+    end
+    local db = rawget(_G, "SuperSwingTimerDB") or {}
+    if db.showCooldownHud == false then
+        return "skip", "disabled in config"
+    end
+    local st = ns.GetCooldownHUDState()
+    if not st.initialized then
+        return "warn", "container not initialized yet"
+    end
+    local mode = db.cooldownHudAnchorMode or "below_power"
+    local iconSz = (db.cooldownHudIconSize ~= nil) and db.cooldownHudIconSize or 25
+    local iconSp = (db.cooldownHudIconSpacing ~= nil) and db.cooldownHudIconSpacing or 0
+    local yGap = (db.cooldownHudGap ~= nil) and db.cooldownHudGap or 4
+    local knownLabels = {}
+    if type(st.knownEntries) == "table" then
+        local cap = math.min(#st.knownEntries, 6)
+        for i = 1, cap do
+            local entry = st.knownEntries[i]
+            if type(entry) == "table" then
+                knownLabels[#knownLabels + 1] = tostring(entry.name or entry.key or entry.spellID or "?")
+            end
+        end
+        if #st.knownEntries > cap then
+            knownLabels[#knownLabels + 1] = "+" .. tostring(#st.knownEntries - cap) .. " more"
+        end
+    end
+    local knownText = (#knownLabels > 0) and (" [" .. table_concat(knownLabels, ", ") .. "]") or ""
+    return "ok", string_format(
+        "known=%d%s | visible=%d | %sx%s gap=%s yGap=%s | mode=%s (%s) | ready=%s hideOoc=%s glow=%ss | secret=%s ticker=%s",
+        tonumber(st.knownCount) or 0,
+        knownText,
+        tonumber(st.visibleCount) or 0,
+        tostring(iconSz), tostring(iconSz), tostring(iconSp), tostring(yGap),
+        tostring(mode),
+        tostring(st.lastAnchorSig or "none"),
+        tostring(db.cooldownHudShowReady ~= false),
+        tostring(db.cooldownHudHideOoc == true),
+        tostring(db.cooldownHudGlowSeconds or 5),
+        st.secretMode and "yes" or "no",
+        st.tickerActive and "on" or "idle")
 end)
 
 addCheck("perf", "perf", function()
@@ -690,23 +919,46 @@ addCheck("slash", "slash", function()
 end)
 
 addCheck("errors", "errors", function()
-    if #D.errors == 0 then return "ok", "none captured" end
-    local sstUnique, sstTotal, externalTotal = 0, 0, 0
-    for _, entry in ipairs(D.errors) do
-        if entry.attributed then
-            sstUnique = sstUnique + 1
-            sstTotal = sstTotal + entry.count
-        else
-            externalTotal = externalTotal + entry.count
-        end
+    local c = collectCaptureCounts()
+    if c.sstErr > 0 then
+        return "fail", string_format("%d SST (%d sig)%s | latest: %s",
+            c.sstErr, c.sstErrSig,
+            c.extErr > 0 and (" + " .. tostring(c.extErr) .. " ext") or "",
+            shortSnippet(c.latestErr, 72))
     end
-    if sstUnique > 0 then
-        return "warn", string_format("%d unique / %d total from SST", sstUnique, sstTotal)
+    if c.extErr > 0 then
+        return "warn", string_format("0 SST | %d external | latest: %s",
+            c.extErr, shortSnippet(c.latestErr, 72))
     end
-    if externalTotal > 0 then
-        return "ok", string_format("none from SST (%d external)", externalTotal)
+    return "ok", "0 Lua errors captured"
+end)
+
+addCheck("warnings", "warnings", function()
+    local c = collectCaptureCounts()
+    if c.sstWarn > 0 then
+        return "warn", string_format("%d SST (%d sig)%s | latest: %s",
+            c.sstWarn, c.sstWarnSig,
+            c.extWarn > 0 and (" + " .. tostring(c.extWarn) .. " ext") or "",
+            shortSnippet(c.latestWarn, 72))
     end
-    return "ok", "none captured"
+    if c.extWarn > 0 then
+        return "warn", string_format("0 SST | %d external | latest: %s",
+            c.extWarn, shortSnippet(c.latestWarn, 72))
+    end
+    return "ok", "0 LUA_WARNING captured"
+end)
+
+addCheck("taints", "taints", function()
+    local c = collectCaptureCounts()
+    if c.sstTaint > 0 then
+        return "fail", string_format("%d SST blocked/forbidden | latest: %s",
+            c.sstTaint, shortSnippet(c.latestTaint, 72))
+    end
+    if c.extTaint > 0 then
+        return "warn", string_format("0 SST | %d external blocked/forbidden | latest: %s",
+            c.extTaint, shortSnippet(c.latestTaint, 72))
+    end
+    return "ok", "0 ADDON_ACTION_BLOCKED/FORBIDDEN"
 end)
 
 local function runChecks()
@@ -727,17 +979,35 @@ local function runChecks()
 end
 
 local function formatCheck(check)
-    return string_format("%s %-8s %s", STATUS_TAG[check.status] or STATUS_TAG.skip,
+    return string_format("%s %-12s %s", STATUS_TAG[check.status] or STATUS_TAG.skip,
         check.label or check.id or "?", check.detail or "")
 end
 
-local function summaryLine(results)
+local function countCheckStatuses(results)
+    local okCount, warnCount, failCount, skipCount = 0, 0, 0, 0
+    for _, check in ipairs(results) do
+        if check.status == "ok" then
+            okCount = okCount + 1
+        elseif check.status == "warn" then
+            warnCount = warnCount + 1
+        elseif check.status == "fail" then
+            failCount = failCount + 1
+        else
+            skipCount = skipCount + 1
+        end
+    end
+    return okCount, warnCount, failCount, skipCount
+end
+
+local function summaryLine(results, counts)
     local byId = {}
     for _, check in ipairs(results) do byId[check.id] = check end
 
-    local parts = {}
-    local db = byId.db
-    if db and db.status == "ok" then parts[#parts + 1] = "db " .. db.detail end
+    local okCount, warnCount, failCount = countCheckStatuses(results)
+    local parts = {
+        string_format("checks %d ok/%d warn/%d fail", okCount, warnCount, failCount),
+        string_format("err %d warn %d taint %d", counts.totalErr, counts.totalWarn, counts.totalTaint),
+    }
     local class = byId["class"]
     if class and class.status == "ok" then
         parts[#parts + 1] = string_match(class.detail, "^%S+") or class.detail
@@ -745,7 +1015,7 @@ local function summaryLine(results)
     local perf = byId.perf
     if perf and perf.status == "ok" then parts[#parts + 1] = perf.detail end
     local render = byId.render
-    if render and render.status == "ok" then
+    if render and render.detail then
         local loop = string_match(render.detail, "loop (%S+)") or "?"
         parts[#parts + 1] = "loop " .. loop
     end
@@ -757,12 +1027,21 @@ local function errorLine(entry, showExternal)
     local age = math.max(0, now() - when)
     local ageText = age < 60 and string_format("%ds", math_floor(age + 0.5))
         or string_format("%dm", math_floor(age / 60 + 0.5))
-    local tag = (showExternal and not entry.attributed) and (COLORS.info .. "[external]" .. COLORS.reset .. " ") or ""
+    local kind = entry.kind or entryKindForSource(entry.source)
+    local kindBadge = formatKindTag(kind, true)
+    local ownerTag = ""
+    if showExternal then
+        ownerTag = entry.attributed
+            and (COLORS.accent .. "[SST]" .. COLORS.reset .. " ")
+            or (COLORS.info .. "[ext]" .. COLORS.reset .. " ")
+    elseif not entry.attributed then
+        ownerTag = COLORS.info .. "[external]" .. COLORS.reset .. " "
+    end
     local message = firstLine(entry.message)
     if #message > 160 then
         message = message:sub(1, 157) .. "..."
     end
-    return string_format("%s%sx%d  %s  (%s ago)", tag, COLORS.fail .. "!" .. COLORS.reset,
+    return string_format("%s %sx%d  %s  (%s ago)", kindBadge, ownerTag,
         entry.count, message, ageText)
 end
 
@@ -772,20 +1051,23 @@ end
 function D.BuildReport(mode)
     mode = mode or "compact"
     local results = runChecks()
+    local counts = collectCaptureCounts()
     local lines = {}
 
     local function push(line) lines[#lines + 1] = line end
 
-    push(string_format("%sSST diag%s  %s  |  %s", COLORS.accent, COLORS.reset,
-        tostring(addonVersion()), clientHeader()))
-    push(summaryLine(results))
+    push(string_format("%sSST diag%s  %s  |  %s  |  family %s", COLORS.accent, COLORS.reset,
+        tostring(addonVersion()), clientHeader(), tostring(ns.clientFamily or "?")))
+    push(summaryLine(results, counts))
 
     if mode == "errors" then
+        push(string_format("Totals: %d SST err / %d ext err  |  %d warn  |  %d taint  (buffer %d/%d)",
+            counts.sstErr, counts.extErr, counts.totalWarn, counts.totalTaint, #D.errors, D.maxErrors))
         if #D.errors == 0 then
-            push(STATUS_TAG.ok .. " errors    none captured")
+            push(STATUS_TAG.ok .. " captures    0 errors, 0 warnings, 0 taint blocks captured")
         else
             for _, entry in ipairs(D.errors) do
-                push(errorLine(entry, true) .. " [" .. tostring(entry.source or "lua") .. "]")
+                push(errorLine(entry, true) .. " [src=" .. tostring(entry.source or "lua") .. "]")
                 if entry.stack and entry.stack ~= "" then
                     for stackLine in tostring(entry.stack):gmatch("[^\n]+") do
                         push("    " .. COLORS.info .. stackLine .. COLORS.reset)
@@ -796,55 +1078,63 @@ function D.BuildReport(mode)
         return table_concat(lines, "\n"), lines
     end
 
-    local shown = 0
-    local hidden = 0
-    for _, check in ipairs(results) do
-        local shouldShow = (mode == "full") or (check.status ~= "ok")
-        if shouldShow then
-            if mode == "compact" and shown >= 6 then
-                hidden = hidden + 1
+    if mode == "compact" then
+        local baseline = { client = true, addon = true, timers = true, cooldownHud = true, secrets = true }
+        local hidden = 0
+        local shown = 0
+        for _, check in ipairs(results) do
+            local isIssue = (check.status ~= "ok" and check.status ~= "skip")
+            if isIssue or baseline[check.id] then
+                if not isIssue and shown >= 10 then
+                    hidden = hidden + 1
+                else
+                    push(formatCheck(check))
+                    shown = shown + 1
+                end
             else
-                push(formatCheck(check))
-                shown = shown + 1
+                hidden = hidden + 1
             end
         end
-    end
-    if hidden > 0 then
-        push(COLORS.info .. string_format("... %d more (use /stt diag full)", hidden) .. COLORS.reset)
-    end
-
-    local attributedErrors, externalTotal = {}, 0
-    for _, entry in ipairs(D.errors) do
-        if entry.attributed then
-            attributedErrors[#attributedErrors + 1] = entry
-        else
-            externalTotal = externalTotal + entry.count
+        if hidden > 0 then
+            push(COLORS.info .. string_format("... %d other healthy/skipped check(s) (use /sst diag full)", hidden) .. COLORS.reset)
+        end
+    else
+        for _, check in ipairs(results) do
+            push(formatCheck(check))
         end
     end
 
-    local errorList = attributedErrors
-    if #errorList > 0 then
-        local limit = (mode == "full") and 3 or 2
-        for index = 1, math.min(limit, #errorList) do
-            push(errorLine(errorList[index], false))
+    if #D.errors > 0 then
+        local limit = (mode == "full") and 10 or 5
+        if mode == "full" then
+            push(COLORS.accent .. string_format("--- Captured Issues (%d unique / %d total) ---", #D.errors, D.errorTotal or 0) .. COLORS.reset)
         end
-        if #errorList > limit then
-            push(COLORS.info .. string_format("... %d more error signature(s) (use /stt diag errors)",
-                #errorList - limit) .. COLORS.reset)
+        for index = 1, math.min(limit, #D.errors) do
+            local entry = D.errors[index]
+            push(errorLine(entry, true))
+            if mode == "full" and entry.stack and entry.stack ~= "" then
+                local topFrame = string_match(tostring(entry.stack), "^%s*([^\n]+)")
+                if topFrame then
+                    push("    " .. COLORS.info .. topFrame .. COLORS.reset)
+                end
+            end
         end
-    end
-    if externalTotal > 0 and mode == "full" then
-        push(COLORS.info .. string_format("%d external error(s) from other addons (use /stt diag errors)",
-            externalTotal) .. COLORS.reset)
+        if #D.errors > limit then
+            push(COLORS.info .. string_format("... %d more signature(s) (use /sst diag errors)",
+                #D.errors - limit) .. COLORS.reset)
+        end
+    elseif mode == "full" then
+        push(COLORS.info .. "--- Captured Issues: none (0 errors, 0 warnings, 0 taint blocks) ---" .. COLORS.reset)
     end
 
     if mode == "full" then
-        push(COLORS.info .. string_format("hooks %d | error buffer %d/%d | db current v%s",
+        local profState = (D.profile and D.profile.active) and "ACTIVE" or "Idle"
+        push(COLORS.info .. string_format("hooks %d | buffer %d/%d | db current v%s | profiler %s",
             type(ns.OnUpdateHooks) == "table" and #ns.OnUpdateHooks or 0,
-            #D.errors, D.maxErrors, tostring(ns.DB_CURRENT_VERSION or "?")) .. COLORS.reset)
+            #D.errors, D.maxErrors, tostring(ns.DB_CURRENT_VERSION or "?"), profState) .. COLORS.reset)
     end
 
-    push(COLORS.info .. "/stt diag full | errors | export | clear | test | profile [sec]" .. COLORS.reset)
+    push(COLORS.info .. "/sst diag full | errors | export | clear | test | profile [sec] | ui" .. COLORS.reset)
     return table_concat(lines, "\n"), lines
 end
 
@@ -863,6 +1153,66 @@ function D.Clear()
     D.errorUnique = 0
     D.lastErrorAt = nil
     D._errorHintShown = nil
+    D._chatAlertCount = 0
+    D._loadReported = nil
+    D._activeErrorMessage = nil
+end
+
+--- Strip WoW color escape sequences so diagnostic reports paste cleanly
+--  into Markdown, GitHub issues, or Discord.
+--  @param text (string)
+--  @return (string)
+function D.StripColors(text)
+    if type(text) ~= "string" then
+        return tostring(text or "")
+    end
+    local cleaned = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    return cleaned
+end
+
+--- Summarize live diagnostic checks and captured errors for the Dashboard UI.
+--  @return (table) summary with status ("ok"|"warn"|"fail"), counts, and results
+function D.GetSummary()
+    local results = runChecks()
+    local okCount, warnCount, failCount, skipCount = countCheckStatuses(results)
+    local c = collectCaptureCounts()
+    local status = "ok"
+    if failCount > 0 or c.sstErr > 0 or c.sstTaint > 0 then
+        status = "fail"
+    elseif warnCount > 0 or c.totalWarn > 0 or c.totalExt > 0 or c.totalTaint > 0 then
+        status = "warn"
+    end
+    local client = projectName()
+    return {
+        status = status,
+        okCount = okCount,
+        warnCount = warnCount,
+        failCount = failCount,
+        skipCount = skipCount,
+        sstErrors = c.sstErr,
+        externalErrors = c.totalExt,
+        sstWarnings = c.sstWarn,
+        sstTaints = c.sstTaint,
+        luaWarnings = c.totalWarn,
+        taintCount = c.totalTaint,
+        warningCount = warnCount + c.totalWarn,
+        errorUnique = #D.errors,
+        errorTotal = D.errorTotal or 0,
+        client = client,
+        clientLabel = client,
+        family = ns.clientFamily or "?",
+        profiling = (D.profile ~= nil and D.profile.active == true),
+        version = addonVersion(),
+        results = results,
+    }
+end
+
+--- Build a plain-text Markdown diagnostic report with WoW color codes removed.
+--  @return (string)
+function D.BuildMarkdownExport()
+    local full = D.StripColors(D.BuildReport("full"))
+    local errs = D.StripColors(D.BuildReport("errors"))
+    return "## SuperSwingTimer Diagnostic Bundle\n```text\n" .. full .. "\n\n" .. errs .. "\n```"
 end
 
 -- ============================================================
@@ -914,20 +1264,30 @@ function D.RunTests()
     }
 
     local passed, failed = 0, 0
+    local reportLines = {}
     D.Print("self-test")
+    reportLines[#reportLines + 1] = string_format("%sSST Self-Test Probes%s (%s  |  %s)",
+        COLORS.accent, COLORS.reset, tostring(addonVersion()), clientHeader())
     for _, probe in ipairs(probes) do
         local ok, result = pcall(probe.run)
         if ok and result then
             passed = passed + 1
-            print(string_format("  %s %s", STATUS_TAG.ok, probe.name))
+            local line = string_format("  %s %s", STATUS_TAG.ok, probe.name)
+            print(line)
+            reportLines[#reportLines + 1] = line
         else
             failed = failed + 1
-            print(string_format("  %s %s  %s", STATUS_TAG.fail, probe.name,
-                tostring(not ok and result or "returned false")))
+            local line = string_format("  %s %s  %s", STATUS_TAG.fail, probe.name,
+                tostring(not ok and result or "returned false"))
+            print(line)
+            reportLines[#reportLines + 1] = line
         end
     end
-    print(string_format("  %s %d passed, %d failed", failed == 0 and STATUS_TAG.ok or STATUS_TAG.warn,
-        passed, failed))
+    local summary = string_format("  %s %d passed, %d failed",
+        failed == 0 and STATUS_TAG.ok or STATUS_TAG.warn, passed, failed)
+    print(summary)
+    reportLines[#reportLines + 1] = summary
+    return passed, failed, table_concat(reportLines, "\n")
 end
 
 -- ============================================================
@@ -1116,7 +1476,7 @@ local function handleSlashInner(text)
     sub = string_match(sub, "^%s*(.-)%s*$") or sub
     if sub == "full" then
         D.Run("full")
-    elseif sub == "errors" then
+    elseif sub == "errors" or sub == "warnings" or sub == "warns" or sub == "taint" or sub == "taints" then
         D.Run("errors")
     elseif sub == "export" then
         D.Export()
@@ -1130,10 +1490,16 @@ local function handleSlashInner(text)
     elseif string_match(sub, "^profile%s+%d+$") then
         local seconds = tonumber(string_match(sub, "(%d+)"))
         D.StartProfile(seconds)
+    elseif sub == "ui" or sub == "open" then
+        if ns.ShowDashboard then
+            ns.ShowDashboard("diagnostics")
+        else
+            D.Run("full")
+        end
     elseif sub == "help" then
-        D.Print("/sst diag [full|errors|export|clear|test|profile [sec]]")
+        D.Print("/sst diag [full|errors|export|clear|test|profile [sec]|ui]")
     else
-        D.Print("usage: /sst diag [full|errors|export|clear|test|profile [sec]]")
+        D.Print("usage: /sst diag [full|errors|export|clear|test|profile [sec]|ui]")
     end
     return true
 end
@@ -1163,7 +1529,7 @@ function D.RegisterSlashFallback()
     _G.SLASH_SUPERSWINGTIMER5 = "/stt"
     SlashCmdList["SUPERSWINGTIMER"] = function(message)
         if D.HandleSlash(message) then return end
-        D.Print("still initializing. Try |cffffffff/stt diag|r.")
+        D.Print("still initializing. Try |cffffffff/sst diag|r.")
     end
     D.fallbackSlashRegistered = true
 end
@@ -1179,28 +1545,36 @@ local function ensureEventFrame()
     if not eventFrame then
         eventFrame = CreateFrame("Frame", "SuperSwingTimerDiagFrame", UIParent)
     end
-    eventFrame:RegisterEvent("LUA_WARNING")
-    eventFrame:RegisterEvent("ADDON_ACTION_BLOCKED")
-    eventFrame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    for _, ev in ipairs({
+        "LUA_WARNING",
+        "ADDON_ACTION_BLOCKED",
+        "ADDON_ACTION_FORBIDDEN",
+        "PLAYER_ENTERING_WORLD",
+    }) do
+        pcall(eventFrame.RegisterEvent, eventFrame, ev)
+    end
     eventFrame:SetScript("OnEvent", function(_, event, ...)
         if event == "LUA_WARNING" then
-            local warning = ...
+            local arg1, arg2 = ...
+            local warning = (arg2 ~= nil and tostring(arg2) ~= "") and arg2 or arg1
             pcall(D.Record, warning, safeStack(3), "warning")
         elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
-            local culprit, action = ...
+            local arg1, arg2, arg3 = ...
+            local culprit, action = arg1, arg2
+            if type(arg1) == "boolean" and arg2 ~= nil then
+                culprit, action = arg2, arg3
+            end
             local text = string_format("%s: %s (%s)", tostring(event), tostring(action), tostring(culprit))
             pcall(D.Record, text, safeStack(3), "taint")
         elseif event == "PLAYER_ENTERING_WORLD" then
+            D.EnsureInstalled()
             if not D._loadReported then
                 D._loadReported = true
-                local sstTotal = 0
-                for _, entry in ipairs(D.errors) do
-                    if entry.attributed then sstTotal = sstTotal + entry.count end
-                end
-                if sstTotal > 0 then
-                    D.Print(string_format("%d SST error(s) captured since load. Type |cffffffff/stt diag|r.",
-                        sstTotal))
+                local c = collectCaptureCounts()
+                if c.totalSst > 0 then
+                    D.Print(string_format(
+                        "%d SST issue(s) captured since load (%d err, %d warn, %d taint). Type |cffffffff/sst diag errors|r.",
+                        c.totalSst, c.sstErr, c.sstWarn, c.sstTaint))
                 end
             end
             if D._glowRefresh then D._glowRefresh() end

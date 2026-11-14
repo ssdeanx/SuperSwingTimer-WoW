@@ -171,7 +171,7 @@ local function GetBarProgressFraction(bar)
     -- A bar fed secret power values reports secret min/max/value back
     -- (SecretAspect.BarValue); arithmetic on them would raise, so the spark
     -- simply stays at the start.
-    if ns.IsSecretValue(minValue) or ns.IsSecretValue(maxValue) then
+    if not ns.CanAccessAllValues(minValue, maxValue) or ns.IsSecretValue(minValue) or ns.IsSecretValue(maxValue) then
         return 0
     end
     if type(minValue) ~= "number" or type(maxValue) ~= "number" or maxValue <= minValue then
@@ -179,7 +179,7 @@ local function GetBarProgressFraction(bar)
     end
 
     local value = bar:GetValue()
-    if ns.IsSecretValue(value) then
+    if not ns.CanAccessValue(value) or ns.IsSecretValue(value) then
         return 0
     end
     value = value or minValue
@@ -298,7 +298,7 @@ local function SyncBarLabelText(bar, text)
     -- Secret text may be handed to SetText (SecretArguments = AllowedWhenTainted)
     -- so the value is displayed instead of dropped, but it must never be
     -- compared with the cached string.
-    if ns.IsSecretValue(text) then
+    if not ns.CanAccessValue(text) or ns.IsSecretValue(text) then
         bar._renderedLabelText = nil
         bar.labelText:SetText(text)
         if bar.labelOutlineText then
@@ -379,7 +379,7 @@ local function SetBarLabelText(bar, text, shown)
 
     SyncBarLabelText(bar, text)
     if shown == nil then
-        if ns.IsSecretValue(text) then
+        if not ns.CanAccessValue(text) or ns.IsSecretValue(text) then
             shown = true
         else
             shown = (text or "") ~= ""
@@ -1247,6 +1247,9 @@ function ns.RestoreAllBarPositions()
     if ns.UpdateHunterRangeHelperVisual then
         ns.UpdateHunterRangeHelperVisual()
     end
+    if ns.UpdateCooldownHUDAnchor then
+        ns.UpdateCooldownHUDAnchor(true)
+    end
 end
 
 -- ============================================================
@@ -1261,6 +1264,9 @@ local function HideAllDragOverlays()
     if ns.ohBar and ns.ohBar._dragOverlay then ns.ohBar._dragOverlay:Hide() end
     if ns.rangedBar and ns.rangedBar._dragOverlay then ns.rangedBar._dragOverlay:Hide() end
     if ns.enemyBar and ns.enemyBar._dragOverlay then ns.enemyBar._dragOverlay:Hide() end
+    if ns.SetCooldownHUDMoveOverlay then
+        ns.SetCooldownHUDMoveOverlay(false)
+    end
 end
 ns.HideAllDragOverlays = HideAllDragOverlays
 
@@ -1540,6 +1546,12 @@ function ns.StartMoveMode()
     if ranged then ranged:Show() end
     local enemy = EnsureDragOverlay(ns.enemyBar, "Enemy (Drag)")
     if enemy then enemy:Show() end
+    if ns.SetCooldownHUDMoveOverlay then
+        ns.SetCooldownHUDMoveOverlay(true)
+    end
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
 
     local hud = EnsureMoveHUD()
     if hud then hud:Show() end
@@ -1916,6 +1928,9 @@ function ns.ApplyGlobalScale()
 
     -- Refresh cast zone visual
     ns.UpdateCastZoneVisual()
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
 end
 
 --- Apply width and height to all main swing bars, scaled by globalScale.
@@ -2012,6 +2027,9 @@ function ns.ApplyBarSize(width, height)
     if ns.UpdateHunterRapidFire then
         ns.UpdateHunterRapidFire(0, true)
     end
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
 end
 
 function ns.ApplyBarBorderSize(borderSize)
@@ -2049,6 +2067,9 @@ function ns.ApplyBarBorderSize(borderSize)
     end
     if ns.UpdateHunterRangeHelperVisual then
         ns.UpdateHunterRangeHelperVisual()
+    end
+    if ns.UpdateCooldownHUDAnchor then
+        ns.UpdateCooldownHUDAnchor(true)
     end
 end
 
@@ -2671,6 +2692,9 @@ function ns.ApplyMinimalMode(enabled)
     if ns.UpdatePaladinSealZone then
         ns.UpdatePaladinSealZone()
     end
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
 end
 
 --- Show or hide all swing bars and class-specific helpers based on
@@ -2864,6 +2888,9 @@ function ns.ApplyVisibility()
     end
     if ns.UpdateForeverAuraIcons then
         ns.UpdateForeverAuraIcons(0)
+    end
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
     end
     ns.ApplyLockBars()
 end

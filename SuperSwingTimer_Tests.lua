@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.3.6", 1, true) ~= nil, "TOC Version must be v0.3.6")
+        IsTrue(content:find("## Version: v0.3.7", 1, true) ~= nil, "TOC Version must be v0.3.7")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -1937,20 +1937,37 @@ local function RegisterSSTTests()
         local p = ns.panel
         IsTrue(type(ns.ApplyConfigPanelResponsiveSize) == "function", "ApplyConfigPanelResponsiveSize must be a function")
 
-        -- Simulate 1080p screen (virtual height 768)
+        local origGetWidth = UIParent.GetWidth
         local origGetHeight = UIParent.GetHeight
+
+        -- Simulate spacious 1440p/1200p screen: keeps logical 800x1100 at 1.0 scale
+        UIParent.GetWidth = function() return 1920 end
+        UIParent.GetHeight = function() return 1200 end
+        ns.ApplyConfigPanelResponsiveSize(p)
+        AreEqual(p:GetWidth(), 800, "Dashboard logical width must be 800")
+        AreEqual(p:GetHeight(), 1100, "Dashboard logical height must be 1100")
+        AreEqual(p:GetScale(), 1.0, "Dashboard scale must be 1.0 on tall viewport")
+
+        -- Simulate 1080p UIScale=1.0 screen (virtual height 768): scales to fit cleanly
+        UIParent.GetWidth = function() return 1366 end
         UIParent.GetHeight = function() return 768 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        IsTrue(p:GetHeight() <= 580, "Panel height must be <= 580 on 768 height screen")
-        IsTrue(p:GetHeight() >= 420, "Panel height must be >= 420")
+        AreEqual(p:GetWidth(), 800, "Logical width remains 800 on 768h screen")
+        AreEqual(p:GetHeight(), 1100, "Logical height remains 1100 on 768h screen")
+        local scaledH768 = p:GetHeight() * (p:GetScale() or 1)
+        IsTrue(scaledH768 <= 748, "Scaled dashboard height must fit inside 768h viewport")
+        IsTrue(scaledH768 >= 550, "Scaled dashboard height must stay readable")
 
         -- Simulate low-res screen (virtual height 600)
+        UIParent.GetWidth = function() return 800 end
         UIParent.GetHeight = function() return 600 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        IsTrue(p:GetHeight() <= 530, "Panel height must adapt to 600 height screen")
-        IsTrue(p:GetHeight() >= 420, "Panel height must respect minimum")
+        local scaledH600 = p:GetHeight() * (p:GetScale() or 1)
+        IsTrue(scaledH600 <= 580, "Scaled dashboard height must fit inside 600h viewport")
+        IsTrue((p:GetScale() or 1) >= 0.50, "Dashboard scale must respect 0.50 minimum floor")
 
-        -- Restore original GetHeight
+        -- Restore originals
+        UIParent.GetWidth = origGetWidth
         UIParent.GetHeight = origGetHeight
         ns.ApplyConfigPanelResponsiveSize(p)
     end
@@ -2028,8 +2045,7 @@ local function RegisterSSTTests()
 
     function Config:SectionSpacingAndHeaders()
         local parent = CreateFrame("Frame", nil, UIParent)
-        local header = ns._CreateSectionHeader and
-        ns._CreateSectionHeader(parent, "Appearance", -20, { accentColor = { 0, 0.8, 1 } })
+        local header = ns._CreateSectionHeader and ns._CreateSectionHeader(parent, "Appearance", -20)
         IsTrue(header ~= nil, "Section header should be created")
         AreEqual(header and header.layoutHeight, 36, "Header layoutHeight must be 36px")
         Exists(header and header.accentBadge, "Header must have accent badge texture")
@@ -2078,6 +2094,119 @@ local function RegisterSSTTests()
         -- Restore
         onValueChanged(slider, initialVal)
         AreEqual(SuperSwingTimerDB.powerBarHeight, initialVal, "DB powerBarHeight must restore")
+    end
+
+    function Config:Dashboard_DimensionsAndSidebarTabs()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        IsTrue(p ~= nil, "Config dashboard must exist")
+        AreEqual(p:GetWidth(), 800, "Dashboard width must be 800")
+        AreEqual(p:GetHeight(), 1100, "Dashboard height must be 1100")
+
+        local expectedTabs = {
+            "general", "sizing", "visuals", "colors",
+            "class", "cooldowns", "forever", "diagnostics", "reset",
+        }
+        AreEqual(#(p.quickTabButtons or {}), #expectedTabs, "Dashboard must expose 9 sidebar tabs")
+        for i, tid in ipairs(expectedTabs) do
+            AreEqual(p.quickTabButtons[i].tabId, tid, "Sidebar tab order mismatch at " .. tostring(i))
+        end
+
+        ns.ShowDashboard("cooldowns")
+        IsTrue(p:IsShown(), "ShowDashboard('cooldowns') displays the dashboard")
+        AreEqual(p.activeTabId, "cooldowns", "ShowDashboard('cooldowns') activates Class Cooldowns tab")
+
+        ns.ShowDashboard("class")
+        IsTrue(p:IsShown(), "ShowDashboard must display the dashboard")
+        AreEqual(p.activeTabId, "class", "ShowDashboard('class') must activate class tab")
+        p:Hide()
+    end
+
+    function Config:Dashboard_SearchFiltersRowsAcrossTabs()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        Exists(p.searchBox, "Dashboard sidebar search box must exist")
+        IsTrue(type(p.ReflowConfigSections) == "function", "ReflowConfigSections must exist")
+
+        p.searchBox:SetText("seal")
+        p.ReflowConfigSections()
+
+        local colorsMatch, classMatch = 0, 0
+        for _, tb in ipairs(p.quickTabButtons or {}) do
+            if tb.tabId == "colors" then colorsMatch = tb.matchCount or 0 end
+            if tb.tabId == "class" then classMatch = tb.matchCount or 0 end
+        end
+        IsTrue(colorsMatch >= 10, "Search 'seal' should match seal colors on colors tab")
+        IsTrue(classMatch >= 5, "Search 'seal' should match Paladin seal options on class tab")
+
+        p.searchBox:SetText("")
+        p.ReflowConfigSections()
+        for _, tb in ipairs(p.quickTabButtons or {}) do
+            AreEqual(tb.matchCount or 0, 0, "Cleared search should reset badge counts")
+        end
+    end
+
+    function Config:Dashboard_DiagnosticsTabRendersAndExports()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        ns.ShowDashboard("diagnostics")
+        AreEqual(p.activeTabId, "diagnostics", "Diagnostics tab should be active")
+        IsTrue(p.diagPane and p.diagPane:IsShown(), "Diagnostics pane must be visible on diagnostics tab")
+        Exists(p.diagEditBox, "Diagnostics console editBox must exist")
+
+        local compactText = p.diagEditBox:GetText() or ""
+        IsTrue(#compactText > 20, "Diagnostics console must populate compact report")
+
+        p.diagRefresh("export")
+        local exportText = p.diagEditBox:GetText() or ""
+        IsTrue(exportText:find("# SuperSwingTimer", 1, true) ~= nil, "Export view must render markdown header")
+
+        local passed, failed, report = ns.Diag.RunTests()
+        IsTrue((passed or 0) >= 5 and (failed or 0) == 0, "Inline self-tests should pass")
+        IsTrue(type(report) == "string" and #report > 0, "RunTests must return printable report string")
+
+        p.SelectTab("general")
+        IsFalse(p.diagPane:IsShown(), "Diagnostics pane must hide when leaving diagnostics tab")
+        p:Hide()
+    end
+
+    function Config:Dashboard_AllSettingsSynced()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        local foundKeys = {}
+        for _, row in ipairs(p.colorRows or {}) do
+            if row.button and row.button.colorKey then
+                foundKeys[row.button.colorKey] = true
+            end
+        end
+        IsTrue(foundKeys.gcdTickerColor == true, "gcdTickerColor swatch must be exposed in Colors tab")
+        IsTrue(foundKeys.sealColorCOMMAND == true, "sealColorCOMMAND swatch must be exposed in Colors tab")
+        IsTrue(foundKeys.sealColorRIGHTEOUSNESS == true, "sealColorRIGHTEOUSNESS swatch must be exposed in Colors tab")
+
+        local expectedKeys = {
+            "paladinTwistPaddingMode", "paladinTwistFixedPaddingMs", "showForeverDebuffIcons",
+            "showForeverStanceIcon", "foreverDebuffIconSize", "showPaladinJudgementBar",
+        }
+        for _, key in ipairs(expectedKeys) do
+            IsTrue(ns.DB_DEFAULTS[key] ~= nil, "DB_DEFAULTS must define " .. key)
+        end
+    end
+
+    function Config:BlizzardCanvas_DashboardButtonAndHandlers()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local canvas = ns.blizzardCanvasFrame
+        Exists(canvas, "Blizzard AddOns canvas frame must exist")
+        Exists(canvas.openDashboardBtn, "Blizzard canvas must expose Open Dashboard (/sst) button")
+        IsTrue(type(canvas.OnRefresh) == "function", "Blizzard canvas must define OnRefresh")
+        IsTrue(type(canvas.OnDefault) == "function", "Blizzard canvas must define OnDefault")
+        IsTrue(type(canvas.OnCommit) == "function", "Blizzard canvas must define OnCommit")
+
+        ns.panel:Hide()
+        local onClick = canvas.openDashboardBtn:GetScript("OnClick")
+        IsTrue(type(onClick) == "function", "Open Dashboard button must have OnClick")
+        onClick(canvas.openDashboardBtn)
+        IsTrue(ns.panel:IsShown(), "Clicking Open Dashboard button must show the dashboard")
+        ns.panel:Hide()
     end
 
     -- ============================================================
@@ -2171,6 +2300,68 @@ local function RegisterSSTTests()
         d.Record('synthetic diagnostic failure', 'stack line', 'test')
         local text = d.BuildReport('errors')
         IsTrue(text:find('synthetic diagnostic failure', 1, true) ~= nil, 'error text present')
+        d.Clear()
+    end
+
+    function Diag:LuaWarningEvent_TwoArgSignature_CapturesText()
+        local d = ns.Diag
+        d.Clear()
+        local frame = _G.SuperSwingTimerDiagFrame
+        local onEvent = frame and frame:GetScript('OnEvent')
+        onEvent(frame, 'LUA_WARNING', 0, 'SuperSwingTimer two-arg warning')
+        AreEqual(#d.errors, 1, 'two-arg LUA_WARNING recorded')
+        AreEqual(d.errors[1].source, 'warning', 'warning source tagged')
+        AreEqual(d.errors[1].kind, 'warning', 'warning kind tagged')
+        IsTrue(d.errors[1].message:find('SuperSwingTimer two-arg warning', 1, true) ~= nil, 'arg2 warning text preserved')
+        IsTrue(d.errors[1].attributed, 'SST path/message attributed')
+        d.Clear()
+    end
+
+    function Diag:TaintAndSummary_CapturesAndReportsCounts()
+        local d = ns.Diag
+        d.Clear()
+        local frame = _G.SuperSwingTimerDiagFrame
+        local onEvent = frame and frame:GetScript('OnEvent')
+        d.Record('SuperSwingTimer synthetic error', 'stack', 'lua')
+        onEvent(frame, 'LUA_WARNING', 0, 'SuperSwingTimer synthetic warn')
+        onEvent(frame, 'ADDON_ACTION_BLOCKED', 'SuperSwingTimer', 'CastSpellByName')
+
+        local sum = d.GetSummary()
+        IsTrue(type(sum.client) == 'string' and #sum.client > 0, 'summary includes client')
+        AreEqual(sum.sstErrors, 1, 'summary reports sstErrors')
+        AreEqual(sum.taintCount, 1, 'summary reports taintCount')
+        AreEqual(sum.luaWarnings, 1, 'summary reports luaWarnings')
+        IsTrue((sum.warningCount or 0) >= 1, 'summary reports total warningCount')
+        IsFalse(sum.profiling, 'summary reports profiling false when idle')
+
+        local compact = d.StripColors(d.BuildReport('compact'))
+        IsTrue(compact:find('timers', 1, true) ~= nil, 'compact report includes timers baseline')
+        IsTrue(compact:find('[TAINT]', 1, true) ~= nil, 'compact report surfaces captured taint')
+        IsTrue(compact:find('[WARN]', 1, true) ~= nil, 'compact report surfaces captured warning')
+
+        local errs = d.StripColors(d.BuildReport('errors'))
+        IsTrue(errs:find('CastSpellByName', 1, true) ~= nil, 'errors view includes taint action')
+        IsTrue(errs:find('[WARN]', 1, true) ~= nil, 'errors view includes warning badge')
+        d.Clear()
+    end
+
+    function Diag:EnsureInstalled_RechainsOverwrittenHandler()
+        local d = ns.Diag
+        d.Clear()
+        local origHandler = geterrorhandler()
+        local setErr = rawget(_G, 'seterrorhandler')
+        IsTrue(type(setErr) == 'function', 'seterrorhandler exists in test harness')
+        local extCalled = 0
+        local function externalHandler() extCalled = extCalled + 1 end
+        setErr(externalHandler)
+        IsTrue(d.EnsureInstalled(), 'EnsureInstalled succeeds')
+        local current = geterrorhandler()
+        IsTrue(current ~= externalHandler, 'EnsureInstalled wraps external handler')
+        current('SuperSwingTimer rechain test')
+        AreEqual(extCalled, 1, 'chained external handler still runs once')
+        IsTrue(#d.errors >= 1, 'rechained handler captures SST error')
+        setErr(origHandler)
+        d.wrapper = origHandler
         d.Clear()
     end
 
@@ -3357,6 +3548,7 @@ local function RegisterSSTTests()
         _G.GetNumShapeshiftForms = function() return 1 end
         _G.GetShapeshiftFormInfo = function() return 136076, true, true, 13165 end
 
+        ---@type any
         local fakeAnchor = {
             GetPoint = function() return "CENTER" end,
             IsVisible = function() return true end,
@@ -3822,7 +4014,7 @@ local function RegisterSSTTests()
         local secretVal = {}
         ns.IsSecretValue = function(v) return v == secretVal end
         onEvent(ns.eventFrame, "PLAYER_SWING_RANGE_UPDATE", 2, secretVal, true)
-        AreEqual(ns.swingRangeCache[2], nil, "secret swing range clears plain cache instead of storing secret")
+        AreEqual(ns.swingRangeCache and ns.swingRangeCache[2], nil, "secret swing range clears plain cache instead of storing secret")
 
         ns.IsSecretValue = prevIsSecret
         ns.playerClass = prevClass
@@ -3977,6 +4169,684 @@ local function RegisterSSTTests()
         ns.mhBar = prevMh
         ns.activeBuffIconCount = prevCount
         if SuperSwingTimerDB then SuperSwingTimerDB.showPaladinBuffIcons = prevToggle end
+    end
+
+    -- ========================================================
+    -- GROUP 18: Class Cooldowns HUD & P0 Cache Optimizations
+    -- ========================================================
+    local CooldownHUD = WoWUnit:New("SST-CooldownHUD", "PLAYER_ENTERING_WORLD")
+
+    function CooldownHUD:DBDefaultsAndMigration_v68()
+        IsTrue(ns.DB_CURRENT_VERSION >= 70, "DB_CURRENT_VERSION bumped to >= 70")
+        AreEqual(ns.DB_DEFAULTS.showCooldownHud, true, "showCooldownHud defaults to true")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudAnchorMode, "below_power", "defaults below power bar")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudGlowSeconds, 5, "ready glow defaults to 5s")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudIconSize, 25, "cooldownHudIconSize defaults to 25")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudIconSpacing, 0, "cooldownHudIconSpacing defaults to 0")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudGap, 4, "cooldownHudGap defaults to 4")
+
+        local db = { version = 67, cooldownHudIconSize = 40, cooldownHudIconSpacing = 4 }
+        ns.MigrateDB(db)
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, "v67 migrates cleanly to current version")
+        AreEqual(db.showCooldownHud, true, "v68 sets showCooldownHud default")
+        AreEqual(db.cooldownHudIconSize, 40, "v69 preserves custom cooldownHudIconSize")
+        AreEqual(db.cooldownHudIconSpacing, 4, "v69 preserves custom cooldownHudIconSpacing")
+        AreEqual(db.cooldownHudGap, 4, "v70 aligns untouched cooldownHudGap to 4px")
+        IsTrue(type(db.positions) == "table" and type(db.positions.cooldownHud) == "table", "v68 adds detached cooldownHud position")
+
+        local v68Defaults = { version = 68, cooldownHudIconSize = 32, cooldownHudIconSpacing = 6, cooldownHudGap = 10 }
+        ns.MigrateDB(v68Defaults)
+        AreEqual(v68Defaults.cooldownHudIconSize, 25, "v69 tightens untouched 32px icon default to 25px")
+        AreEqual(v68Defaults.cooldownHudIconSpacing, 0, "v69 tightens untouched 6px spacing default to 0px")
+        AreEqual(v68Defaults.cooldownHudGap, 4, "v70 tightens untouched 10px y-gap default to 4px")
+
+        local customGap = { version = 69, cooldownHudGap = 18 }
+        ns.MigrateDB(customGap)
+        AreEqual(customGap.cooldownHudGap, 18, "v70 preserves custom cooldownHudGap")
+    end
+
+    function CooldownHUD:HunterArcaneShotAndFlushSpacing()
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetSpellCooldown = rawget(_G, "GetSpellCooldown")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevSize = SuperSwingTimerDB.cooldownHudIconSize
+        local prevSpacing = SuperSwingTimerDB.cooldownHudIconSpacing
+        local prevScale = SuperSwingTimerDB.globalScale
+        local prevShowReady = SuperSwingTimerDB.cooldownHudShowReady
+
+        ns.playerClass = "HUNTER"
+        _G.C_SpellBook = nil
+        _G.C_Spell = nil
+        _G.GetSpellCooldown = function() return 0, 0, 1 end
+        SuperSwingTimerDB.showCooldownHud = true
+        SuperSwingTimerDB.cooldownHudShowReady = true
+        SuperSwingTimerDB.cooldownHudIconSize = 25
+        SuperSwingTimerDB.cooldownHudIconSpacing = 0
+        SuperSwingTimerDB.globalScale = 1.0
+
+        local cat = ns.GetCooldownHUDCatalogForClass("HUNTER")
+        local hasArcaneShot = false
+        for _, entry in ipairs(cat) do
+            if entry.key == "arcane_shot" then
+                hasArcaneShot = true
+                break
+            end
+        end
+        IsTrue(hasArcaneShot, "Hunter Cooldown HUD catalog includes arcane_shot")
+
+        -- 3 known Hunter abilities (Aimed Shot, Arcane Shot, Multi-Shot) at 25x25 with 0px gap -> [-25, 0, +25]
+        local learned = { [19434] = true, [3044] = true, [2643] = true }
+        _G.IsPlayerSpell = function(id) return learned[id] == true end
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        AreEqual(st.visibleCount, 3, "Arcane Shot, Aimed Shot, and Multi-Shot display together")
+        AreEqual(st.buttons[1]:GetWidth(), 25, "button width is 25px")
+        AreEqual(st.buttons[1]:GetHeight(), 25, "button height is 25px")
+        local x1 = select(4, st.buttons[1]:GetPoint(1))
+        local x2 = select(4, st.buttons[2]:GetPoint(1))
+        local x3 = select(4, st.buttons[3]:GetPoint(1))
+        AreEqual(x1, -25, "left flush 25px icon sits at -25")
+        AreEqual(x2, 0, "middle flush 25px icon sits at 0")
+        AreEqual(x3, 25, "right flush 25px icon sits at +25")
+
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellCooldown = prevGetSpellCooldown
+        _G.C_Spell = prevCSpell
+        SuperSwingTimerDB.cooldownHudIconSize = prevSize
+        SuperSwingTimerDB.cooldownHudIconSpacing = prevSpacing
+        SuperSwingTimerDB.globalScale = prevScale
+        SuperSwingTimerDB.cooldownHudShowReady = prevShowReady
+        ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:KnownOnlyDynamicFiltering_LevelingAndRankDedup()
+        local prevClass = ns.playerClass
+        local prevIsSpellKnown = rawget(_G, "IsSpellKnown")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetSpellInfo = rawget(_G, "GetSpellInfo")
+        local prevGetSpellCooldown = rawget(_G, "GetSpellCooldown")
+        local prevCSpell = rawget(_G, "C_Spell")
+
+        ns.playerClass = "WARRIOR"
+        _G.C_SpellBook = nil
+        _G.C_Spell = nil
+        _G.GetSpellCooldown = function() return 0, 0, 1 end
+
+        -- Simulate named abilities so multiple Mortal Strike ranks share one spell name
+        _G.GetSpellInfo = function(id)
+            local names = {
+                [2687] = "Bloodrage",
+                [12294] = "Mortal Strike",
+                [30330] = "Mortal Strike",
+                [1680] = "Whirlwind",
+                [1719] = "Recklessness",
+            }
+            return names[id] or ("Spell-" .. tostring(id)), "", "Interface\\Icons\\INV_Misc_QuestionMark", 0, 0, 0, id
+        end
+
+        -- Level 14 Warrior: only knows Bloodrage
+        local learned = { [2687] = true }
+        _G.IsPlayerSpell = function(id) return learned[id] == true end
+        _G.IsSpellKnown = function(id) return learned[id] == true end
+
+        ns.RebuildKnownCooldowns()
+        local st = ns.GetCooldownHUDState()
+        AreEqual(st.knownCount, 1, "low-level Warrior tracks only Bloodrage (known-only)")
+        AreEqual(st.knownEntries[1].key, "bloodrage", "first known entry is bloodrage")
+
+        -- Level up & learn Whirlwind + TWO ranks of Mortal Strike -> dedups ranks cleanly
+        learned[1680] = true
+        learned[12294] = true
+        learned[30330] = true
+        ns.RebuildKnownCooldowns()
+        st = ns.GetCooldownHUDState()
+        AreEqual(st.knownCount, 3, "leveling up adds Whirlwind and rank-deduped Mortal Strike (3 total)")
+        AreEqual(st.knownEntries[1].spellID, 30330, "resolves highest rank spellID 30330 for Mortal Strike")
+
+        ns.playerClass = prevClass
+        _G.IsSpellKnown = prevIsSpellKnown
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellInfo = prevGetSpellInfo
+        _G.GetSpellCooldown = prevGetSpellCooldown
+        _G.C_Spell = prevCSpell
+        ns.RebuildKnownCooldowns()
+    end
+
+    function CooldownHUD:BalancedHorizontalCentering_BelowPowerBar()
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetSpellCooldown = rawget(_G, "GetSpellCooldown")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevShowReady = SuperSwingTimerDB.cooldownHudShowReady
+        local prevAnchorMode = SuperSwingTimerDB.cooldownHudAnchorMode
+        local prevSize = SuperSwingTimerDB.cooldownHudIconSize
+        local prevSpacing = SuperSwingTimerDB.cooldownHudIconSpacing
+        local prevGap = SuperSwingTimerDB.cooldownHudGap
+        local prevScale = SuperSwingTimerDB.globalScale
+
+        ns.playerClass = "WARRIOR"
+        SuperSwingTimerDB.showCooldownHud = true
+        SuperSwingTimerDB.cooldownHudAnchorMode = "below_power"
+        SuperSwingTimerDB.cooldownHudShowReady = true
+        SuperSwingTimerDB.cooldownHudIconSize = 30
+        SuperSwingTimerDB.cooldownHudIconSpacing = 6
+        SuperSwingTimerDB.cooldownHudGap = 12
+        SuperSwingTimerDB.globalScale = 1.0
+        _G.C_SpellBook = nil
+        _G.C_Spell = nil
+        _G.GetSpellCooldown = function() return 0, 0, 1 end
+
+        -- Ensure power bar is visible so HUD anchors directly below it
+        ns.playerPowerBar = ns.playerPowerBar or CreateFrame("StatusBar")
+        ns.playerPowerBar:Show()
+        ns.playerPowerBar:SetAlpha(1)
+
+        -- 3 known Warrior abilities: symmetric centering around X = 0
+        local learned = { [12294] = true, [1680] = true, [2687] = true }
+        _G.IsPlayerSpell = function(id) return learned[id] == true end
+
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        AreEqual(st.visibleCount, 3, "3 known abilities displayed")
+
+        -- Verify anchor below ns.playerPowerBar
+        local pt, rel, relPt, ax, ay = st.frame:GetPoint(1)
+        AreEqual(pt, "TOP", "container TOP anchored")
+        AreEqual(rel, ns.playerPowerBar, "anchored to ns.playerPowerBar when visible")
+        AreEqual(relPt, "BOTTOM", "anchored to power bar BOTTOM")
+        AreEqual(ax, 0, "container horizontally centered (offsetX=0)")
+        AreEqual(ay, -12, "container vertical gap matches -cooldownHudGap")
+
+        -- Verify 3 icons are symmetrically positioned at [-36, 0, +36]
+        local xPositions = {}
+        for i = 1, 3 do
+            local _, _, _, bx = st.buttons[i]:GetPoint(1)
+            xPositions[i] = bx
+        end
+        AreEqual(xPositions[1], -36, "left icon sits at -36")
+        AreEqual(xPositions[2], 0, "middle icon sits at 0 (perfect center)")
+        AreEqual(xPositions[3], 36, "right icon sits at +36")
+
+        -- Fallback when powerBar hidden -> anchors to mhBar/ohBar
+        ns.playerPowerBar:Hide()
+        ns.UpdateCooldownHUDAnchor(true)
+        local _, fallbackRel = st.frame:GetPoint(1)
+        IsTrue(fallbackRel ~= ns.playerPowerBar and (fallbackRel == ns.ohBar or fallbackRel == ns.mhBar),
+            "falls back cleanly when power bar is hidden")
+
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellCooldown = prevGetSpellCooldown
+        _G.C_Spell = prevCSpell
+        SuperSwingTimerDB.cooldownHudShowReady = prevShowReady
+        SuperSwingTimerDB.cooldownHudAnchorMode = prevAnchorMode
+        SuperSwingTimerDB.cooldownHudIconSize = prevSize
+        SuperSwingTimerDB.cooldownHudIconSpacing = prevSpacing
+        SuperSwingTimerDB.cooldownHudGap = prevGap
+        SuperSwingTimerDB.globalScale = prevScale
+        ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:InvertedSwipe_And_FiveSecondReadyGlow()
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetSpellCooldown = rawget(_G, "GetSpellCooldown")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevShowGlow = SuperSwingTimerDB.cooldownHudShowGlow
+        local prevGlowSec = SuperSwingTimerDB.cooldownHudGlowSeconds
+        local prevMasterGlow = SuperSwingTimerDB.showGlowEffects
+
+        ns.playerClass = "ROGUE"
+        SuperSwingTimerDB.showCooldownHud = true
+        SuperSwingTimerDB.cooldownHudShowGlow = true
+        SuperSwingTimerDB.cooldownHudGlowSeconds = 5
+        SuperSwingTimerDB.showGlowEffects = true
+        _G.C_SpellBook = nil
+        _G.C_Spell = nil
+
+        local learned = { [13750] = true } -- Adrenaline Rush
+        _G.IsPlayerSpell = function(id) return learned[id] == true end
+
+        SetMockTime(1000.0)
+        -- Phase 1: Pure GCD (1.5s) must NOT put Adrenaline Rush into dark swipe or glow
+        _G.GetSpellCooldown = function(id)
+            if id == 61304 or id == 13750 then
+                return 999.5, 1.5, 1
+            end
+            return 0, 0, 1
+        end
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        local btn = st.buttons[1]
+        IsTrue(btn ~= nil and btn.cooldown ~= nil, "Adrenaline Rush button created")
+        AreEqual(btn.cooldown:GetReverse(), false, "uses inverted cooldown swipe (SetReverse=false: dark -> lights up)")
+        AreEqual(btn.cooldown._cdDuration or 0, 0, "pure 1.5s GCD ignored on ready ability")
+        AreEqual(btn._glowActive, false, "no ready glow during pure GCD")
+
+        -- Phase 2: Real 30s cooldown at t=1000 (30s left -> outside 5s window -> dark swipe, glow OFF)
+        _G.GetSpellCooldown = function(id)
+            if id == 13750 then return 1000.0, 30.0, 1 end
+            return 0, 0, 1
+        end
+        ns.UpdateCooldownHUD(true)
+        AreEqual(btn.cooldown._cdDuration, 30.0, "real 30s cooldown applied to swipe")
+        AreEqual(btn._glowActive, false, "glow stays OFF when 30s > 5s remain")
+
+        -- Phase 3: Advance to t=1025.5 (4.5s left -> inside final 5s window -> glow turns ON!)
+        SetMockTime(1025.5)
+        ns.UpdateCooldownHUD(true)
+        AreEqual(btn._glowActive, true, "5-second coming-ready glow activates at <= 5s remaining")
+
+        -- Phase 4: Advance past expiry -> clears swipe and turns off glow
+        SetMockTime(1031.0)
+        ns.UpdateCooldownHUD(true)
+        AreEqual(btn._glowActive, false, "ready glow turns OFF once cooldown completes")
+
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellCooldown = prevGetSpellCooldown
+        _G.C_Spell = prevCSpell
+        SuperSwingTimerDB.cooldownHudShowGlow = prevShowGlow
+        SuperSwingTimerDB.cooldownHudGlowSeconds = prevGlowSec
+        SuperSwingTimerDB.showGlowEffects = prevMasterGlow
+        ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:ForeverSecretSafe_DurationObjectCurve()
+        local prevForever = ns.isForever
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevCurveUtil = rawget(_G, "C_CurveUtil")
+
+        ns.isForever = true
+        ns.playerClass = "PALADIN"
+        SuperSwingTimerDB.showCooldownHud = true
+        SuperSwingTimerDB.cooldownHudShowGlow = true
+        SuperSwingTimerDB.cooldownHudGlowSeconds = 5
+        SuperSwingTimerDB.showGlowEffects = true
+
+        _G.C_SpellBook = nil
+        _G.IsPlayerSpell = function(id) return id == 31884 end -- Avenging Wrath
+
+        local secretAlpha = { secret = "curve_alpha_1" }
+        local evalCurveArg = nil
+        local mockDurationObj = {
+            EvaluateRemainingDuration = function(_, curve)
+                evalCurveArg = curve
+                return secretAlpha
+            end,
+        }
+        local recordedPoints = {}
+        local mockCurve = {
+            SetType = function() end,
+            AddPoint = function(_, x, y) recordedPoints[#recordedPoints + 1] = { x = x, y = y } end,
+        }
+        _G.C_CurveUtil = { CreateCurve = function() return mockCurve end }
+        local ignoreGcdSeen = nil
+        _G.C_Spell = {
+            GetSpellCooldownDuration = function(_, ignoreGCD)
+                ignoreGcdSeen = ignoreGCD
+                return mockDurationObj
+            end,
+        }
+
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        local btn = st.buttons[1]
+        AreEqual(ignoreGcdSeen, true, "Forever path queries GetSpellCooldownDuration with ignoreGCD=true")
+        AreEqual(btn.cooldown:GetReverse(), false, "Forever Cooldown HUD preserves inverted swipe SetReverse(false)")
+        AreEqual(btn.cooldown._cdDurationObj, mockDurationObj, "passes DurationObject straight to SetCooldownFromDurationObject")
+        AreEqual(evalCurveArg, mockCurve, "evaluates curve directly on DurationObject")
+        AreEqual(btn.glowOverlay:GetAlpha(), secretAlpha, "secret curve alpha passed directly to SetAlpha without branching")
+        IsTrue(#recordedPoints == 3 and recordedPoints[3].x > 5.0 and recordedPoints[2].y == 1,
+            "step curve enables glow exclusively during (0, 5.01] seconds")
+
+        ns.isForever = prevForever
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.C_Spell = prevCSpell
+        _G.C_CurveUtil = prevCurveUtil
+        ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:PowerBarAnchorCache_SkipsRedundantRelayout()
+        local prevBar = ns.playerPowerBar
+        local prevMh = ns.mhBar
+        local prevClass = ns.playerClass
+
+        ns.playerClass = "WARRIOR"
+        local mh = CreateFrame("StatusBar")
+        mh:SetWidth(240)
+        ns.mhBar = mh
+
+        local calls = { clear = 0, point = 0 }
+        local bar = CreateFrame("StatusBar")
+        local origClear = bar.ClearAllPoints
+        local origPoint = bar.SetPoint
+        bar.ClearAllPoints = function(barSelf) calls.clear = calls.clear + 1; return origClear(barSelf) end
+        bar.SetPoint = function(barSelf, ...) calls.point = calls.point + 1; return origPoint(barSelf, ...) end
+        ns.playerPowerBar = bar
+
+        ns.UpdatePowerBarAnchor()
+        AreEqual(calls.clear, 1, "initial power bar anchor calls ClearAllPoints once")
+        AreEqual(calls.point, 2, "initial power bar anchor sets two points")
+
+        ns.UpdatePowerBarAnchor()
+        AreEqual(calls.clear, 1, "repeated unchanged UpdatePowerBarAnchor skips ClearAllPoints")
+        AreEqual(calls.point, 2, "repeated unchanged UpdatePowerBarAnchor skips SetPoint")
+
+        mh:SetWidth(280)
+        ns.UpdatePowerBarAnchor()
+        AreEqual(calls.clear, 2, "width change invalidates anchor cache and updates position")
+
+        ns.playerPowerBar = prevBar
+        ns.mhBar = prevMh
+        ns.playerClass = prevClass
+    end
+
+    function CooldownHUD:CategoryAndPerSpellFilter_And_TestPreview()
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetSpellCooldown = rawget(_G, "GetSpellCooldown")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevCats = SuperSwingTimerDB.cooldownHudShowCategories
+        local prevDis = SuperSwingTimerDB.cooldownHudDisabledSpells
+        local prevTest = ns.barTestActive
+
+        ns.playerClass = "WARRIOR"
+        _G.C_SpellBook = nil
+        _G.C_Spell = nil
+        _G.GetSpellCooldown = function() return 0, 0, 1 end
+        -- Mortal Strike (offensive), Pummel (utility), Shield Wall (defensive)
+        local learned = { [12294] = true, [6552] = true, [871] = true }
+        _G.IsPlayerSpell = function(id) return learned[id] == true end
+
+        SuperSwingTimerDB.showCooldownHud = true
+        SuperSwingTimerDB.cooldownHudShowReady = true
+        SuperSwingTimerDB.cooldownHudShowCategories = { offensive = true, defensive = true, utility = true }
+        SuperSwingTimerDB.cooldownHudDisabledSpells = {}
+        SuperSwingTimerDB.cooldownHudIconSize = 30
+        SuperSwingTimerDB.cooldownHudIconSpacing = 6
+        SuperSwingTimerDB.globalScale = 1.0
+
+        ns.RefreshCooldownHUD()
+        AreEqual(ns.GetCooldownHUDState().visibleCount, 3, "all 3 categories visible initially")
+
+        -- Filter defensive category -> dynamically drops Shield Wall and re-centers remaining 2 icons [-18, +18]
+        SuperSwingTimerDB.cooldownHudShowCategories.defensive = false
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        AreEqual(st.visibleCount, 2, "defensive category disabled filters Shield Wall")
+        local _, _, _, x1 = st.buttons[1]:GetPoint(1)
+        local _, _, _, x2 = st.buttons[2]:GetPoint(1)
+        AreEqual(x1, -18, "2 icons re-center cleanly left at -18")
+        AreEqual(x2, 18, "2 icons re-center cleanly right at +18")
+
+        -- Suppress individual spell -> leaves 1 centered at X=0
+        SuperSwingTimerDB.cooldownHudDisabledSpells.pummel = true
+        ns.RefreshCooldownHUD()
+        st = ns.GetCooldownHUDState()
+        AreEqual(st.visibleCount, 1, "per-spell suppression hides Pummel")
+        local _, _, _, xOnly = st.buttons[1]:GetPoint(1)
+        AreEqual(xOnly, 0, "single remaining icon re-centers at X=0")
+
+        -- Test mode preview generates balanced sample icons with inverted swipe
+        learned = {}
+        ns.barTestActive = true
+        SetMockTime(1000.0)
+        ns.UpdateCooldownHUD(true)
+        st = ns.GetCooldownHUDState()
+        IsTrue(st.visibleCount >= 3, "preview mode populates representative class cooldown icons even before spells are learned")
+
+        ns.barTestActive = prevTest
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellCooldown = prevGetSpellCooldown
+        _G.C_Spell = prevCSpell
+        SuperSwingTimerDB.cooldownHudShowCategories = prevCats
+        SuperSwingTimerDB.cooldownHudDisabledSpells = prevDis
+        ns.RefreshCooldownHUD()
+    end
+
+    -- ========================================================
+    -- GROUP 19: Four-Family Flavor Separation & Secret Guards
+    -- ========================================================
+    local FlavorSecrets = WoWUnit:New("SST-FlavorSecrets", "PLAYER_ENTERING_WORLD")
+
+    function FlavorSecrets:DetectClientFlavor_SeparatesAllFourFamilies()
+        local prevGetBuildInfo = rawget(_G, "GetBuildInfo")
+        local prevProjectId = rawget(_G, "WOW_PROJECT_ID")
+        local prevSeasons = rawget(_G, "C_Seasons")
+        local prevEngraving = rawget(_G, "C_Engraving")
+        local prevCSwing = rawget(_G, "C_SwingTimer")
+        local prevEnum = rawget(_G, "Enum")
+
+        _G.C_SwingTimer = nil
+        _G.Enum = nil
+        _G.C_Engraving = nil
+
+        -- 1. Classic Era + SoD (11509)
+        _G.GetBuildInfo = function() return "1.15.9", "1", "Jan 1 2026", 11509 end
+        _G.WOW_PROJECT_ID = 2
+        _G.C_Seasons = { GetActiveSeason = function() return 2 end }
+        local fam = ns.DetectClientFlavor()
+        AreEqual(fam, "CLASSIC_ERA", "11509 maps to CLASSIC_ERA family")
+        AreEqual(ns.isClassicEra, true, "isClassicEra true on 11509")
+        AreEqual(ns.isSoD, true, "isSoD true when seasonId == 2 on Classic Era")
+        AreEqual(ns.isTBC, false, "isTBC false on Classic Era")
+        AreEqual(ns.isTitanforge, false, "isTitanforge false on Classic Era")
+        AreEqual(ns.isForever, false, "isForever false on Classic Era")
+        AreEqual(ns.IsStandardClassic(), true, "IsStandardClassic true on Classic Era")
+
+        -- 2. Classic Anniversary TBC (20506)
+        _G.GetBuildInfo = function() return "2.5.6", "1", "Jan 1 2026", 20506 end
+        _G.WOW_PROJECT_ID = 5
+        _G.C_Seasons = nil
+        fam = ns.DetectClientFlavor()
+        AreEqual(fam, "TBC", "20506 maps to TBC family")
+        AreEqual(ns.isTBC, true, "isTBC true on 20506")
+        AreEqual(ns.isClassicEra, false, "isClassicEra false on TBC")
+        AreEqual(ns.isSoD, false, "isSoD false on TBC")
+        AreEqual(ns.isTitanforge, false, "isTitanforge false on TBC")
+        AreEqual(ns.isForever, false, "isForever false on TBC")
+
+        -- 3. Titanforge WotLK (38002 reusing WOW_PROJECT_CLASSIC = 2)
+        _G.GetBuildInfo = function() return "3.8.0", "1", "Jan 1 2026", 38002 end
+        _G.WOW_PROJECT_ID = 2
+        fam = ns.DetectClientFlavor()
+        AreEqual(fam, "TITANFORGE", "38002 maps to TITANFORGE even when WOW_PROJECT_ID==2")
+        AreEqual(ns.isTitanforge, true, "isTitanforge true on 38002")
+        AreEqual(ns.isWotLK, true, "isWotLK true on 38002")
+        AreEqual(ns.isClassicEra, false, "isClassicEra false when toc identifies Titanforge")
+        AreEqual(ns.isForever, false, "isForever false on Titanforge")
+
+        -- 4. WoW Forever (16001 / C_SwingTimer)
+        _G.GetBuildInfo = function() return "1.16.1", "1", "Jan 1 2026", 16001 end
+        _G.WOW_PROJECT_ID = 18
+        _G.C_SwingTimer = {}
+        _G.Enum = { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+        fam = ns.DetectClientFlavor()
+        AreEqual(fam, "FOREVER", "16001/CAMELOT maps to FOREVER family")
+        AreEqual(ns.isForever, true, "isForever true on Forever")
+        AreEqual(ns.IsForeverClient(), true, "IsForeverClient true on Forever")
+        AreEqual(ns.IsStandardClassic(), false, "IsStandardClassic false on Forever")
+
+        _G.GetBuildInfo = prevGetBuildInfo
+        _G.WOW_PROJECT_ID = prevProjectId
+        _G.C_Seasons = prevSeasons
+        _G.C_Engraving = prevEngraving
+        _G.C_SwingTimer = prevCSwing
+        _G.Enum = prevEnum
+        ns.DetectClientFlavor()
+    end
+
+    function FlavorSecrets:CanAccessHelpers_GuardRestrictedAurasAndTables()
+        local prevForever = ns.isForever
+        local prevCanVal = rawget(_G, "canaccessvalue")
+        local prevCanTbl = rawget(_G, "canaccesstable")
+        local prevCanAll = rawget(_G, "canaccessallvalues")
+        local prevCanSecrets = rawget(_G, "canaccesssecrets")
+        local prevCUnitAuras = rawget(_G, "C_UnitAuras")
+
+        ns.isForever = true
+        local secretTbl = setmetatable({}, {
+            __index = function() error("cannot index secret table") end,
+        })
+        local secretNum = { secret = "num" }
+        _G.canaccesssecrets = function() return false end
+        _G.canaccesstable = function(t) return t ~= secretTbl end
+        _G.canaccessvalue = function(v) return v ~= secretNum and v ~= secretTbl end
+        _G.canaccessallvalues = function(...)
+            for i = 1, select("#", ...) do
+                local v = select(i, ...)
+                if v == secretNum or v == secretTbl then return false end
+            end
+            return true
+        end
+
+        IsFalse(ns.CanAccessSecrets(), "CanAccessSecrets reflects canaccesssecrets() == false")
+        IsFalse(ns.CanAccessTable(secretTbl), "CanAccessTable rejects inaccessible table")
+        IsFalse(ns.CanAccessValue(secretNum), "CanAccessValue rejects inaccessible value")
+        IsFalse(ns.CanAccessAllValues("ok", secretNum), "CanAccessAllValues rejects vararg containing secret")
+        IsTrue(ns.CanAccessAllValues("ok", nil, 123), "CanAccessAllValues skips nil varargs safely")
+
+        -- Restricted AuraData table must not be indexed by ns.UnitAura
+        _G.C_UnitAuras = {
+            GetAuraDataByIndex = function(_, idx)
+                if idx == 1 then return secretTbl end
+                return nil
+            end,
+        }
+        local ok, auraName = pcall(ns.UnitAura, "player", 1, "HELPFUL")
+        IsTrue(ok, "ns.UnitAura must not error on restricted AuraData table")
+        AreEqual(auraName, nil, "ns.UnitAura returns nil when canaccesstable is false")
+
+        -- Classic TBC skips secret probes cleanly
+        ns.isForever = false
+        _G.canaccesssecrets = function() return true end
+        IsTrue(ns.CanAccessTable({ a = 1 }), "Classic TBC table accessible without probes")
+        IsTrue(ns.CanAccessAllValues("Bloodlust", 2825), "Classic TBC values accessible")
+
+        ns.isForever = prevForever
+        _G.canaccessvalue = prevCanVal
+        _G.canaccesstable = prevCanTbl
+        _G.canaccessallvalues = prevCanAll
+        _G.canaccesssecrets = prevCanSecrets
+        _G.C_UnitAuras = prevCUnitAuras
+    end
+
+    function FlavorSecrets:CooldownHUD_TBCNeverSecret_ForeverRespectsOOCAndCharges()
+        local prevForever = ns.isForever
+        local prevTBC = ns.isTBC
+        local prevClass = ns.playerClass
+        local prevCSecrets = rawget(_G, "C_Secrets")
+        local prevCanSecrets = rawget(_G, "canaccesssecrets")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevGetSpellCD = rawget(_G, "GetSpellCooldown")
+        local prevShowReady = SuperSwingTimerDB.cooldownHudShowReady
+
+        SuperSwingTimerDB.showCooldownHud = true
+        ns.playerClass = "PALADIN"
+        _G.C_SpellBook = nil
+
+        -- 1. TBC Anniversary never uses secret CooldownHUD even if C_Secrets exists
+        ns.isForever = false
+        ns.isTBC = true
+        local durationQueried = 0
+        _G.C_Secrets = {
+            ShouldCooldownsBeSecret = function() return true end,
+            ShouldSpellCooldownBeSecret = function() return true end,
+        }
+        _G.IsPlayerSpell = function(id) return id == 31884 end
+        _G.GetSpellCooldown = nil
+        _G.C_Spell = {
+            GetSpellCooldownDuration = function() durationQueried = durationQueried + 1; return {} end,
+            GetSpellCooldown = function() return { startTime = 990, duration = 20, isEnabled = true } end,
+        }
+        SetMockTime(1000.0)
+        ns.RefreshCooldownHUD()
+        AreEqual(durationQueried, 0, "TBC Anniversary never enters secret CooldownHUD path")
+
+        -- 2. Forever out of combat (ShouldCooldownsBeSecret = false) stays in standard path
+        ns.isForever = true
+        ns.isTBC = false
+        _G.C_Secrets = {
+            ShouldCooldownsBeSecret = function() return false end,
+            ShouldSpellCooldownBeSecret = function() return false end,
+        }
+        ns.RefreshCooldownHUD()
+        AreEqual(durationQueried, 0, "Forever out of combat uses standard cooldown path cleanly")
+
+        -- 3. Forever in combat checks NeverSecret maxCharges > 1 (avoids bogus '1' badge) and NeverSecret isActive
+        local secretCur = { secret = "chg_cur" }
+        local singleChargesMax = 1
+        local singleIsActive = true
+        local chargeDurQueried = 0
+        _G.C_Secrets = {
+            ShouldCooldownsBeSecret = function() return true end,
+            ShouldSpellCooldownBeSecret = function() return true end,
+        }
+        _G.canaccesssecrets = function() return false end
+        _G.C_Spell = {
+            GetSpellCooldownDuration = function() durationQueried = durationQueried + 1; return {} end,
+            GetSpellChargeDuration = function() chargeDurQueried = chargeDurQueried + 1; return {} end,
+            GetSpellCooldown = function()
+                return { startTime = { secret = 1 }, duration = { secret = 2 }, isActive = singleIsActive, isOnGCD = false }
+            end,
+            GetSpellCharges = function()
+                return { currentCharges = secretCur, maxCharges = singleChargesMax, isActive = singleChargesMax > 1 }
+            end,
+        }
+        SuperSwingTimerDB.cooldownHudShowReady = true
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        local btn = st.buttons[1]
+        IsFalse(btn.chargesText:IsShown(), "Forever secret mode hides charge badge when NeverSecret maxCharges <= 1")
+        AreEqual(chargeDurQueried, 0, "Non-charge spell does not query GetSpellChargeDuration")
+
+        -- Multi-charge spell passes secret currentCharges untouched & uses GetSpellChargeDuration
+        singleChargesMax = 2
+        ns.UpdateCooldownHUD(false)
+        IsTrue(btn.chargesText:IsShown(), "Forever secret mode shows charge badge when maxCharges > 1")
+        AreEqual(btn.chargesText:GetText(), secretCur, "secret currentCharges passed untouched to SetText")
+        IsTrue(chargeDurQueried >= 1, "Active multi-charge spell queries GetSpellChargeDuration")
+
+        -- Ready spell with NeverSecret isActive == false hides when cooldownHudShowReady == false
+        singleChargesMax = 1
+        singleIsActive = false
+        SuperSwingTimerDB.cooldownHudShowReady = false
+        ns.UpdateCooldownHUD(false)
+        AreEqual(ns.GetCooldownHUDState().visibleCount, 0,
+            "Forever hides ready spell when NeverSecret isActive==false and Show Ready is off")
+
+        ns.isForever = prevForever
+        ns.isTBC = prevTBC
+        ns.playerClass = prevClass
+        _G.C_Secrets = prevCSecrets
+        _G.canaccesssecrets = prevCanSecrets
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.C_Spell = prevCSpell
+        _G.GetSpellCooldown = prevGetSpellCD
+        SuperSwingTimerDB.cooldownHudShowReady = prevShowReady
+        ns.RefreshCooldownHUD()
     end
 
     local nGroups = 0

@@ -108,7 +108,7 @@ _G.WOW_PROJECT_MISTS_CLASSIC = 19
 _G.WOW_PROJECT_ID = _G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
-        if field == "Version" then return "v0.3.6" end
+        if field == "Version" then return "v0.3.7" end
         if field == "Title" then return "Super Swing Timer" end
         return nil
     end,
@@ -153,6 +153,8 @@ local function createMockObject()
     function obj:GetWidth() return self._width end
     function obj:GetHeight() return self._height end
     function obj:SetSize(w, h) self._width = w; self._height = h end
+    function obj:SetScale(s) self._scale = s end
+    function obj:GetScale() return self._scale or 1.0 end
     function obj:Show() self._shown = true end
     function obj:Hide() self._shown = false end
     function obj:IsShown() return self._shown end
@@ -171,6 +173,7 @@ local function createMockObject()
         return c[1], c[2], c[3], c[4]
     end
     function obj:SetFont(...) end
+    function obj:SetFontObject(...) end
     function obj:GetFont() return "Fonts\\FRIZQT__.TTF", 10, "" end
     function obj:SetJustifyH(j) self._justifyH = j end
     function obj:SetJustifyV(j) self._justifyV = j end
@@ -193,7 +196,36 @@ local function createMockObject()
         end
     end
     function obj:SetVertexColor(...) end
+    function obj:SetDesaturated(b) self._desaturated = (b == true) end
+    function obj:IsDesaturated() return self._desaturated == true end
     function obj:SetTexCoord(...) end
+    function obj:SetReverse(r) self._reverse = (r == true) end
+    function obj:GetReverse() return self._reverse == true end
+    function obj:SetDrawSwipe(b) self._drawSwipe = (b ~= false) end
+    function obj:SetDrawEdge(b) self._drawEdge = (b ~= false) end
+    function obj:SetDrawBling(b) self._drawBling = (b ~= false) end
+    function obj:SetSwipeColor(r, g, b, a) self._swipeColor = { r or 0, g or 0, b or 0, a or 1 } end
+    function obj:GetSwipeColor()
+        local c = self._swipeColor or { 0, 0, 0, 1 }
+        return c[1], c[2], c[3], c[4]
+    end
+    function obj:SetHideCountdownNumbers(h) self._hideCountdownNumbers = (h == true) end
+    function obj:SetCountdownMillisecondsThreshold(t) self._msThreshold = t end
+    function obj:SetCooldown(start, duration, modRate)
+        self._cdStart = start
+        self._cdDuration = duration
+        self._cdModRate = modRate
+    end
+    function obj:SetCooldownFromDurationObject(durObj, clearIfZero)
+        self._cdDurationObj = durObj
+        self._cdClearIfZero = clearIfZero
+    end
+    function obj:Clear()
+        self._cdStart = 0
+        self._cdDuration = 0
+        self._cdDurationObj = nil
+    end
+    function obj:SetMouseClickEnabled(...) end
     function obj:SetBlendMode(...) end
     function obj:SetDrawLayer(...) end
     function obj:SetMinMaxValues(...) end
@@ -246,6 +278,7 @@ local function createMockObject()
     function obj:Click(...) if self._scripts and self._scripts["OnClick"] then self._scripts["OnClick"](self, ...) end end
     function obj:SetClampedToScreen(...) end
     function obj:IsClampedToScreen() return true end
+    function obj:SetClipsChildren(...) end
     function obj:SetResizable(...) end
     function obj:IsResizable() return true end
     function obj:StartMoving() end
@@ -282,6 +315,7 @@ _G.CreateFrame = function(frameType, name, parent, template)
     return f
 end
 _G.UIParent = createMockObject()
+_G.UIParent:SetSize(1366, 768)
 
 -- ============================================================
 -- 2. Mock WoWUnit Framework Implementation
@@ -322,6 +356,8 @@ local ISOLATED_NS_FIELDS = {
     "maelstromCastTimeMultiplier",
     "RefreshUpdateLoop",
     "lastSpellCastStart",
+    "barTestActive",
+    "isMoveModeActive",
 }
 
 -- Recursive copy used for the state snapshot. Depth-bounded so a cyclic
@@ -529,6 +565,7 @@ local files = {
     "SuperSwingTimer_Hooks.lua",
     "SuperSwingTimer_UI.lua",
     "SuperSwingTimer_ClassMods.lua",
+    "SuperSwingTimer_CooldownHUD.lua",
     "SuperSwingTimer_Config.lua",
     "SuperSwingTimer.lua",
     "SuperSwingTimer_SoD.lua",

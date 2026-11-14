@@ -1052,19 +1052,41 @@ local function SetupRetPaladin()
         ns.paladinTwistImpossible = impossible
 
         local activeSealCount = GetActivePaladinSealCount()
+        local colorKey
         if db.showPaladinTwistFlash ~= false and ns.paladinTwistSuccessUntil and now < ns.paladinTwistSuccessUntil then
-            sealZone:SetColorTexture(0.20, 0.95, 0.35, 0.55)
+            colorKey = "success"
+            if sealZone._lastColorKey ~= colorKey then
+                sealZone._lastColorKey = colorKey
+                sealZone:SetColorTexture(0.20, 0.95, 0.35, 0.55)
+            end
         elseif impossible then
-            sealZone:SetColorTexture(0.95, 0.25, 0.15, 0.50)
+            colorKey = "impossible"
+            if sealZone._lastColorKey ~= colorKey then
+                sealZone._lastColorKey = colorKey
+                sealZone:SetColorTexture(0.95, 0.25, 0.15, 0.50)
+            end
         elseif db.showPaladinTwistFlash ~= false and ns.paladinTwistAttemptUntil and now < ns.paladinTwistAttemptUntil then
-            sealZone:SetColorTexture(0.85, 0.35, 0.95, 0.55)
+            colorKey = "attempt"
+            if sealZone._lastColorKey ~= colorKey then
+                sealZone._lastColorKey = colorKey
+                sealZone:SetColorTexture(0.85, 0.35, 0.95, 0.55)
+            end
         elseif activeSealCount >= 2 then
+            sealZone._lastColorKey = nil
             local pulse = 0.35 + 0.15 * math.sin(now * 8)
             sealZone:SetColorTexture(0.85, 0.35, 0.95, pulse)
         elseif remaining <= twistWindow then
-            sealZone:SetColorTexture(1.0, 0.20, 0.20, 0.38)
+            colorKey = "window"
+            if sealZone._lastColorKey ~= colorKey then
+                sealZone._lastColorKey = colorKey
+                sealZone:SetColorTexture(1.0, 0.20, 0.20, 0.38)
+            end
         else
-            sealZone:SetColorTexture(1.0, 0.0, 0.0, 0.18)
+            colorKey = "base"
+            if sealZone._lastColorKey ~= colorKey then
+                sealZone._lastColorKey = colorKey
+                sealZone:SetColorTexture(1.0, 0.0, 0.0, 0.18)
+            end
         end
         sealZone:Show()
 
@@ -4688,7 +4710,18 @@ local function SetupDruid()
         end
 
         local tickColor = GetDruidEnergyTickColor()
-        tickBar:SetStatusBarColor(tickColor.r or 1.0, tickColor.g or 0.82, tickColor.b or 0.18, tickColor.a or 1)
+        local r = tickColor.r or 1.0
+        local g = tickColor.g or 0.82
+        local b = tickColor.b or 0.18
+        local a = tickColor.a or 1
+        if tickBar._lastColorR == r and tickBar._lastColorG == g and tickBar._lastColorB == b and tickBar._lastColorA == a then
+            return
+        end
+        tickBar._lastColorR = r
+        tickBar._lastColorG = g
+        tickBar._lastColorB = b
+        tickBar._lastColorA = a
+        tickBar:SetStatusBarColor(r, g, b, a)
     end
 
     local function FindCurrentQueuedSpell(spellSet)
@@ -5575,25 +5608,36 @@ local function SetupHunter()
             return nil
         end
 
+        local checkSecrets = ns.IsForeverClient and ns.IsForeverClient()
+
         if type(SpellHasRange) == "function" then
             local okHasRange, hasRange = pcall(SpellHasRange, spellToken)
-            if okHasRange and not ns.IsSecretValue(hasRange) and hasRange == false then
-                return nil
+            if okHasRange then
+                if checkSecrets and (not ns.CanAccessValue(hasRange) or ns.IsSecretValue(hasRange)) then
+                    return nil
+                end
+                if hasRange == false then
+                    return nil
+                end
             end
         end
 
         if type(IsSpellInRange) == "function" then
             local ok, inRange = pcall(IsSpellInRange, spellToken, unit)
-            if ok and not ns.IsSecretValue(inRange) and inRange ~= nil then
-                return inRange == 1 or inRange == true
+            if ok and inRange ~= nil then
+                if not checkSecrets or (ns.CanAccessValue(inRange) and not ns.IsSecretValue(inRange)) then
+                    return inRange == 1 or inRange == true
+                end
             end
         end
 
         local spellApi = cachedCSpell or rawget(_G, "C_Spell")
         if spellApi and type(spellApi.IsSpellInRange) == "function" then
             local ok, inRange = pcall(spellApi.IsSpellInRange, spellToken, unit)
-            if ok and not ns.IsSecretValue(inRange) and inRange ~= nil then
-                return inRange == true or inRange == 1
+            if ok and inRange ~= nil then
+                if not checkSecrets or (ns.CanAccessValue(inRange) and not ns.IsSecretValue(inRange)) then
+                    return inRange == true or inRange == 1
+                end
             end
         end
 
@@ -5604,12 +5648,16 @@ local function SetupHunter()
         if not HasAttackableTarget() or type(CheckInteractDistance) ~= "function" then
             return nil
         end
-        if ns.isForever and InCombatLockdown and InCombatLockdown() then
+        local isForever = ns.IsForeverClient and ns.IsForeverClient()
+        if isForever and InCombatLockdown and InCombatLockdown() then
             return nil
         end
 
         local ok, inRange = pcall(CheckInteractDistance, "target", HUNTER_SWEET_SPOT_INTERACT_INDEX)
-        if not ok or ns.IsSecretValue(inRange) or inRange == nil then
+        if not ok or inRange == nil then
+            return nil
+        end
+        if isForever and (not ns.CanAccessValue(inRange) or ns.IsSecretValue(inRange)) then
             return nil
         end
 
@@ -5617,22 +5665,23 @@ local function SetupHunter()
     end
 
     local function QuerySwingRangeFallback(swingType)
+        if not (ns.IsForeverClient and ns.IsForeverClient()) then
+            return nil
+        end
         local swingCache = ns.swingRangeCache
         if swingCache then
             local cached = swingCache[swingType]
-            if cached ~= nil and not ns.IsSecretValue(cached) then
+            if cached ~= nil and ns.CanAccessValue(cached) and not ns.IsSecretValue(cached) then
                 return cached
             end
         end
-        if ns.HasNativeSwingTimer and ns.HasNativeSwingTimer() then
-            local swingApi = cachedCSwingTimer or rawget(_G, "C_SwingTimer")
-            if swingApi and type(swingApi.IsTargetWithinSwingRange) == "function" then
-                -- nil means "no range check could be made" (no target, dead
-                -- target, no weapon); never treat it as out of range.
-                local ok, ranged = pcall(swingApi.IsTargetWithinSwingRange, swingType)
-                if ok and not ns.IsSecretValue(ranged) then
-                    return ranged
-                end
+        local swingApi = cachedCSwingTimer or rawget(_G, "C_SwingTimer")
+        if swingApi and type(swingApi.IsTargetWithinSwingRange) == "function" then
+            -- nil means "no range check could be made" (no target, dead
+            -- target, no weapon); never treat it as out of range.
+            local ok, ranged = pcall(swingApi.IsTargetWithinSwingRange, swingType)
+            if ok and ns.CanAccessValue(ranged) and not ns.IsSecretValue(ranged) then
+                return ranged
             end
         end
         return nil
@@ -8826,6 +8875,9 @@ local function HidePlayerPowerBar(bar)
         bar._lastBarValue = nil
         bar:SetAlpha(0)
         bar:Hide()
+        if ns.UpdateCooldownHUDAnchor then
+            ns.UpdateCooldownHUDAnchor()
+        end
     end
 end
 
@@ -8882,22 +8934,24 @@ local function UpdatePlayerPowerBar()
     if type(UnitPowerMax) == "function" then
         rawMaxPower = UnitPowerMax("player", powerType)
     end
-    local curPower = ns.SafeNumber(rawCurPower)
-    local maxPower = ns.SafeNumber(rawMaxPower)
+    local curAccessible = ns.CanAccessValue(rawCurPower) and not ns.IsSecretValue(rawCurPower)
+    local maxAccessible = ns.CanAccessValue(rawMaxPower) and not ns.IsSecretValue(rawMaxPower)
+    local curPower = curAccessible and ns.SafeNumber(rawCurPower) or nil
+    local maxPower = maxAccessible and ns.SafeNumber(rawMaxPower) or nil
 
     -- Secret power is not dropped: status bars and font strings accept secret
     -- arguments from tainted code (SecretArguments = AllowedWhenTainted), so the
     -- raw values are handed straight to SetMinMaxValues/SetValue/SetText. Only
     -- the numeric threshold and cache comparisons are skipped.
-    local powerIsSecret = ns.IsSecretValue(rawCurPower) or ns.IsSecretValue(rawMaxPower)
+    local powerIsSecret = (not curAccessible) or (not maxAccessible)
     local displayCurPower, displayMaxPower
     if powerIsSecret then
         -- A plain nil current value cannot be displayed; a secret one can.
-        if not ns.IsSecretValue(rawCurPower) and rawCurPower == nil then
+        if curAccessible and rawCurPower == nil then
             return
         end
         displayCurPower = rawCurPower
-        if ns.IsSecretValue(rawMaxPower) then
+        if not maxAccessible then
             displayMaxPower = rawMaxPower
         elseif maxPower and maxPower > 0 then
             displayMaxPower = maxPower
@@ -8961,6 +9015,9 @@ local function UpdatePlayerPowerBar()
         bar._lastPowerVisible = true
         bar:SetAlpha(1)
         bar:Show()
+        if ns.UpdateCooldownHUDAnchor then
+            ns.UpdateCooldownHUDAnchor()
+        end
     end
 
     if bar.label then
@@ -8988,8 +9045,13 @@ local function UpdatePlayerPowerBar()
     end
 
     if class == "WARRIOR" then
-        local targetHealth = type(UnitHealth) == "function" and ns.SafeNumber(UnitHealth("target")) or nil
-        local targetMaxHealth = type(UnitHealthMax) == "function" and ns.SafeNumber(UnitHealthMax("target")) or nil
+        local rawTargetHealth = type(UnitHealth) == "function" and UnitHealth("target") or nil
+        local rawTargetMaxHealth = type(UnitHealthMax) == "function" and UnitHealthMax("target") or nil
+        local targetHealth, targetMaxHealth
+        if ns.CanAccessAllValues(rawTargetHealth, rawTargetMaxHealth) then
+            targetHealth = ns.SafeNumber(rawTargetHealth)
+            targetMaxHealth = ns.SafeNumber(rawTargetMaxHealth)
+        end
         -- Restricted health values must not read as 0 (which would look like a
         -- dead target); leave the Execute highlight off instead.
         local executeActive = targetHealth ~= nil and targetMaxHealth ~= nil
@@ -9094,9 +9156,17 @@ function ns.UpdatePowerBarAnchor()
         return
     end
 
-    bar:ClearAllPoints()
-    bar:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
-    bar:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+    if bar._lastAnchor ~= anchor or bar._lastAnchorW ~= width or bar._lastAnchorH ~= height then
+        bar._lastAnchor = anchor
+        bar._lastAnchorW = width
+        bar._lastAnchorH = height
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
+        bar:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+        if ns.UpdateCooldownHUDAnchor then
+            ns.UpdateCooldownHUDAnchor()
+        end
+    end
 end
 
 -- ============================================================

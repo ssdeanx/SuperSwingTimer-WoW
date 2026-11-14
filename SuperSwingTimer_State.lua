@@ -1495,15 +1495,21 @@ function ns.HandleCLEU()
 
     local _, subEvent, _, sourceGUID, _, _, _, targetGUID, _, _, _, cleuArg12, cleuArg13, _, cleuArg15, _, _, _, _, _, cleuArg21 =
     cleuFn()
-    -- C_CombatLog.GetCurrentEventInfo is marked SecretReturns on restricted
-    -- clients, so every field this dispatcher reads is scrubbed before use.
-    -- An unreadable payload is ignored instead of raising.
-    subEvent, sourceGUID, targetGUID, cleuArg12, cleuArg13, cleuArg15, cleuArg21 =
-        ns.Scrub(subEvent, sourceGUID, targetGUID, cleuArg12, cleuArg13, cleuArg15, cleuArg21)
-    if ns.IsSecretValue(subEvent) or ns.IsSecretValue(sourceGUID) or ns.IsSecretValue(targetGUID)
-        or ns.IsSecretValue(cleuArg12) or ns.IsSecretValue(cleuArg13)
-        or ns.IsSecretValue(cleuArg15) or ns.IsSecretValue(cleuArg21) then
-        return
+    -- On Forever/secret-capable clients, scrub and verify every field this
+    -- dispatcher reads before comparing; Classic/TBC/Titanforge fast-paths past.
+    if (ns.IsForeverClient and ns.IsForeverClient())
+        or type(rawget(_G, "issecretvalue")) == "function"
+        or type(rawget(_G, "canaccessvalue")) == "function"
+        or type(rawget(_G, "canaccessallvalues")) == "function"
+        or type(rawget(_G, "scrubsecretvalues")) == "function" then
+        subEvent, sourceGUID, targetGUID, cleuArg12, cleuArg13, cleuArg15, cleuArg21 =
+            ns.Scrub(subEvent, sourceGUID, targetGUID, cleuArg12, cleuArg13, cleuArg15, cleuArg21)
+        if not ns.CanAccessAllValues(subEvent, sourceGUID, targetGUID, cleuArg12, cleuArg13, cleuArg15, cleuArg21)
+            or ns.IsSecretValue(subEvent) or ns.IsSecretValue(sourceGUID) or ns.IsSecretValue(targetGUID)
+            or ns.IsSecretValue(cleuArg12) or ns.IsSecretValue(cleuArg13)
+            or ns.IsSecretValue(cleuArg15) or ns.IsSecretValue(cleuArg21) then
+            return
+        end
     end
     if not subEvent then
         return

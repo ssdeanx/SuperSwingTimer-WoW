@@ -29,10 +29,10 @@ GetClock()
 -- SuperSwingTimer_Forever.lua). Every other client keeps its existing reader
 -- unchanged.
 local function GetPlayerBuffAura(spellID)
-	if ns.isForever and ns.GetForeverPlayerAura then
+	if (ns.IsForeverClient and ns.IsForeverClient() or ns.isForever) and ns.GetForeverPlayerAura then
 		return ns.GetForeverPlayerAura(spellID)
 	end
-	if ns.GetSoDAuraData then
+	if ns.isSoD and ns.GetSoDAuraData then
 		return ns.GetSoDAuraData("player", spellID, "HELPFUL")
 	end
 	return nil
@@ -73,10 +73,12 @@ local function GetLiveSpellHasteMultiplier()
 	-- Check active player buffs in case API returns 0 (e.g. Classic Era / SoD)
 	-- Bloodlust (2825) / Heroism (32182): +30% haste (multiplier 1.30)
 	-- Berserking (20554, 26285): 10% - 30%
+	local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
+	local useSoD = (ns.isSoD == true) and not isForever
 	local buffHasteMult = 1.0
-	if type(ns.UnitBuff) == "function" or ns.isForever or type(ns.GetSoDAuraData) == "function" then
+	if type(ns.UnitBuff) == "function" or isForever or useSoD then
 		local bl = false
-		if ns.isForever or ns.GetSoDAuraData then
+		if isForever or useSoD then
 			bl = (GetPlayerBuffAura(2825) ~= nil) or (GetPlayerBuffAura(32182) ~= nil)
 		end
 
@@ -125,11 +127,13 @@ local function GetEffectiveSpellCastTime(spellInfo)
 		end
 	end
 
+	local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
+	local useSoD = (ns.isSoD == true) and not isForever
 	-- Check for instant-cast buffs
-	if type(ns.UnitBuff) == "function" or ns.isForever or type(ns.GetSoDAuraData) == "function" then
+	if type(ns.UnitBuff) == "function" or isForever or useSoD then
 		-- Nature's Swiftness (16188): next Nature spell is instant
 		local nsBuff = false
-		if ns.isForever or ns.GetSoDAuraData then
+		if isForever or useSoD then
 			nsBuff = (GetPlayerBuffAura(16188) ~= nil)
 		end
 		if not nsBuff and type(ns.UnitBuff) == "function" then
@@ -152,7 +156,7 @@ local function GetEffectiveSpellCastTime(spellInfo)
 		local isDamageSpell = (spellInfo.abbrev == "LB" or spellInfo.abbrev == "CL")
 		if isDamageSpell then
 			local emBuff = false
-			if ns.isForever or ns.GetSoDAuraData then
+			if isForever or useSoD then
 				emBuff = (GetPlayerBuffAura(16166) ~= nil)
 			end
 			if not emBuff and type(ns.UnitBuff) == "function" then
@@ -176,7 +180,7 @@ local function GetEffectiveSpellCastTime(spellInfo)
 		local isPowerSurgeSpell = (spellInfo.abbrev == "CL" or spellInfo.abbrev == "HW" or spellInfo.abbrev == "LHW" or spellInfo.abbrev == "CH")
 		if isPowerSurgeSpell then
 			local psBuff = false
-			if ns.isForever or ns.GetSoDAuraData then
+			if isForever or useSoD then
 				psBuff = (GetPlayerBuffAura(415100) ~= nil)
 			end
 			if not psBuff and type(ns.UnitBuff) == "function" then
@@ -203,10 +207,10 @@ local function GetEffectiveSpellCastTime(spellInfo)
 	-- does not call any other client's aura module.
 	-- Every other client: existing path unchanged.
 	local maelstromMult = 1.0
-	if ns.isForever and ns.ForeverMaelstromMultiplier then
+	if isForever and ns.ForeverMaelstromMultiplier then
 		maelstromMult = ns.ForeverMaelstromMultiplier(spellInfo.abbrev)
-	elseif type(ns.GetSoDAuraData) == "function" or type(ns.UnitBuff) == "function" then
-		local mswData = (ns.GetSoDAuraData and ns.GetSoDAuraData("player", 408505, "HELPFUL"))
+	elseif useSoD or type(ns.UnitBuff) == "function" then
+		local mswData = (useSoD and ns.GetSoDAuraData and ns.GetSoDAuraData("player", 408505, "HELPFUL"))
 		if mswData then
 			local count = mswData.count or 1
 			local stacks = math_max(0, math_min(count, 5))

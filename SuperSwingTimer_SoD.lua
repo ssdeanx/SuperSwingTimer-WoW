@@ -18,6 +18,12 @@ local _, ns = ...
 -- 1. Environment Detection: Is SoD Active?
 -- ============================================================
 local function IsSoDActive()
+    if ns.isForever or ns.isTBC or ns.isTitanforge then
+        return false
+    end
+    if ns.isSoD then
+        return true
+    end
     local C_Seasons = rawget(_G, "C_Seasons")
     if C_Seasons and type(C_Seasons.GetActiveSeason) == "function" then
         local season = C_Seasons.GetActiveSeason()
@@ -282,7 +288,8 @@ function ns.GetSoDAuraData(unit, targetSpellId, filter)
             local ok, auraData = pcall(C_UnitAuras.GetPlayerAuraBySpellID, targetSpellId)
             -- The AuraData table and its fields can be secret on restricted
             -- clients; probe before indexing or comparing any of them.
-            if ok and not ns.IsSecretValue(auraData) and type(auraData) == "table"
+            if ok and ns.CanAccessTable(auraData) and not ns.IsSecretValue(auraData)
+                and ns.CanAccessAllValues(auraData.name, auraData.sourceUnit, auraData.spellId)
                 and not ns.IsSecretValue(auraData.name)
                 and not ns.IsSecretValue(auraData.sourceUnit)
                 and not ns.IsSecretValue(auraData.spellId) then

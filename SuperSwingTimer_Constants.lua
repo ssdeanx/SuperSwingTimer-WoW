@@ -56,41 +56,251 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.3.6"
+    return "v0.3.7"
 end
 
--- Reused scratch table for the secret-string probe; no per-call allocation.
-local SecretProbeTable = {}
-local function ProbeSecretIndex(value)
-    SecretProbeTable[value] = true
-    local indexed = SecretProbeTable[value] == true
-    SecretProbeTable[value] = nil
-    return indexed
+--- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
+--  @return (boolean) true if C_SwingTimer and Enum.PlayerSwingType are available
+function ns.HasNativeSwingTimer()
+    local cSwing = rawget(_G, "C_SwingTimer")
+    local enumTbl = rawget(_G, "Enum")
+    return type(cSwing) == "table" and type(enumTbl) == "table" and type(enumTbl.PlayerSwingType) == "table"
 end
 
---- Return true when a value is a restricted/secret value on modern clients.
---  The client probe is trusted when it answers "secret". A tainted caller can
---  receive "false" for a value the engine still refuses to use, so the value is
---  also verified behaviourally: a secret number rejects math.max (the exact
---  conversion that raises in-game), a secret string rejects concatenation and
---  table indexing, a secret table rejects iteration. Any doubt reports "secret".
---  @param value (any) Value to inspect
---  @return (boolean) true if the value must not be used in addon logic
-function ns.IsSecretValue(value)
-    if value == nil then
+--- Detect which of the four supported WoW client families is running.
+--  Must check GetBuildInfo() interface TOC version before WOW_PROJECT_ID
+--  because Titanforge WotLK (38002) reuses WOW_PROJECT_CLASSIC (2).
+--  Populates ns.isClassicEra, ns.isSoD, ns.isTBC, ns.isTitanforge,
+--  ns.isWotLK, ns.isForever, and ns.clientFamily.
+--  @return (string) Detected client family ("CLASSIC_ERA", "TBC", "TITANFORGE", "FOREVER")
+function ns.DetectClientFlavor()
+    ns.isClassicEra = false
+    ns.isSoD = false
+    ns.isTBC = false
+    ns.isTitanforge = false
+    ns.isWotLK = false
+    ns.isForever = false
+    ns.clientFamily = "CLASSIC_ERA"
+
+    local toc = nil
+    local getBuildInfo = rawget(_G, "GetBuildInfo")
+    if type(getBuildInfo) == "function" then
+        local ok, _, _, _, buildToc = pcall(getBuildInfo)
+        if ok and type(buildToc) == "number" then
+            toc = buildToc
+        end
+    end
+
+    local projectId = rawget(_G, "WOW_PROJECT_ID")
+    local tbcProjectId = rawget(_G, "WOW_PROJECT_BURNING_CRUSADE_CLASSIC") or 5
+    local wrathProjectId = rawget(_G, "WOW_PROJECT_WRATH_CLASSIC") or 11
+    local camelotProjectId = rawget(_G, "WOW_PROJECT_CAMELOT") or 18
+
+    if ns.HasNativeSwingTimer()
+        or projectId == camelotProjectId
+        or (type(toc) == "number" and toc >= 16000 and toc < 17000) then
+        ns.isForever = true
+        ns.clientFamily = "FOREVER"
+    elseif (type(toc) == "number" and toc >= 30000 and toc < 40000)
+        or projectId == wrathProjectId then
+        ns.isTitanforge = true
+        ns.isWotLK = true
+        ns.clientFamily = "TITANFORGE"
+    elseif (type(toc) == "number" and toc >= 20000 and toc < 30000)
+        or projectId == tbcProjectId then
+        ns.isTBC = true
+        ns.clientFamily = "TBC"
+    else
+        ns.isClassicEra = true
+        ns.clientFamily = "CLASSIC_ERA"
+        local cSeasons = rawget(_G, "C_Seasons")
+        if type(cSeasons) == "table" and type(cSeasons.GetActiveSeason) == "function" then
+            local ok, seasonId = pcall(cSeasons.GetActiveSeason)
+            if ok and seasonId == 2 then
+                ns.isSoD = true
+            end
+        end
+        if not ns.isSoD then
+            local cEngraving = rawget(_G, "C_Engraving")
+            if type(cEngraving) == "table" and type(cEngraving.IsEngravingEnabled) == "function" then
+                local ok, enabled = pcall(cEngraving.IsEngravingEnabled)
+                if ok and enabled == true then
+                    ns.isSoD = true
+                end
+            end
+        end
+    end
+
+    return ns.clientFamily
+end
+
+ns.DetectClientFlavor()
+
+--- Return true when running on the WoW Forever client.
+--  Checks both the detected flavor flag and runtime C_SwingTimer presence
+--  so tests that stub ns.isForever or C_SwingTimer work consistently.
+--  @return (boolean)
+function ns.IsForeverClient()
+    return ns.isForever == true or ns.HasNativeSwingTimer()
+end
+
+--- Return true when running on Classic Era, SoD, TBC Anniversary, or Titanforge.
+--  @return (boolean)
+function ns.IsStandardClassic()
+    return not ns.IsForeverClient()
+end
+
+local function ShouldCheckSecrets()
+    if ns.IsForeverClient() then
+        return true
+    end
+    local cSecrets = rawget(_G, "C_Secrets")
+    if type(cSecrets) == "table" and type(cSecrets.HasSecretRestrictions) == "function" then
+        local ok, restricted = pcall(cSecrets.HasSecretRestrictions)
+        if ok then
+            return restricted == true
+        end
+        return true
+    end
+    local canSecretsFn = rawget(_G, "canaccesssecrets")
+    if type(canSecretsFn) == "function" then
+        local ok, allowed = pcall(canSecretsFn)
+        if not ok or allowed == false then
+            return true
+        end
         return false
+    end
+    return type(rawget(_G, "issecretvalue")) == "function"
+        or type(rawget(_G, "canaccessvalue")) == "function"
+        or type(rawget(_G, "canaccesstable")) == "function"
+        or type(rawget(_G, "canaccessallvalues")) == "function"
+        or type(rawget(_G, "scrubsecretvalues")) == "function"
+end
+
+local function ProbeStringConcat(value)
+    return value .. ""
+end
+
+--- Return true when the caller context currently has permission to read secrets.
+--  @return (boolean)
+function ns.CanAccessSecrets()
+    local fn = rawget(_G, "canaccesssecrets")
+    if type(fn) == "function" then
+        local ok, allowed = pcall(fn)
+        if ok then
+            return allowed == true
+        end
+        return false
+    end
+    local cSecrets = rawget(_G, "C_Secrets")
+    if type(cSecrets) == "table" and type(cSecrets.HasSecretRestrictions) == "function" then
+        local ok, restricted = pcall(cSecrets.HasSecretRestrictions)
+        if ok then
+            return restricted ~= true
+        end
+        return false
+    end
+    return not ns.IsForeverClient()
+end
+
+--- Return true when a specific value can be safely read and operated on.
+--  On Classic Era, SoD, TBC Anniversary, and Titanforge this is always true.
+--  @param value (any)
+--  @return (boolean)
+function ns.CanAccessValue(value)
+    if value == nil or not ShouldCheckSecrets() then
+        return true
+    end
+    local canVal = rawget(_G, "canaccessvalue")
+    if type(canVal) == "function" then
+        local ok, allowed = pcall(canVal, value)
+        if not ok or allowed ~= true then
+            return false
+        end
     end
     local probe = rawget(_G, "issecretvalue")
     if type(probe) == "function" then
-        local ok, res = pcall(probe, value)
-        if ok and res == true then
-            return true
+        local ok, secret = pcall(probe, value)
+        if ok and secret == true then
+            return false
         end
-        -- A probe that raises is not trusted, and a false answer is verified
-        -- behaviourally below: a tainted caller can receive false for a value
-        -- the engine still refuses to use.
+    end
+    return true
+end
+
+--- Return true when a table can be safely indexed and iterated.
+--  @param tbl (any)
+--  @return (boolean)
+function ns.CanAccessTable(tbl)
+    if type(tbl) ~= "table" then
+        return false
+    end
+    if not ShouldCheckSecrets() then
+        return true
+    end
+    local canTbl = rawget(_G, "canaccesstable")
+    if type(canTbl) == "function" then
+        local ok, allowed = pcall(canTbl, tbl)
+        if not ok or allowed ~= true then
+            return false
+        end
+    end
+    if not ns.CanAccessValue(tbl) then
+        return false
+    end
+    return true
+end
+
+--- Return true when all supplied values can be safely accessed.
+--  @param ... (any)
+--  @return (boolean)
+function ns.CanAccessAllValues(...)
+    local count = select("#", ...)
+    if count == 0 or not ShouldCheckSecrets() then
+        return true
+    end
+    local hasNil = false
+    for i = 1, count do
+        if select(i, ...) == nil then
+            hasNil = true
+            break
+        end
+    end
+    local canAll = rawget(_G, "canaccessallvalues")
+    if not hasNil and type(canAll) == "function" then
+        local ok, allowed = pcall(canAll, ...)
+        if not ok or allowed ~= true then
+            return false
+        end
+    end
+    for i = 1, count do
+        if not ns.CanAccessValue((select(i, ...))) then
+            return false
+        end
+    end
+    return true
+end
+
+--- Return true when a value is a restricted/secret value on modern clients.
+--  Fast-paths to false on Classic Era, SoD, TBC Anniversary, and Titanforge.
+--  On WoW Forever, uses canaccesstable/canaccessvalue/issecretvalue first and
+--  verifies behaviourally inside pcall (without storing secret keys).
+--  @param value (any) Value to inspect
+--  @return (boolean) true if the value must not be used in addon logic
+function ns.IsSecretValue(value)
+    if value == nil or not ShouldCheckSecrets() then
+        return false
     end
     local valueType = type(value)
+    if valueType == "table" then
+        if not ns.CanAccessTable(value) then
+            return true
+        end
+        return not pcall(next, value)
+    end
+    if not ns.CanAccessValue(value) then
+        return true
+    end
     if valueType == "boolean" or valueType == "function" or valueType == "userdata" then
         return false
     end
@@ -100,26 +310,17 @@ function ns.IsSecretValue(value)
         return not pcall(math.max, value, value)
     end
     if valueType == "string" then
-        -- A secret string rejects case conversion and cannot be a table index.
         if not pcall(string.upper, value) then
             return true
         end
-        return not pcall(ProbeSecretIndex, value)
-    end
-    if valueType == "table" then
-        -- A secret table rejects iteration of its contents.
-        return not pcall(next, value)
+        return not pcall(ProbeStringConcat, value)
     end
     return false
 end
 
---- Convert a value to a plain number. The conversion runs inside one pcall and
---  ends in math.max: the client blocks numeric conversion on a secret value and
---  math.max is the exact operation that raises in-game, so a surviving call
---  proves the number is plain. No caller ever receives a restricted number.
+--- Convert a value to a plain number inside pcall and verify with math.max.
 --  @param value (any) Value to convert
---  @param fallback (number|nil) Optional fallback value when nil or secret
---  @return (number|nil) Plain number or fallback
+--  @return (number|nil)
 local function ToPlainNumber(value)
     if value == nil then
         return nil
@@ -137,6 +338,15 @@ function ns.SafeNumber(value, fallback)
     end
     local valueType = type(value)
     if valueType == "boolean" or valueType == "table" or valueType == "function" or valueType == "userdata" then
+        return fallback
+    end
+    if not ShouldCheckSecrets() then
+        if valueType == "number" then
+            return value
+        end
+        if valueType == "string" then
+            return tonumber(value) or fallback
+        end
         return fallback
     end
     if ns.IsSecretValue(value) then
@@ -172,17 +382,15 @@ function ns.SafeNumber(value, fallback)
 end
 
 --- Return a plain string, or fallback when the value is secret or not a string.
---  Secret strings cannot be compared, concatenated, or pattern-matched, so
---  every event payload string must pass through here before addon logic.
 --  @param value (any) Value to inspect
 --  @param fallback (string|nil) Value returned when secret or non-string
 --  @return (string|nil) Plain string or fallback
--- Convert a value to a plain string. Concatenation is blocked on a secret
--- string, so the conversion runs inside pcall and a restricted value becomes
--- nil instead of reaching a comparison.
 function ns.SafeString(value, fallback)
     if type(value) ~= "string" then
         return fallback
+    end
+    if not ShouldCheckSecrets() then
+        return value
     end
     if ns.IsSecretValue(value) then
         return fallback
@@ -191,11 +399,13 @@ function ns.SafeString(value, fallback)
 end
 
 --- Strip secret values out of an event payload (`scrubsecretvalues`).
---  If the scrubber is missing or raises, the values are probed individually
---  and secrets are replaced with nil, so callers can always trust the result.
+--  Fast-paths directly on Classic Era, SoD, TBC Anniversary, and Titanforge.
 --  @param ... (any) Payload values
 --  @return (any) Same values with secrets replaced by nil
 function ns.Scrub(...)
+    if not ShouldCheckSecrets() then
+        return ...
+    end
     local scrubber = rawget(_G, "scrubsecretvalues")
     if type(scrubber) == "function" then
         local ok, a, b, c, d, e, f, g, h, i, j, k = pcall(scrubber, ...)
@@ -220,14 +430,6 @@ function ns.Scrub(...)
     if count >= 10 and ns.IsSecretValue(j) then j = nil end
     if count >= 11 and ns.IsSecretValue(k) then k = nil end
     return a, b, c, d, e, f, g, h, i, j, k
-end
-
---- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
---  @return (boolean) true if C_SwingTimer and Enum.PlayerSwingType are available
-function ns.HasNativeSwingTimer()
-    local cSwing = rawget(_G, "C_SwingTimer")
-    local enumTbl = rawget(_G, "Enum")
-    return type(cSwing) == "table" and type(enumTbl) == "table" and type(enumTbl.PlayerSwingType) == "table"
 end
 
 --- Return true when COMBAT_LOG_EVENT_UNFILTERED is restricted on this client.
@@ -467,19 +669,62 @@ end
 --          (boolean|nil) isStealable, (number|nil) shouldConsolidate,
 --          (number|nil) spellID
 --  @usage local name, _, _, _, _, dur, expT, caster, _, _, sId = ns.UnitAura("target", 1, "HARMFUL")
-function ns.UnitAura(unit, index, filter)
-    if not unit or not index then return nil end
+local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
+    if not r1 then return nil end
 
-    -- Primary: Check modern / Titanforge / Forever C_UnitAuras API
+    -- Four shapes across Classic 1.13.x / 1.15.x / TBC Anniv / Retail-Forever:
+    --   A. Classic 1.13.x:  r3=count(num), r4=debuffType, r9=spellID, r10=nil
+    --   B. Classic 1.15.x:  r3=icon(str),  r4=count,       r10=spellID
+    --   C. TBC Anniv:       r3=apps(num),  r4=dispelName,  r10=spellID(num), r11=canApplyAura(bool)
+    --   D. Retail:          r3=icon(str),  r4=count,       r11=spellID
+    if type(r3) == "string" then
+        return r1, r2, r3, tonumber(r4) or 0, r5, r6, r7, r8, r9, r10,
+               type(r11) == "number" and r11 or type(r10) == "number" and r10 or nil
+    elseif type(r3) == "number" and (type(r10) == "number" or type(r9) == "boolean") then
+        return r1, nil, r2, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
+               type(r10) == "number" and r10 or nil
+    else
+        return r1, nil, nil, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
+               type(r9) == "number" and r9 or nil
+    end
+end
+
+local function UnitAuraClassic(unit, index, filter)
     local cUnitAuras = rawget(_G, "C_UnitAuras")
     if cUnitAuras and cUnitAuras.GetAuraDataByIndex then
         local ok, aura = pcall(cUnitAuras.GetAuraDataByIndex, unit, index, filter)
-        if not ok then
+        if not ok or type(aura) ~= "table" then
             return nil
         end
-        -- The AuraData table itself can be secret on restricted clients. Any
-        -- field access after this point would raise, so probe the table first.
-        if ns.IsSecretValue(aura) or type(aura) ~= "table" then
+        return aura.name, nil, aura.icon, tonumber(aura.applications) or 0,
+               aura.dispelName, aura.duration, aura.expirationTime,
+               aura.sourceUnit, aura.isStealable, nil, aura.spellId
+    end
+
+    if not UnitAura then return nil end
+    local ok, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11 = pcall(UnitAura, unit, index, filter)
+    if not ok then return nil end
+    return NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
+end
+
+local function UnitAuraForever(unit, index, filter)
+    local cSecrets = rawget(_G, "C_Secrets")
+    if type(cSecrets) == "table" and type(cSecrets.ShouldUnitAuraIndexBeSecret) == "function" then
+        local sOk, isSecret = pcall(cSecrets.ShouldUnitAuraIndexBeSecret, unit, index, filter)
+        if sOk and isSecret == true then
+            return nil
+        end
+    end
+
+    local cUnitAuras = rawget(_G, "C_UnitAuras")
+    if cUnitAuras and cUnitAuras.GetAuraDataByIndex then
+        local ok, aura = pcall(cUnitAuras.GetAuraDataByIndex, unit, index, filter)
+        if not ok or not ns.CanAccessTable(aura) or ns.IsSecretValue(aura) then
+            return nil
+        end
+        if not ns.CanAccessAllValues(
+            aura.name, aura.icon, aura.spellId, aura.duration, aura.expirationTime, aura.sourceUnit
+        ) then
             return nil
         end
         if ns.IsSecretValue(aura.name) or ns.IsSecretValue(aura.icon)
@@ -487,53 +732,29 @@ function ns.UnitAura(unit, index, filter)
             or ns.IsSecretValue(aura.expirationTime) or ns.IsSecretValue(aura.sourceUnit) then
             return nil
         end
-        return aura.name, nil, aura.icon, ns.SafeNumber(aura.applications) or 0,
+        return ns.SafeString(aura.name), nil, aura.icon, ns.SafeNumber(aura.applications, 0),
                ns.SafeString(aura.dispelName), ns.SafeNumber(aura.duration),
                ns.SafeNumber(aura.expirationTime), ns.SafeString(aura.sourceUnit),
                aura.isStealable, nil, ns.SafeNumber(aura.spellId)
     end
 
-    -- Fallback: legacy UnitAura global. It only exists while the deprecated-API
-    -- CVar is enabled on restricted clients, and its returns can be secret;
-    -- pcall + scrub keep the normalized tuple plain.
     if not UnitAura then return nil end
     local ok, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11 = pcall(UnitAura, unit, index, filter)
     if not ok then return nil end
     r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11 =
         ns.Scrub(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
-    if not r1 then return nil end
-
-    -- Determine shape by examining return values positionally.
-    -- Three shapes:
-    --   A. Classic 1.13.x:  r3=count(num), r4=debuffType, r9=spellID, r10=nil
-    --   B. Classic 1.15.x:  r3=icon(str),  r4=count,       r10=spellID
-    --   C. TBC Anniv:       r3=apps(num),  r4=dispelName,  r10=spellID(num), r11=canApplyAura(bool)
-    --   D. Retail:          r3=icon(str),  r4=count,       r11=spellID
-    -- Final normalized: name, rank/nil, icon, count, debuffType,
-    --                   duration, expirationTime, unitCaster,
-    --                   isStealable, shouldConsolidate, spellID
-    if type(r3) == "string" then
-        -- Shape B or D (string icon at r3): r4=count, r5=debuffType,
-        -- r6=duration, r7=expTime, r8=caster, r9=stealable
-        -- r10=spellID(B) or shouldConsolidate(D), r11=nil(B) or spellID(D)
-        return r1, r2, r3, tonumber(r4) or 0, r5, r6, r7, r8, r9, r10,
-               type(r11) == "number" and r11 or type(r10) == "number" and r10 or nil
-    elseif type(r3) == "number" and (type(r10) == "number" or type(r9) == "boolean") then
-        -- Shape C (TBC Anniv via UnpackAuraData):
-        -- r2=icon(FileID#), r3=applications, r4=dispelName,
-        -- r5=duration, r6=expTime, r7=sourceUnit, r8=stealable,
-        -- r9=nameplateShowPersonal(bool), r10=spellID, r11=canApplyAura(bool)
-        -- Detection: r3 is number AND (r10 is number spellID OR r9 is boolean
-        -- nameplateShowPersonal). The boolean check covers auras with nil spellID.
-        return r1, nil, r2, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
-               type(r10) == "number" and r10 or nil
-    else
-        -- Shape A (Classic 1.13.x, no icon):
-        -- r3=count, r4=debuffType, r5=duration, r6=expTime,
-        -- r7=caster, r8=stealable, r9=spellID
-        return r1, nil, nil, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
-               type(r9) == "number" and r9 or nil
+    if not ns.CanAccessAllValues(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11) then
+        return nil
     end
+    return NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
+end
+
+function ns.UnitAura(unit, index, filter)
+    if not unit or not index then return nil end
+    if ShouldCheckSecrets() then
+        return UnitAuraForever(unit, index, filter)
+    end
+    return UnitAuraClassic(unit, index, filter)
 end
 --- Convenience: ns.UnitBuff(unit, index) = ns.UnitAura(unit, index, "HELPFUL")
 function ns.UnitBuff(unit, index)
@@ -1407,6 +1628,26 @@ ns.DB_DEFAULTS = {
     showAdvanced = false,
     minimalMode = false,
     lockBars = true,
+    showCooldownHud = true,
+    cooldownHudAnchorMode = "below_power",
+    cooldownHudIconSize = 25,
+    cooldownHudIconSpacing = 0,
+    cooldownHudGap = 4,
+    cooldownHudMaxPerRow = 8,
+    cooldownHudShowReady = true,
+    cooldownHudShowGlow = true,
+    cooldownHudGlowSeconds = 5,
+    cooldownHudDesaturateOnCd = false,
+    cooldownHudShowNumbers = true,
+    cooldownHudShowCharges = true,
+    cooldownHudHideOoc = false,
+    cooldownHudOocAlpha = 0.75,
+    cooldownHudShowCategories = {
+        offensive = true,
+        defensive = true,
+        utility = true,
+    },
+    cooldownHudDisabledSpells = {},
     colors = {
         mh = { r = 0.25, g = 0.72, b = 1.00, a = 1 },
         oh = { r = 0.25, g = 0.72, b = 1.00, a = 1 },
@@ -1462,7 +1703,8 @@ ns.DB_DEFAULTS = {
         mh = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -120 },
         oh = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -145 },
         ranged = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -100 },
-        enemy = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -50 }
+        enemy = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -50 },
+        cooldownHud = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -165 }
     }
 }
 
