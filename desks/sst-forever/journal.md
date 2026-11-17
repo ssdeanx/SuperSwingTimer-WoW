@@ -245,3 +245,35 @@ Interface version is correct and out of scope.
   a bug. Asked the operator to confirm which bar before touching colour logic.
 - **Next step:** new `/sst diag` should show `src=position` (or a real `dist`), and the
   stance `?` still needs a restricted-encounter `auraGroup` readout.
+
+## 2026-11-14 — [signal:done] v0.3.7 code/changelog/README audit
+
+- state: done (audit only; no addon code, changelog, README, or tests changed)
+- did:
+  - Verified version surfaces: TOC, Constants fallback, run_tests mock, and Tests TOC assertion all report v0.3.7; DB schema 70.
+  - Gates passed: `luac5.1 -p` clean, `luacheck .` 0 warnings/0 errors across 16 files, `lua5.1 run_tests.lua` 229/229 in 0.211s, `git diff --check` clean, working tree clean.
+  - Cross-checked v0.3.7 changelog and README claims against code: 9 tabs, 800x1100 panel, 25x25/0px/4px cooldown HUD geometry, 5s glow, inverted swipe, Arcane Shot, four client families, diagnostics defaults, glow counters, gcdTickerColor sync, weave spark layer, and power-bar anchor caching.
+  - Persisted audit as Mnemon document `SuperSwingTimer v0.3.7 audit — code, changelog, and README` (id cf58e668-b413-4c82-8183-00e49c575d44) plus two facts.
+- findings:
+  - Repository `MEMORY.md` is stale (v0.2.8/DB66/12 files/162 tests).
+  - `.omg` state files are stale (v0.2.3-era values).
+  - Prior Mnemon fact was stale (v0.3.6/210 tests).
+  - v0.3.7 changelog omits the headless-suite count line used by prior releases; current verified gate is 229 tests and 16 luacheck files.
+  - README "16,000+ downloads" is a marketing claim not verifiable from the repository.
+  - No addon-source TODO/FIXME markers except vendored LibRangeCheck.
+- next: operator can update stale repository memory/docs separately if desired; no code action required.
+
+## 2026-11-16 — Deep audit of current code + recent changes; Mnemon refreshed
+
+- state: done (audit only; no addon/test/TOC/changelog/README edits)
+- worked on: re-established baseline at HEAD `8cf2953` (`feat: add class cooldowns HUD...`); confirmed v0.3.7 aligned across TOC/Constants/run_tests/Tests/changelog/README, DB schema 70, TOC interfaces `11509,20506,38002,16001`. Read the full new 1546-line `SuperSwingTimer_CooldownHUD.lua` plus HEAD diffs for State/Forever/Diag/UI/main/Config; verified the secret APIs against `/home/sam/wow-ui-source` (branch `forever`) and the helper definitions in `SuperSwingTimer_Constants.lua:143-405`. Traced CLEU scrub gating, HUD event dispatch, DB defaults vs migrations, and error-handler re-chaining.
+- gates: `luac5.1 -p` clean; `luacheck .` 0 warnings / 0 errors in 16 files; `lua5.1 run_tests.lua` 229/229 (0.244s); `git diff --check` clean.
+- findings: no new shipped-code defect. Latent vendored `offset` defect (`Lib/LibClassicSwingTimerAPI/...:635-648`) confirmed still present but unreachable and already in Mnemon — documented, not fixed. Repository `MEMORY.md` stale (v0.2.8/DB66/12 files/166 tests). OPEN: CooldownHUD `:1163` treats unknown `knownRealCd` as on-cooldown — needs in-game `/sst diag cooldownHud` proof, not a confirmed bug. Full artifact: `bench/findings-sst-v0.3.7-2026-11-16.md`.
+- mnemon: 5 new atomic facts (HEAD change surface, Forever API verification, HUD defaults/event wiring non-issues, OPEN cooldown fallback, MEMORY.md drift); new version-synced Document `816ea2d2-a881-4074-8303-3ac8b947070a` (rev 1); stale hot-memory pointer replaced (entryCount 16). Prior v0.3.7 doc `cf58e668` kept as baseline.
+- next: operator verifies v0.3.7 in-game across the four clients; decide separately on stale repo docs and the vendored `offset` restore. Update the new Mnemon doc's sync-anchor table on the next version bump instead of creating a duplicate.
+
+## 2026-11-16 — Companion docs synced (operator request)
+
+- worked on: updated `workshop.md` (four client families incl. WoW Forever 16001, current hunter-path line refs, v0.3.7/HEAD/gates, Mnemon pointers, audit summary) and `hands-up.md` (sync note; HU-007 rechecked at `State.lua:1278-1296`, still open — no verdict invented; no new hands-up from this audit).
+- mnemon: audit Document `816ea2d2-a881-4074-8303-3ac8b947070a` updated to revision 2 with a "Workspace companion docs" section and both files added to sourcePaths.
+- next: nothing pending from this sync; keep both files aligned with the sync-anchor table on future version bumps.

@@ -1,0 +1,23 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-16T21:36:00Z",
+  "run_id": "sst-v0.3.7-audit-2026-11-16",
+  "agent_name": "sst-forever",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 4,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Read the full new CooldownHUD module and cross-checked every Forever secret API against the wow-ui-source docs instead of inferring behavior; reused existing Mnemon facts for the vendored offset defect and v0.3.7 state instead of duplicating them.",
+    "what_was_hard": "The HEAD change is large (1546-line new module plus dashboard/diagnostics); separating proven defects from conservative fallbacks that need in-game proof required tracing call sites and client docs.",
+    "skill_gap": "Cannot confirm the CooldownHUD unknown-cooldown fallback impact without an in-game /sst diag capture; recorded as OPEN rather than guessed."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Operator should verify v0.3.7 in-game (Cooldown HUD geometry/glow and /sst diag cooldownHud) and decide separately on stale repository MEMORY.md and the vendored offset defect."
+  }
+}

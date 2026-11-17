@@ -13,11 +13,18 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-11-16:** re-read against current v0.3.7 code at HEAD `8cf2953`.
+HU-007 is still open — no operator verdict exists, so none was invented.
+The 2026-11-16 deep audit raised **no new hands-up** (no desk disagreement);
+its open in-game verification item and doc-drift findings live in
+`bench/findings-sst-v0.3.7-2026-11-16.md` and the Mnemon v0.3.7 audit
+Document `816ea2d2-a881-4074-8303-3ac8b947070a`.
+
 ## open
 
 | # | raised | raised by | question | evidence |
 |---|--------|-----------|----------|----------|
-| HU-007 | 2026-10-27 | sst-release-0.2.8 | **Intent of the two removed `now` locals is not recorded.** `HandleSpellcastStop` and `HandleSpellcastChannelStop` acquired `now` but never read it; the only timestamp consumers in the sibling handler are `AdjustSwingTimesAfterPause`, the Steady red-zone compare, and `RefreshGcdWindow`, none of which exist in the stop handlers. Removal is functionally inert. Under the operator's new rule ("do not leave unused code") removal stands; restore only if the operator states the original purpose was a missing time guard. | `SuperSwingTimer_State.lua:1091-1119` (stop handlers) vs `:1145-1202` (interrupted/failed handler, where `now` is read at 1153, 1182-1183, 1200); `ClearHunterCastState` `:351-372` takes a boolean only. |
+| HU-007 | 2026-10-27 | sst-release-0.2.8 | **Intent of the two removed `now` locals is not recorded.** `HandleSpellcastStop` and `HandleSpellcastChannelStop` acquired `now` but never read it; the only timestamp consumers in the sibling handler are `AdjustSwingTimesAfterPause`, the Steady red-zone compare, and `RefreshGcdWindow`, none of which exist in the stop path. Removal is functionally inert. Under the operator's "do not leave unused code" rule removal stands; restore only if the operator states the original purpose was a missing time guard. **Still open after 2026-11-16 re-check** — current code aliases both handlers to one `EndPlayerCast`, which still reads no `now`; nothing in the v0.3.7 audit supplies the missing intent. | current: `SuperSwingTimer_State.lua:1278-1296` (`EndPlayerCast`, both aliases at 1295-1296, no `now` read) vs interrupted/failed handler `:1322-1325` (where `now` is read at 1325); `ClearHunterCastState` `:388-440` still takes a boolean only. Original 2026-10-27 evidence: stop handlers `:1091-1119` vs sibling `:1145-1202`. |
 
 ## resolved
 
