@@ -1349,7 +1349,12 @@ local function SetHUDTickerEnabled(enabled)
             if refreshAccum < COOLDOWN_UPDATE_INTERVAL then
                 return
             end
-            refreshAccum = 0
+            -- Subtract the interval instead of zeroing: resetting discarded the
+            -- overshoot and quantised the refresh to the frame rate.
+            refreshAccum = refreshAccum - COOLDOWN_UPDATE_INTERVAL
+            if refreshAccum < 0 then
+                refreshAccum = 0
+            end
             ns.UpdateCooldownHUD(false)
         end)
     else

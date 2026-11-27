@@ -1,4 +1,6 @@
 {
+    "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
+    "addonRoot": false,
     "ignore": [
         "Libs/",
         "docs/",
@@ -16,8 +18,24 @@
         "Libs/LibStub/",
         "Libs/CallbackHandler-1.0/",
         "Libs/LibDetours-1.0/",
-        "Libs/LibForeverInspector/"
+        "Lib/LibCustomGlow-1.0/",
+        "Lib/LibSharedMedia-3.0/",
+        "Lib/LibRangeCheck-2.0/",
+        "Lib/LibDBIcon-1.0/"
     ],
+    "framexml": true,
+    "editor": {
+        "autoInsertEnd": true
+    },
+    "inference": {
+        "backwardParamTypes": true,
+        "correlatedReturnOverloads": true,
+        "implicitProtectedPrefix": false
+    },
+    "completion": {
+        "callSnippets": true,
+        "snippets": true
+    },
     "globals": {
         "read": [
             "*"
@@ -25,7 +43,8 @@
         "write": [
             "*"
         ],
-        "allowBindingGlobals": true
+        "allowBindingGlobals": true,
+        "allowSlashCommands": true
     },
     "hint": {
         "enable": true,
@@ -122,7 +141,18 @@
             "secret-condition": "error",
             "secret-table-key": "error",
             "secret-access": "error",
-            "secret-argument": "error"
+            "secret-argument": "error",
+            "nil-table-key": "error",
+            "implicit-nil-return": "error",
+            "nil-index": "error",
+            "unused-local": "warning",
+            "unknown-local-type": "error",
+            "field-type-mismatch": "warning",
+            "unknown-return-type": "warning",
+            "unknown-param-type": "warning",
+            "unused-function": "warning",
+            "unused-vararg": "warning",
+            "need-check-nil": "error"
         }
     }
 }

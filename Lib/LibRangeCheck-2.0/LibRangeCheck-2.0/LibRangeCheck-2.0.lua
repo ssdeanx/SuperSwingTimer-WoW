@@ -432,6 +432,8 @@ local foundNewItems
 local cacheAllItems
 local friendItemRequests
 local harmItemRequests
+local friendTimedOutItemRequests
+local harmTimedOutItemRequests
 local lastUpdate = 0
 
 local function null() end
@@ -538,11 +540,11 @@ end
 local function findMinRangeChecker(origMinRange, origRange, spellList)
   for i = 1, #spellList do
     local sid = spellList[i]
-    local name, minRange, range, spellIdx = getSpellData(sid)
+    local _, minRange, range, spellIdx = getSpellData(sid)
     -- print("### checking minChecker: " .. tostring(name) .. ", idx: " .. tostring(spellIdx) .. ", " .. tostring(minRange) .. " - " ..  tostring(range) .. " for range " .. origMinRange .. " - " .. origRange)
     if range and spellIdx and origMinRange <= range and range <= origRange and minRange == 0 then
       -- print("### using minChecker: " .. tostring(name) .. ", " .. tostring(minRange) .. " - " ..  tostring(range) .. " for range " .. origMinRange .. " - " .. origRange)
-      return checkers_Spell[findSpellIdx(name)]
+      return checkers_Spell[spellIdx]
     end
   end
 end
@@ -586,19 +588,18 @@ local function createCheckerList(spellList, itemList, interactList)
       local name, minRange, range, spellIdx = getSpellData(sid)
       if spellIdx and range then
         -- print("### spell: " .. tostring(name) .. ", " .. tostring(minRange) .. " - " ..  tostring(range))
-        if minRange == 0 then -- getRange() expects minRange to be nil in this case
-          minRange = nil
-        end
+        -- getRange() expects minRange to be nil in this case
+        local effectiveMinRange = minRange ~= 0 and minRange or nil
         if range == 0 then
           range = MeleeRange
         end
-        if minRange then
-          local checker = getCheckerForSpellWithMinRange(spellIdx, minRange, range, spellList)
+        if effectiveMinRange then
+          local checker = getCheckerForSpellWithMinRange(spellIdx, effectiveMinRange, range, spellList)
           if checker then
-            addChecker(res, range, minRange, checker, "spell:" .. sid .. ":" .. tostring(name))
+            addChecker(res, range, effectiveMinRange, checker, "spell:" .. sid .. ":" .. tostring(name))
           end
         else
-          addChecker(res, range, minRange, checkers_Spell[spellIdx], "spell:" .. sid .. ":" .. tostring(name))
+          addChecker(res, range, nil, checkers_Spell[spellIdx], "spell:" .. sid .. ":" .. tostring(name))
         end
       end
     end
@@ -954,18 +955,21 @@ function lib:SPELLS_CHANGED()
 end
 
 function lib:UNIT_INVENTORY_CHANGED(event, unit)
+  if event ~= "UNIT_INVENTORY_CHANGED" then return end
   if self.initialized and unit == "player" and self.handSlotItem ~= GetInventoryItemLink("player", HandSlotId) then
     self:scheduleInit()
   end
 end
 
 function lib:UNIT_AURA(event, unit)
+  if event ~= "UNIT_AURA" then return end
   if self.initialized and unit == "player" then
     self:scheduleAuraCheck()
   end
 end
 
 function lib:GET_ITEM_INFO_RECEIVED(event, item, success)
+  if event ~= "GET_ITEM_INFO_RECEIVED" then return end
   -- print("### GET_ITEM_INFO_RECEIVED: " .. tostring(item) .. ", " .. tostring(success))
   if item == pendingItemRequest then
     pendingItemRequest = nil
@@ -977,6 +981,7 @@ function lib:GET_ITEM_INFO_RECEIVED(event, item, success)
 end
 
 function lib:processItemRequests(itemRequests)
+  self.failedItemRequests = self.failedItemRequests or {}
   while true do
     local range, items = next(itemRequests)
     if not range then return end
@@ -1016,7 +1021,9 @@ function lib:processItemRequests(itemRequests)
         if cacheAllItems then
           print(MAJOR_VERSION .. ": timeout for item: " .. tostring(item))
         end
-        self.failedItemRequests[item] = true
+        if item then
+          self.failedItemRequests[item] = true
+        end
         itemRequestTimeoutAt = nil
         pendingItemRequest = nil
         tremove(items, i)
@@ -1116,4 +1123,5 @@ end
 --- END CallbackHandler stuff
 
 lib:activate()
+---@diagnostic disable-next-line: cast-local-type
 lib = nil

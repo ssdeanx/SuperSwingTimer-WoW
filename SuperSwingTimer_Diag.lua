@@ -633,6 +633,19 @@ addCheck("auraGroup", "aura groups", function()
     if type(ns.GetForeverAuraGlowCount) == "function" then
         parts[#parts + 1] = "glowCount=" .. tostring(ns.GetForeverAuraGlowCount())
     end
+    -- Glow-state diagnostics: distinguishes "glow disabled" from "overlay
+    -- registered but never animated" (missing duration object, restricted
+    -- frame reads, missing curve, secret alpha).
+    if d.glowHostShown ~= nil then
+        parts[#parts + 1] = "glowHost=" .. tostring(d.glowHostShown)
+        parts[#parts + 1] = "curve=" .. tostring(d.curveReady)
+        parts[#parts + 1] = "glowAlphaMax=" .. tostring(d.glowAlphaMax)
+        if d.glowAlphaSecret then
+            parts[#parts + 1] = "glowAlphaSecret"
+        end
+        parts[#parts + 1] = "glowDurObj=" .. tostring(d.glowEntriesWithDurationObj) .. "/"
+            .. tostring(ns.GetForeverAuraGlowCount() or 0)
+    end
     -- Separate "glow is off" from "the rim never got built": a bare overlay
     -- frame carries alpha but no rim, which looks identical to a dead glow.
     if type(ns.GetForeverAuraGlowFailures) == "function" then

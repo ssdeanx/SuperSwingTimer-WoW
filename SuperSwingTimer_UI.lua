@@ -6,7 +6,7 @@ local InCombatLockdown = rawget(_G, "InCombatLockdown")
 local UnitAttackSpeed = rawget(_G, "UnitAttackSpeed")
 local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
 local strtrim = rawget(_G, "strtrim")
-local print = rawget(_G, "print") or function (...) end
+local print = rawget(_G, "print") or function () end
 local BackdropTemplateMixin = rawget(_G, "BackdropTemplateMixin")
 local UISpecialFrames = rawget(_G, "UISpecialFrames")
 local debugprofilestart = rawget(_G, "debugprofilestart")
@@ -3079,6 +3079,9 @@ local function CoreRenderHook(elapsed)
 
     if ns.mhBar then UpdateMeleeBar("mh", ns.mhBar) end
     if ns.ohBar then UpdateMeleeBar("oh", ns.ohBar) end
+    -- Native swing landing fallback: fires the class/flash callbacks when the
+    -- combat log is restricted and cannot deliver SWING_DAMAGE.
+    if ns.UpdatePendingSwingLandings then ns.UpdatePendingSwingLandings() end
     -- Phase 1: GCD ticker + swing flash + spark flash render
     UpdateGcdTicker(elapsed)
     UpdateSwingFlash(elapsed)

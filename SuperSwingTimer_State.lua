@@ -976,9 +976,74 @@ function ns.StartRangedSwing(startTime, explicitDuration)
     return true
 end
 
+--- Slots that can carry a deferred native landing (hoisted: the fallback runs
+--  every frame, so it must not allocate).
+local SWING_LANDING_SLOTS = { "mh", "oh", "ranged" }
+
+--- Schedule the landing callbacks for a native PLAYER_SWING start.
+--  PLAYER_SWING fires at swing *start*; the class callbacks and the landing
+--  flash expect the swing *land* instant. The CLEU path fires them at landing
+--  when the combat log is readable; this schedule is both the restricted-log
+--  fallback and the de-duplication guard.
+--  @param slot (string) Timer slot ("mh", "oh", or "ranged")
+--  @param startTime (number) Swing start timestamp
+--  @param duration (number|nil) Native cycle duration in seconds
+--  @return (nil)
+function ns.ScheduleSwingLanding(slot, startTime, duration)
+    local t = ns.timers and ns.timers[slot]
+    -- A slot that did not actually start (no off-hand weapon, phantom ranged
+    -- timer) must not fire a landing callback for a swing that never happened.
+    if not t or t.state ~= "swinging" then return end
+    local span = ns.SafeNumber(duration) or t.duration or t.speed
+    if not span or span <= 0 then return end
+    t.landingPending = true
+    t.landingFired = false
+    t.landingExpectedAt = (startTime or ns.GetAlignedTime()) + span
+end
+
+--- Fire the landing callbacks for a native swing exactly once.
+--  No-op when no landing is pending or it already fired, so the combat-log
+--  and timer-based signals can never double-fire the same swing.
+--  @param slot (string) Timer slot ("mh", "oh", or "ranged")
+--  @return (nil)
+function ns.FireSwingLanding(slot)
+    local t = ns.timers and ns.timers[slot]
+    if t then
+        if t.landingFired or not t.landingPending then return end
+        t.landingPending = false
+        t.landingFired = true
+        t.landingExpectedAt = nil
+    end
+    if slot == "ranged" then
+        if ns.OnRangedSwing then ns.OnRangedSwing() end
+    elseif ns.OnMeleeSwing then
+        ns.OnMeleeSwing(slot)
+    end
+    if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash(slot) end
+end
+
+--- Fire any landing whose expected time has arrived.
+--  Fallback for pages where the combat log is restricted, so a swing cannot
+--  land without its class callbacks running.
+--  @param now (number|nil) Current aligned time
+--  @return (nil)
+function ns.UpdatePendingSwingLandings(now)
+    local timers = ns.timers
+    if not timers then return end
+    now = now or ns.GetAlignedTime()
+    for i = 1, #SWING_LANDING_SLOTS do
+        local slot = SWING_LANDING_SLOTS[i]
+        local t = timers[slot]
+        if t and t.landingPending and t.landingExpectedAt and now >= t.landingExpectedAt then
+            ns.FireSwingLanding(slot)
+        end
+    end
+end
+
 --- Native PLAYER_SWING event handler for WoW Forever (C_SwingTimer).
 --  Maps Enum.PlayerSwingType (0=MainHand, 1=OffHand, 2=Ranged) to SST's
---  existing timer slots and triggers class/flash callbacks identically to CLEU.
+--  existing timer slots. PLAYER_SWING fires at swing *start*, so the timer is
+--  started here while the landing callbacks are deferred to the land instant.
 --  @param swingDuration (number) Weapon swing duration in seconds from the event
 --  @param swingType (number) Enum.PlayerSwingType value (0, 1, or 2)
 --  @return (nil)
@@ -996,12 +1061,10 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
 
     if sType == mhType then
         ns.StartSwing("mh", nil, now, duration)
-        if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
-        if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("mh") end
+        ns.ScheduleSwingLanding("mh", now, duration)
     elseif sType == ohType then
         ns.StartSwing("oh", nil, now, duration)
-        if ns.OnMeleeSwing then ns.OnMeleeSwing("oh") end
-        if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("oh") end
+        ns.ScheduleSwingLanding("oh", now, duration)
     elseif sType == rangedType then
         if ns.StartRangedSwing(now, duration) then
             local rangedTimer = ns.timers and ns.timers.ranged
@@ -1009,8 +1072,7 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
                 rangedTimer.lastNativeStartAt = now
             end
             ns.lastPlayerSwingAt = now
-            if ns.OnRangedSwing then ns.OnRangedSwing() end
-            if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("ranged") end
+            ns.ScheduleSwingLanding("ranged", now, duration)
         end
     end
 end
@@ -1418,6 +1480,9 @@ function ns.ResetTimer(slot)
     t.lastRangedStartTime = 0.0
     t.nativeSwingUntil = nil
     t.lastNativeStartAt = nil
+    t.landingPending = false
+    t.landingFired = false
+    t.landingExpectedAt = nil
 
     ns.RefreshUpdateLoop()
     if slot == "ranged" then
@@ -1564,10 +1629,12 @@ function ns.HandleCLEU()
             else
                 if not nativeSwingOwnsSwings then
                     ns.StartSwing(slot, nil, eventTime)
-                end
-                if ns.OnMeleeSwing then ns.OnMeleeSwing(slot) end
-                if not nativeSwingOwnsSwings and ns.TriggerSwingLandingFlash then
-                    ns.TriggerSwingLandingFlash(slot)
+                    if ns.OnMeleeSwing then ns.OnMeleeSwing(slot) end
+                    if ns.TriggerSwingLandingFlash then
+                        ns.TriggerSwingLandingFlash(slot)
+                    end
+                elseif ns.FireSwingLanding then
+                    ns.FireSwingLanding(slot)
                 end
             end
         elseif subEvent == "SWING_MISSED" then
@@ -1582,10 +1649,12 @@ function ns.HandleCLEU()
             else
                 if not nativeSwingOwnsSwings then
                     ns.StartSwing(slot, nil, eventTime)
-                end
-                if ns.OnMeleeSwing then ns.OnMeleeSwing(slot) end
-                if not nativeSwingOwnsSwings and ns.TriggerSwingLandingFlash then
-                    ns.TriggerSwingLandingFlash(slot)
+                    if ns.OnMeleeSwing then ns.OnMeleeSwing(slot) end
+                    if ns.TriggerSwingLandingFlash then
+                        ns.TriggerSwingLandingFlash(slot)
+                    end
+                elseif ns.FireSwingLanding then
+                    ns.FireSwingLanding(slot)
                 end
             end
         elseif subEvent == "SPELL_CAST_SUCCESS" then
@@ -1614,14 +1683,24 @@ function ns.HandleCLEU()
             local spellId = cleuArg12
             local missType = cleuArg15
             if IsQueuedMeleeHitForPlayerClass(spellId) then
-                ns.StartSwing("mh", nil, eventTime)
-                if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
-                if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("mh") end
+                -- A queued melee hit lands on the swing PLAYER_SWING already
+                -- owns; start the timer only where the native event is absent,
+                -- but always run the landing callbacks exactly once.
+                if not nativeSwingOwnsSwings then
+                    ns.StartSwing("mh", nil, eventTime)
+                    if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
+                    if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("mh") end
+                elseif ns.FireSwingLanding then
+                    ns.FireSwingLanding("mh")
+                end
                 if ns.playerClass == "WARRIOR" and subEvent == "SPELL_MISSED" and missType == "DODGE" then
                     ns.warriorOverpowerProcUntil = eventTime + WARRIOR_OVERPOWER_PROC_WINDOW
                 end
             elseif ns.RESET_RANGED_SWING_SPELLS and ns.RESET_RANGED_SWING_SPELLS[spellId] then
-                if ns.StartRangedSwing(eventTime) and ns.OnRangedSwing then
+                -- The native cycle owns the ranged restart on Forever; the
+                -- combat-log signal is only the fallback for other clients.
+                if not nativeSwingOwnsSwings
+                    and ns.StartRangedSwing(eventTime) and ns.OnRangedSwing then
                     ns.OnRangedSwing()
                     if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("ranged") end
                 end
@@ -1665,6 +1744,8 @@ function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()
     local now = ns.GetAlignedTime()
+    -- Native PLAYER_SWING owns swing restarts on clients that ship it.
+    local nativeSwingOwnsSwings = ns.HasNativeSwingTimer and ns.HasNativeSwingTimer()
     RefreshGcdWindow(now, true)
     local spellToken = ResolveSpellcastEventSpell(castGUIDOrSpellName, spellId)
     if ns.playerClass == "HUNTER" and not (ns.IsHunterCastSpell and ns.IsHunterCastSpell(spellToken)) then
@@ -1728,15 +1809,19 @@ function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
         ns.ResetTimer("ranged")
     elseif ns.RESET_SWING_SPELLS
         and ((spellToken and ns.RESET_SWING_SPELLS[spellToken]) or (spellIdNumber and ns.RESET_SWING_SPELLS[spellIdNumber])) then
-        ns.StartSwing("mh", nil, now)
-        ns.StartSwing("oh", nil, now)
-        -- Only a class with a ranged slot may start the ranged timer; see the
-        -- phantom-timer note on the generic cast branch below.
-        if ns.classConfig and ns.classConfig.ranged == true
-            and ns.StartRangedSwing(now) and ns.OnRangedSwing then
-            ns.OnRangedSwing()
+        -- With PLAYER_SWING present the native event owns the restart; doing
+        -- it here too replaced the authoritative native duration with a guess.
+        if not nativeSwingOwnsSwings then
+            ns.StartSwing("mh", nil, now)
+            ns.StartSwing("oh", nil, now)
+            -- Only a class with a ranged slot may start the ranged timer; see the
+            -- phantom-timer note on the generic cast branch below.
+            if ns.classConfig and ns.classConfig.ranged == true
+                and ns.StartRangedSwing(now) and ns.OnRangedSwing then
+                ns.OnRangedSwing()
+            end
+            if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
         end
-        if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
     elseif ns.playerClass == "HUNTER" and ns.HUNTER_READINESS_ID
         and (spellToken == ns.HUNTER_READINESS_ID or spellIdNumber == ns.HUNTER_READINESS_ID
             or spellToken == ns.HUNTER_READINESS_NAME) then
@@ -1757,7 +1842,7 @@ function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
         if isHunterAutoShot and ns.IsHunterTargetInMeleeRange then
             skipMeleeReset = ns.IsHunterTargetInMeleeRange() ~= true
         end
-        if not skipMeleeReset then
+        if not skipMeleeReset and not nativeSwingOwnsSwings then
             ns.StartSwing("mh", nil, now)
             ns.StartSwing("oh", nil, now)
         end
@@ -1772,7 +1857,8 @@ function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
             -- Wing Clip, Hunter's Mark, ...) must not start or restart it.
             shouldResetRanged = (ns.IsAutoShotSpell and ns.IsAutoShotSpell(spellToken)) == true
         end
-        if shouldResetRanged and ns.StartRangedSwing(now) and ns.OnRangedSwing then
+        if not nativeSwingOwnsSwings and shouldResetRanged
+            and ns.StartRangedSwing(now) and ns.OnRangedSwing then
             ns.OnRangedSwing()
         end
     end

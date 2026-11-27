@@ -2977,6 +2977,92 @@ local function RegisterSSTTests()
         ns.playerClass, ns.classConfig = previousClass, previousConfig
     end
 
+    -- PLAYER_SWING fires at swing START, so the landing callbacks (class hooks
+    -- and the landing flash) must be deferred to the land instant instead of
+    -- firing a full swing early. The combat-log signal and the timer fallback
+    -- must also never double-fire the same landing.
+    function Release028:ForeverGate_PlayerSwing_DefersLandingCallbacks()
+        local previousClass, previousConfig = ns.playerClass, ns.classConfig
+        local prevSwingTimer = rawget(_G, 'C_SwingTimer')
+        local prevEnum = rawget(_G, 'Enum')
+        local prevOnMeleeSwing = ns.OnMeleeSwing
+        local prevOnRangedSwing = ns.OnRangedSwing
+        local prevFlash = ns.TriggerSwingLandingFlash
+
+        ns.playerClass = 'HUNTER'
+        ns.classConfig = ns.CLASS_CONFIG.HUNTER
+        rawset(_G, 'C_SwingTimer', {
+            IsTargetWithinSwingRange = function() return true end,
+        })
+        rawset(_G, 'Enum', {
+            PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 },
+        })
+
+        local meleeCalls, rangedCalls, flashCalls = 0, 0, 0
+        ns.OnMeleeSwing = function(slot)
+            if slot == 'mh' then meleeCalls = meleeCalls + 1 end
+        end
+        ns.OnRangedSwing = function() rangedCalls = rangedCalls + 1 end
+        ns.TriggerSwingLandingFlash = function() flashCalls = flashCalls + 1 end
+
+        ns.ResetTimer('mh')
+        ns.ResetTimer('oh')
+        ns.ResetTimer('ranged')
+
+        ns.HandlePlayerSwing(2.6, 0)
+        AreEqual(ns.timers.mh.state, 'swinging', 'PLAYER_SWING still starts the MH timer')
+        AreEqual(meleeCalls, 0, 'the melee landing callback must NOT run at swing start')
+        AreEqual(flashCalls, 0, 'the landing flash must NOT run at swing start')
+        IsTrue(ns.timers.mh.landingPending == true, 'the landing must be scheduled')
+
+        local expectedAt = ns.timers.mh.landingExpectedAt
+        IsTrue(type(expectedAt) == 'number', 'the scheduled landing time must be a number')
+        AreEqual(expectedAt, ns.timers.mh.lastSwing + 2.6,
+            'the landing is scheduled one swing duration out')
+
+        ns.UpdatePendingSwingLandings(expectedAt - 0.5)
+        AreEqual(meleeCalls, 0, 'the landing must not fire before the swing lands')
+
+        ns.UpdatePendingSwingLandings(expectedAt + 0.01)
+        AreEqual(meleeCalls, 1, 'the landing callback runs when the swing lands')
+        AreEqual(flashCalls, 1, 'the landing flash runs when the swing lands')
+
+        ns.UpdatePendingSwingLandings(expectedAt + 0.5)
+        AreEqual(meleeCalls, 1, 'the landing callbacks must fire exactly once per swing')
+
+        -- The combat-log path and the fallback describe the same landing.
+        ns.HandlePlayerSwing(2.6, 0)
+        ns.FireSwingLanding('mh')
+        AreEqual(meleeCalls, 2, 'a CLEU landing fires the callback once')
+        ns.FireSwingLanding('mh')
+        AreEqual(meleeCalls, 2, 'a duplicate landing signal must be ignored')
+        AreEqual(ns.timers.mh.landingPending, false, 'the pending landing must be cleared')
+        IsTrue(ns.timers.mh.landingExpectedAt == nil, 'the expected landing time must be cleared')
+
+        -- Ranged lands on the ranged callback, never the melee one.
+        ns.ResetTimer('ranged')
+        ns.HandlePlayerSwing(2.9, 2)
+        AreEqual(ns.timers.ranged.state, 'swinging', 'PLAYER_SWING still starts the ranged timer')
+        AreEqual(rangedCalls, 0, 'the ranged callback must NOT run at swing start')
+        local rangedExpectedAt = ns.timers.ranged.landingExpectedAt
+        IsTrue(type(rangedExpectedAt) == 'number', 'the ranged landing must be scheduled')
+        ns.UpdatePendingSwingLandings(rangedExpectedAt + 0.01)
+        AreEqual(rangedCalls, 1, 'the ranged callback runs when the shot lands')
+        AreEqual(meleeCalls, 2, 'the ranged landing must not intrude on the melee callback')
+
+        -- A reset slot must not keep a stale landing alive.
+        ns.ResetTimer('mh')
+        ns.UpdatePendingSwingLandings(expectedAt + 10.0)
+        AreEqual(meleeCalls, 2, 'a reset timer must never fire a stale landing')
+
+        ns.OnMeleeSwing = prevOnMeleeSwing
+        ns.OnRangedSwing = prevOnRangedSwing
+        ns.TriggerSwingLandingFlash = prevFlash
+        rawset(_G, 'C_SwingTimer', prevSwingTimer)
+        rawset(_G, 'Enum', prevEnum)
+        ns.playerClass, ns.classConfig = previousClass, previousConfig
+    end
+
     -- WoW Forever secret-value guard for UnitAura and SafeNumber.
     function Release028:ForeverGate_SecretValues_GuardedSafely()
         local prevIsSecret = rawget(_G, 'issecretvalue')
@@ -3438,10 +3524,87 @@ local function RegisterSSTTests()
         local function sizeAt(barHeight)
             return ns.GetForeverStanceIconSize({ GetHeight = function() return barHeight end })
         end
-        AreEqual(sizeAt(15), 20, "default 15 px bar gives an 18 + 2 px stance icon")
-        AreEqual(sizeAt(21), 23, "mid-range bars add the 2 px bonus")
-        AreEqual(sizeAt(30), 26, "tall bars clamp at 24 + 2 px")
-        AreEqual(ns.GetForeverStanceIconSize(nil), 20, "missing bar falls back to 18 + 2 px")
+        AreEqual(sizeAt(15), 23, "default 15 px bar gives an 18 + 5 px stance icon")
+        AreEqual(sizeAt(21), 26, "mid-range bars add the 5 px bonus")
+        AreEqual(sizeAt(30), 29, "tall bars clamp at 24 + 5 px")
+        AreEqual(ns.GetForeverStanceIconSize(nil), 23, "missing bar falls back to 18 + 5 px")
+    end
+
+    function ForeverAura:StanceIcon_ShowsInAndOutOfCombatWithCheetahGlow()
+        -- In combat the native slot cannot be verified (IsShown raises), but
+        -- the client still exposes the active form's spell ID through
+        -- GetShapeshiftFormInfo: the stance icon must show and the cheetah
+        -- must pulse. Out of combat, the same form is visible through the
+        -- readable slot path.
+        local state = ns.foreverAura
+        local prevClass = ns.playerClass
+        local prevNumForms = rawget(_G, "GetNumShapeshiftForms")
+        local prevFormInfo = rawget(_G, "GetShapeshiftFormInfo")
+        local prevStanceSlot = state.stanceSlot
+        local prevCheetahGlow = state.cheetahGlow
+        local prevCheetahGlowAnchor = state.cheetahGlowAnchor
+        local prevCache = {
+            bar = state.stanceIconBar,
+            size = state.stanceIconSize,
+            slotShown = state.stanceIconSlotShown,
+            texture = state.stanceIconTexture,
+            spellID = state.stanceIconSpellID,
+        }
+
+        ns.playerClass = "HUNTER"
+        local bar = { GetHeight = function() return 15 end }
+        state.stanceSlot = {
+            IsShown = function() error("secret frame access denied") end,
+        }
+        _G.GetNumShapeshiftForms = function() return 1 end
+        _G.GetShapeshiftFormInfo = function()
+            return 136076, true, true, 5118 -- Aspect of the Cheetah
+        end
+        state.stanceIconBar = nil
+        ns.UpdateLeftStanceIcon(bar)
+        IsTrue(state.shapeshiftIcon ~= nil, "stance icon shows when the native slot is unverifiable")
+        AreEqual(state.stanceIconSpellID, 5118, "stance scan reports the active form spell ID")
+        IsTrue(state.cheetahGlow ~= nil, "cheetah glow frame is created while Aspect of the Cheetah is active")
+        IsTrue(state.cheetahGlow:IsShown(), "cheetah glow is shown")
+
+        -- Slot verified shown (out of combat path): glow follows the same form.
+        state.stanceSlot = { IsShown = function() return true end }
+        state.stanceIconBar = nil
+        ns.UpdateLeftStanceIcon(bar)
+        IsTrue(state.cheetahGlow:IsShown(), "cheetah glow shown with the native slot verifying as shown")
+
+        -- Different active form: glow hides.
+        _G.GetShapeshiftFormInfo = function()
+            return 136076, true, true, 13165 -- Aspect of the Hawk
+        end
+        state.stanceIconBar = nil
+        ns.UpdateLeftStanceIcon(bar)
+        IsFalse(state.cheetahGlow:IsShown(), "cheetah glow hides when the active form is not the cheetah")
+
+        -- Restore.
+        _G.GetNumShapeshiftForms = prevNumForms
+        _G.GetShapeshiftFormInfo = prevFormInfo
+        ns.playerClass = prevClass
+        state.stanceSlot = prevStanceSlot
+        state.cheetahGlow = prevCheetahGlow
+        state.cheetahGlowAnchor = prevCheetahGlowAnchor
+        state.stanceIconBar = prevCache.bar
+        state.stanceIconSize = prevCache.size
+        state.stanceIconSlotShown = prevCache.slotShown
+        state.stanceIconTexture = prevCache.texture
+        state.stanceIconSpellID = prevCache.spellID
+        if state.cheetahGlow then
+            state.cheetahGlow:Hide()
+        end
+    end
+
+    function ForeverAura:Diagnostics_ReportGlowState()
+        local d = ns.GetForeverAuraDiagnostics()
+        IsTrue(type(d) == "table", "diagnostics table returned")
+        IsTrue(d.glowHostShown == true or d.glowHostShown == false, "glowHostShown is a boolean")
+        IsTrue(d.curveReady == true or d.curveReady == false, "curveReady is a boolean")
+        IsTrue(type(d.glowAlphaMax) == "number", "glowAlphaMax is a number")
+        IsTrue(type(d.glowEntriesWithDurationObj) == "number", "glowEntriesWithDurationObj is a number")
     end
 
     function ForeverAura:DBDefaults_HasForeverAuraKeys()
@@ -3461,6 +3624,7 @@ local function RegisterSSTTests()
     function ForeverAura:LegacyUpdaters_WrapWithoutError()
         local prevNative = ns.foreverNativeAuraIcons
         local prevHunter = ns.UpdateHunterBuffIcons
+        local prevIsSecret = ns.IsAuraDataSecret
         local called = 0
 
         ns.UpdateHunterBuffIcons = function() called = called + 1 end
@@ -3469,15 +3633,25 @@ local function RegisterSSTTests()
         local ok = pcall(ns.WrapLegacyIconUpdaters)
         IsTrue(ok, "wrapping legacy updaters must not raise")
 
+        -- Stand down only while aura data is actually secret. A readable aura
+        -- must keep the classic groups running so the cooldown-only icons the
+        -- native spell lists omit (Kill Command, Lay on Hands, ...) survive.
+        ns.IsAuraDataSecret = function() return true end
         ns.UpdateHunterBuffIcons()
-        AreEqual(called, 0, "wrapped updater must stand down while native rows are live")
+        AreEqual(called, 0,
+            "wrapped updater must stand down while native rows are live and auras are secret")
+
+        ns.IsAuraDataSecret = function() return false end
+        ns.UpdateHunterBuffIcons()
+        AreEqual(called, 1, "wrapped updater must run when aura data is readable")
 
         ns.foreverNativeAuraIcons = false
         ns.UpdateHunterBuffIcons()
-        AreEqual(called, 1, "wrapped updater must run when native rows are off")
+        AreEqual(called, 2, "wrapped updater must run when native rows are off")
 
         ns.UpdateHunterBuffIcons = prevHunter
         ns.foreverNativeAuraIcons = prevNative
+        ns.IsAuraDataSecret = prevIsSecret
     end
 
     function ForeverAura:ForeverAura_GlowDefaultIsEnabled()

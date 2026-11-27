@@ -1538,6 +1538,21 @@ local function RegisterEvents()
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 end
 
+--- Re-evaluate the combat-log registration against the current restriction.
+--  Forever's combat-log restriction is context-dependent (combat, encounter,
+--  PvP), so deciding once at ADDON_LOADED left the event registered while
+--  restricted or missing once the log became readable again.
+--  @return (nil)
+function ns.RefreshCombatLogRegistration()
+    if not frame or not frame.RegisterEvent then return end
+    local restricted = ns.IsRestrictedCombatLog and ns.IsRestrictedCombatLog()
+    if restricted then
+        pcall(frame.UnregisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")
+    else
+        pcall(frame.RegisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")
+    end
+end
+
 local function UpdateFrameOnUpdate(self, elapsed)
     if ns.RefreshLatencyCache then
         local rawNow = ns.GetAlignedTime()
@@ -1574,7 +1589,7 @@ end
 
 frame:RegisterEvent("ADDON_LOADED")
 
-frame:SetScript("OnEvent", function (self, event, ...)
+frame:SetScript("OnEvent", function (_, event, ...)
     if event == "ADDON_LOADED" then
         local name = ...
         if name == addonName then
@@ -1588,9 +1603,7 @@ frame:SetScript("OnEvent", function (self, event, ...)
             local initOk, initErr = xpcall(OnAddonLoaded, onInitError)
             if not initOk then
                 local handler = geterrorhandler()
-                if handler then
-                    handler(string.format("SuperSwingTimer init: %s", tostring(initErr)))
-                end
+                handler(string.format("SuperSwingTimer init: %s", tostring(initErr)))
                 print("|cffff4444SuperSwingTimer failed to initialize.|r Type |cffffffff/sst diag|r for details.")
             else
                 RegisterEvents()
@@ -1896,6 +1909,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...
         ns.playerInCombat = false
+        if ns.RefreshCombatLogRegistration then
+            ns.RefreshCombatLogRegistration()
+        end
         ns.OnPlayerEnteringWorld(isInitialLogin, isReloadingUi)
         if ns.ApplyBlizzardSwingTimerVisibility then
             ns.ApplyBlizzardSwingTimerVisibility()
@@ -1978,6 +1994,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
             if ns.enemyBar and ns.enemyBar._dragOverlay then ns.enemyBar._dragOverlay:Hide() end
         end
         ns.playerInCombat = true
+        if ns.RefreshCombatLogRegistration then
+            ns.RefreshCombatLogRegistration()
+        end
         ns.ShowBars()
         if ns.UpdatePlayerPowerBar then
             ns.UpdatePlayerPowerBar()
@@ -1994,6 +2013,9 @@ frame:SetScript("OnEvent", function (self, event, ...)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.playerInCombat = false
+        if ns.RefreshCombatLogRegistration then
+            ns.RefreshCombatLogRegistration()
+        end
         -- Release the combat-only frame lock so an unlocked preference is
         -- restored the moment the fight ends.
         ns.combatLocked = false
