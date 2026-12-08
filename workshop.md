@@ -48,13 +48,63 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-11-16): `lua5.1 run_tests.lua` → **229/229 in
-  0.244s**; `luac5.1 -p SuperSwingTimer*.lua run_tests.lua` → clean;
-  `luacheck .` → **0 warnings / 0 errors in 16 files** (`Lib/` excluded,
-  so vendored edits still need `luac5.1 -p`); `git diff --check` → clean.
+- Gates (verified 2026-11-27, v0.3.8): `lua5.1 run_tests.lua` →
+  **232/232**; `luac5.1 -p SuperSwingTimer*.lua run_tests.lua` → clean;
+  `lsp_diagnostics` on every addon file → **0 errors / 0 warnings**;
+  `git diff --check` → clean.
+- **Analyzer workflow (2026-11-27): use the LSP tools, not the batch CLI.**
+  `wowlua_ls check .` re-analyzes the whole workspace on every call — one
+  to two seconds per run plus a full cross-file harvest, and it is the
+  slowest thing in the loop. The editor tools answer from the running
+  server in milliseconds and scope the result to what you touched:
+  - `lsp_diagnostics(file)` — every error/warning/hint for one file. Use
+    it after each edit, and read the file's report before moving on.
+  - `lsp_symbols(file)` — the file's outline, or a workspace-wide symbol
+    lookup when `query` is set. Use it to find a function or case instead
+    of grepping through 5000-line files.
+  - `lsp_code_action` / `lsp_format` / `lsp_rename` — the same server,
+    same speed.
+  Reserve `wowlua_ls check .` for one final confirmation before a release
+  commit, never as the inner loop.
+- **Analyzer policy:** `wowlua_ls` (server or CLI) is the only analyzer
+  for this repo. `luacheck` is retired — it does not model the WoW API,
+  secrets, or flavors, and its output was pure churn. Never add it back
+  to a gate, a doc, or a report.
+- **A whole-file pass is the unit of work, not a whole-tree pass.** Fix a
+  file, read its diagnostics, move on; a repo-wide run only re-reports
+  noise you already triaged and hides which case actually regressed.
+- **`unused-function` is not a defect signal in this tree.** The rule
+  misreports symbols that are really referenced — `GetAlignedTime` (77
+  references), the global time/GUID mocks (`SetMockTime`, `GetMockTime`,
+  `AdvanceMockTime`, `GetPlayerGUID`), `TriggerSwingLandingFlash`,
+  `IsHunterAutoRepeatActive`, `_Test.SetupHunter` and
+  `SetWeaveFamilyEnabled` — and the rest it lists (`GetBarWidth`,
+  `GetBarHeight`, `GetTextureSummaryText`, `GetRogueComboPointBarHeight`,
+  `GetTextureBrowserDisplayCategory`, `RefreshTextureRows`,
+  `ApplyHunterRangedBarLabel`, `GetWeaveFamilyColor`, `UnitDebuff`) are
+  public `ns.*` helpers documented in `WIRING.md`. Grep for the name
+  before believing it; never delete code to make the count reach zero.
+- **Never make a shared SavedVariables accessor.** These tables are not
+  interchangeable, and one catch-all writer (or a helper that creates
+  `{}` on demand) can hand a subsystem a table it does not own — which is
+  exactly how a data structure gets clobbered. Fix each site against the
+  specific table it reads or writes, in the style already in the file
+  (`if SuperSwingTimerDB then … end`, `local db = SuperSwingTimerDB or {}`,
+  or a `local positions = SuperSwingTimerDB.positions` sub-table guard).
+- **`.wowluarc.json` must keep its `library` roots on this tree's real
+  paths.** They were all `Libs/…` (no such directory) plus a missing
+  `Lib/LibClassicSwingTimerAPI/` and `Lib/LibDetours-1.0/`, so vendored
+  code was analyzed as ours and added ~27 warnings of noise. Flavor
+  coverage is `retail`, `classic`, `classic_era`, `mainline` (alias of
+  `retail`) and `forever`; the `secret-*` diagnostics are errors and must
+  stay errors.
+- `run_tests.lua` disables exactly one rule for itself
+  (`---@diagnostic disable: unused-vararg`) because its WoW stubs
+  deliberately ignore varargs. It is a headless mock, never shipped.
 - Durable project knowledge lives in Mnemon Memory Space
   `SuperSwingTimer-WoW` (id `default`) and version-synced Documents.
-  Current audit Document: `816ea2d2-a881-4074-8303-3ac8b947070a`
+  Analyzer workflow + v0.3.8 record: `5a69eb81-a159-4f8e-ad3d-75a5be3afc8f`
+  (2026-11-27). Current audit Document: `816ea2d2-a881-4074-8303-3ac8b947070a`
   (v0.3.7, 2026-11-16); prior baseline: `cf58e668-b413-4c82-8183-00e49c575d44`.
   Recall before editing addon Lua or cutting a release.
 

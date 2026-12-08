@@ -1,0 +1,78 @@
+run_tests.lua:144:31: warning[unused-vararg] function 'SetAllPoints' declares '...' but never uses it
+run_tests.lua:174:26: warning[unused-vararg] function 'SetFont' declares '...' but never uses it
+run_tests.lua:175:32: warning[unused-vararg] function 'SetFontObject' declares '...' but never uses it
+run_tests.lua:181:30: warning[unused-vararg] function 'SetWordWrap' declares '...' but never uses it
+run_tests.lua:183:33: warning[unused-vararg] function 'SetShadowColor' declares '...' but never uses it
+run_tests.lua:184:34: warning[unused-vararg] function 'SetShadowOffset' declares '...' but never uses it
+run_tests.lua:185:35: warning[unused-vararg] function 'SetNormalTexture' declares '...' but never uses it
+run_tests.lua:186:35: warning[unused-vararg] function 'SetPushedTexture' declares '...' but never uses it
+run_tests.lua:187:38: warning[unused-vararg] function 'SetHighlightTexture' declares '...' but never uses it
+run_tests.lua:188:37: warning[unused-vararg] function 'SetDisabledTexture' declares '...' but never uses it
+run_tests.lua:197:33: warning[unused-vararg] function 'SetVertexColor' declares '...' but never uses it
+run_tests.lua:200:30: warning[unused-vararg] function 'SetTexCoord' declares '...' but never uses it
+run_tests.lua:227:39: warning[unused-vararg] function 'SetMouseClickEnabled' declares '...' but never uses it
+run_tests.lua:228:31: warning[unused-vararg] function 'SetBlendMode' declares '...' but never uses it
+run_tests.lua:229:31: warning[unused-vararg] function 'SetDrawLayer' declares '...' but never uses it
+run_tests.lua:230:34: warning[unused-vararg] function 'SetMinMaxValues' declares '...' but never uses it
+run_tests.lua:232:27: warning[unused-vararg] function 'SetValue' declares '...' but never uses it
+run_tests.lua:234:31: warning[unused-vararg] function 'SetValueStep' declares '...' but never uses it
+run_tests.lua:236:36: warning[unused-vararg] function 'SetObeyStepOnDrag' declares '...' but never uses it
+run_tests.lua:237:38: warning[unused-vararg] function 'SetStatusBarTexture' declares '...' but never uses it
+run_tests.lua:238:36: warning[unused-vararg] function 'SetStatusBarColor' declares '...' but never uses it
+run_tests.lua:243:39: warning[unused-vararg] function 'RegisterUnitEvent' declares '...' but never uses it
+run_tests.lua:244:33: warning[unused-vararg] function 'SetFrameStrata' declares '...' but never uses it
+run_tests.lua:246:32: warning[unused-vararg] function 'SetFrameLevel' declares '...' but never uses it
+run_tests.lua:250:33: warning[unused-vararg] function 'EnableKeyboard' declares '...' but never uses it
+run_tests.lua:251:35: warning[unused-vararg] function 'EnableMouseWheel' declares '...' but never uses it
+run_tests.lua:253:36: warning[unused-vararg] function 'SetVerticalScroll' declares '...' but never uses it
+run_tests.lua:255:33: warning[unused-vararg] function 'SetScrollChild' declares '...' but never uses it
+run_tests.lua:256:31: warning[unused-vararg] function 'SetAutoFocus' declares '...' but never uses it
+run_tests.lua:257:31: warning[unused-vararg] function 'SetMultiLine' declares '...' but never uses it
+run_tests.lua:258:30: warning[unused-vararg] function 'SetToplevel' declares '...' but never uses it
+run_tests.lua:260:32: warning[unused-vararg] function 'SetTextInsets' declares '...' but never uses it
+run_tests.lua:261:32: warning[unused-vararg] function 'SetMaxLetters' declares '...' but never uses it
+run_tests.lua:263:29: warning[unused-vararg] function 'SetNumeric' declares '...' but never uses it
+run_tests.lua:265:28: warning[unused-vararg] function 'SetNumber' declares '...' but never uses it
+run_tests.lua:267:29: warning[unused-vararg] function 'ClearFocus' declares '...' but never uses it
+run_tests.lua:268:27: warning[unused-vararg] function 'SetFocus' declares '...' but never uses it
+run_tests.lua:269:32: warning[unused-vararg] function 'HighlightText' declares '...' but never uses it
+run_tests.lua:270:29: warning[unused-vararg] function 'SetChecked' declares '...' but never uses it
+run_tests.lua:272:35: warning[unused-vararg] function 'SetHitRectInsets' declares '...' but never uses it
+run_tests.lua:274:29: warning[unused-vararg] function 'SetMovable' declares '...' but never uses it
+run_tests.lua:275:34: warning[unused-vararg] function 'RegisterForDrag' declares '...' but never uses it
+run_tests.lua:276:36: warning[unused-vararg] function 'RegisterForClicks' declares '...' but never uses it
+run_tests.lua:278:37: warning[unused-vararg] function 'SetClampedToScreen' declares '...' but never uses it
+run_tests.lua:280:35: warning[unused-vararg] function 'SetClipsChildren' declares '...' but never uses it
+run_tests.lua:281:31: warning[unused-vararg] function 'SetResizable' declares '...' but never uses it
+run_tests.lua:285:30: warning[unused-vararg] function 'StartSizing' declares '...' but never uses it
+run_tests.lua:294:29: warning[unused-vararg] function 'SetEnabled' declares '...' but never uses it
+run_tests.lua:300:32: warning[unused-vararg] function 'CreateTexture' declares '...' but never uses it
+run_tests.lua:301:35: warning[unused-vararg] function 'CreateFontString' declares '...' but never uses it
+SuperSwingTimer_ClassMods.lua:5572:16: warning[unused-function] unused function '_Test.SetupHunter' (no references in workspace)
+run_tests.lua:39:18: warning[unused-function] unused function 'SetMockTime' (no references in workspace)
+run_tests.lua:40:22: warning[unused-function] unused function 'AdvanceMockTime' (no references in workspace)
+run_tests.lua:41:18: warning[unused-function] unused function 'GetMockTime' (no references in workspace)
+run_tests.lua:45:20: warning[unused-function] unused function 'GetPlayerGUID' (no references in workspace)
+SuperSwingTimer_Config.lua:1523:1: warning[unused-function] unused function 'RefreshTextureRows' (no references in workspace)
+SuperSwingTimer_Tests.lua:5036:27: warning[unused-function] unused function 'SlashCmdList.SSTTEST' (no references in workspace)
+SuperSwingTimer_UI.lua:738:1: warning[unused-function] unused function 'ApplyHunterRangedBarLabel' (no references in workspace)
+SuperSwingTimer_UI.lua:2339:31: warning[unused-function] unused function 'TriggerSwingLandingFlash' (no references in workspace)
+SuperSwingTimer_State.lua:166:1: warning[unused-function] unused function 'IsHunterAutoRepeatActive' (no references in workspace)
+SuperSwingTimer_Constants.lua:1758:1: warning[unused-function] unused function 'GetTextureBrowserDisplayCategory' (no references in workspace)
+SuperSwingTimer_Constants.lua:2179:1: warning[unused-function] unused function 'SetWeaveFamilyEnabled' (no references in workspace)
+SuperSwingTimer_Constants.lua:2167:1: warning[unused-function] unused function 'GetWeaveFamilyColor' (no references in workspace)
+SuperSwingTimer_Constants.lua:29:1: warning[unused-function] unused function 'GetAlignedTime' (no references in workspace)
+SuperSwingTimer_Constants.lua:764:1: warning[unused-function] unused function 'UnitDebuff' (no references in workspace)
+SuperSwingTimer_Constants.lua:2314:1: warning[unused-function] unused function 'GetRogueComboPointBarHeight' (no references in workspace)
+SuperSwingTimer_Constants.lua:2037:1: warning[unused-function] unused function 'GetBarHeight' (no references in workspace)
+SuperSwingTimer_Constants.lua:2029:1: warning[unused-function] unused function 'GetBarWidth' (no references in workspace)
+SuperSwingTimer_Constants.lua:1982:1: warning[unused-function] unused function 'GetTextureSummaryText' (no references in workspace)
+[INFO  wowlua_ls::cli::check] deferred harvests: 40 file analyses
+
+Checked 16 files (35,971 lines) in 1.2s (27 library files skipped)
+
+  Functions:     2,359 (1,551 annotated)
+  Classes:       2
+  Type coverage: 61.5% of symbols resolved
+
+  69 warnings (507 hints hidden, use --severity hint)

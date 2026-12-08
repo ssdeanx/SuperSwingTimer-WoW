@@ -734,9 +734,12 @@ local function GetHunterRangedBarLabel()
     return strtrim(label or "")
 end
 
+---@param labelText string|nil
 function ns.ApplyHunterRangedBarLabel(labelText)
     local normalized = strtrim(labelText or "")
-    SuperSwingTimerDB.hunterRangedBarLabel = normalized
+    if SuperSwingTimerDB then
+        SuperSwingTimerDB.hunterRangedBarLabel = normalized
+    end
     if ns.rangedBar then
         ns.rangedBar.defaultLabelText = normalized
         RestoreBarDefaultLabel(ns.rangedBar)
@@ -1173,7 +1176,14 @@ end
 local function SavePosition(slot, frame)
     if not frame then return end
     local point, _, relativePoint, x, y = frame:GetPoint()
-    SuperSwingTimerDB.positions[slot] = { point = point, relativePoint = relativePoint, x = x, y = y }
+    if SuperSwingTimerDB then
+        local positions = SuperSwingTimerDB.positions
+        if not positions then
+            positions = {}
+            SuperSwingTimerDB.positions = positions
+        end
+        positions[slot] = { point = point, relativePoint = relativePoint, x = x, y = y }
+    end
     if ns.UpdatePowerBarAnchor then
         ns.UpdatePowerBarAnchor()
     end
@@ -1193,7 +1203,9 @@ end
 
 local function RestorePosition(slot, frame)
     if not frame then return end
-    local pos = SuperSwingTimerDB.positions[slot]
+    local positions = SuperSwingTimerDB and SuperSwingTimerDB.positions
+    if not positions then return end
+    local pos = positions[slot]
     if type(pos) == "table" and pos.point then
         frame:ClearAllPoints()
         frame:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
@@ -1526,10 +1538,9 @@ local function EnsureMoveHUD()
 end
 
 function ns.StartMoveMode()
-    if not SuperSwingTimerDB then
-        SuperSwingTimerDB = {}
-    end
-    SuperSwingTimerDB.lockBars = false
+    local db = SuperSwingTimerDB or {}
+    SuperSwingTimerDB = db
+    db.lockBars = false
     ns.isMoveModeActive = true
     ns.barTestActive = true
     if ns.ShowBarPreview then
@@ -1957,8 +1968,11 @@ function ns.ApplyBarSize(width, height)
 
     ns.BAR_WIDTH = scaledWidth
     ns.BAR_HEIGHT = scaledHeight
-    SuperSwingTimerDB.barWidth = width
-    SuperSwingTimerDB.barHeight = height
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if db then
+        db.barWidth = width
+        db.barHeight = height
+    end
 
     local function resizeBar(bar)
         if not bar then return end
@@ -2038,6 +2052,7 @@ function ns.ApplyBarBorderSize(borderSize)
         borderSize = 0
     end
 
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     SuperSwingTimerDB.barBorderSize = borderSize
     local scaledBorder = ns.Scale(borderSize)
 
@@ -2081,6 +2096,7 @@ function ns.ApplyBarTexture(texturePath, layer)
         layer = ns.GetBarTextureLayer()
     end
 
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     SuperSwingTimerDB.barTexture = texturePath
     SuperSwingTimerDB.barTextureLayer = layer
     local function applyTextureToBar(bar)
@@ -2118,6 +2134,7 @@ function ns.ApplyRangedBarTexture(texturePath, layer)
         layer = ns.GetBarTextureLayer()
     end
 
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     SuperSwingTimerDB.rangedBarTexture = texturePath
     local function applyRangedTextureToBar(bar)
         if bar then
@@ -2137,10 +2154,14 @@ function ns.ApplyRangedBarTexture(texturePath, layer)
     end
 end
 
+---@param layer string?
 function ns.ApplyBarTextureLayer(layer)
+    local defaults = ns.DB_DEFAULTS or {}
     if not layer or layer == "" then
-        layer = ns.DB_DEFAULTS.barTextureLayer
+        layer = defaults.barTextureLayer
     end
+    layer = layer or defaults.barTextureLayer or "ARTWORK"
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     SuperSwingTimerDB.barTextureLayer = layer
     ForEachAllBar(function(bar)
         if bar.statusBarTexture then
@@ -2148,21 +2169,17 @@ function ns.ApplyBarTextureLayer(layer)
         end
     end)
     if ns.ApplySparkTextureLayer then
-        ns.ApplySparkTextureLayer(SuperSwingTimerDB.sparkTextureLayer or ns.DB_DEFAULTS.sparkTextureLayer)
+        ns.ApplySparkTextureLayer(SuperSwingTimerDB.sparkTextureLayer or defaults.sparkTextureLayer)
     end
     if ns.ApplyWeaveSparkTextureLayer then
-        ns.ApplyWeaveSparkTextureLayer(
-            SuperSwingTimerDB.weaveSparkTextureLayer or ns.DB_DEFAULTS.weaveSparkTextureLayer
-        )
+        ns.ApplyWeaveSparkTextureLayer(SuperSwingTimerDB.weaveSparkTextureLayer or defaults.weaveSparkTextureLayer)
     end
     if ns.ApplyWeaveMarkerLayer then
-        ns.ApplyWeaveMarkerLayer(
-            SuperSwingTimerDB.weaveTriangleTextureLayer or ns.DB_DEFAULTS.weaveTriangleTextureLayer
-        )
+        ns.ApplyWeaveMarkerLayer(SuperSwingTimerDB.weaveTriangleTextureLayer or defaults.weaveTriangleTextureLayer)
     end
     if ns.rangedBar and ns.rangedBar.castOverlay and ns.SetTextureLayerAboveBar then
         ns.SetTextureLayerAboveBar(
-            ns.rangedBar.castOverlay, SuperSwingTimerDB.weaveMarkerLayer or ns.DB_DEFAULTS.weaveMarkerLayer, layer
+            ns.rangedBar.castOverlay, SuperSwingTimerDB.weaveMarkerLayer or defaults.weaveMarkerLayer, layer
         )
     end
     if ns.UpdateRogueComboPointVisual then
@@ -2171,6 +2188,7 @@ function ns.ApplyBarTextureLayer(layer)
 end
 
 function ns.ApplyBarBackgroundColor(color)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     color = color or ns.GetBarBackgroundColor() or ns.DB_DEFAULTS.barBackgroundColor
     local r = tonumber(color and color.r)
     local g = tonumber(color and color.g)
@@ -2214,6 +2232,7 @@ function ns.ApplyBarBackgroundAlpha(alpha)
 end
 
 function ns.ApplyBarBorderColor(color)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     color = color or ns.GetBarBorderColor() or ns.DB_DEFAULTS.barBorderColor
     local r = tonumber(color and color.r)
     local g = tonumber(color and color.g)
@@ -2247,6 +2266,7 @@ function ns.ApplyBarBorderColor(color)
 end
 
 function ns.ApplySparkSettings(texturePath, width, height, layer, alpha, color)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not texturePath or texturePath == "" then
         texturePath = ns.DB_DEFAULTS.sparkTexture
     end
@@ -2436,6 +2456,7 @@ function ns.ApplySparkColor(color)
 end
 
 function ns.ApplyIndicatorBlendMode(blendMode)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     blendMode = blendMode or ns.GetIndicatorBlendMode()
     if blendMode ~= "ADD" and blendMode ~= "BLEND" then
         blendMode = ns.DB_DEFAULTS.indicatorBlendMode
@@ -2462,6 +2483,7 @@ function ns.ApplyIndicatorBlendMode(blendMode)
 end
 
 function ns.ApplySparkTextureLayer(layer)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
         layer = ns.DB_DEFAULTS.sparkTextureLayer
     end
@@ -2504,6 +2526,7 @@ function ns.ApplyRogueCueLayer()
 end
 
 function ns.ApplyWeaveMarkerLayer(layer)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
         layer = ns.DB_DEFAULTS.weaveMarkerLayer
     end
@@ -2542,6 +2565,7 @@ function ns.ApplyWeaveMarkerLayer(layer)
 end
 
 function ns.ApplyWeaveSparkSettings(texturePath, width, height, layer, alpha)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not texturePath or texturePath == "" then
         texturePath = ns.DB_DEFAULTS.weaveSparkTexture
     end
@@ -2579,6 +2603,7 @@ function ns.ApplyWeaveSparkSettings(texturePath, width, height, layer, alpha)
 end
 
 function ns.ApplyWeaveSparkTextureLayer(layer)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
         layer = ns.DB_DEFAULTS.weaveSparkTextureLayer
     end
@@ -2589,6 +2614,7 @@ function ns.ApplyWeaveSparkTextureLayer(layer)
 end
 
 function ns.ApplyWeaveSparkAlpha(alpha)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     alpha = tonumber(alpha) or ns.DB_DEFAULTS.weaveSparkAlpha
     if alpha < 0 then
         alpha = 0
@@ -2602,6 +2628,7 @@ function ns.ApplyWeaveSparkAlpha(alpha)
 end
 
 function ns.ApplyWeaveTriangleSettings(topTexture, bottomTexture, size, gap, layer, alpha)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not topTexture or topTexture == "" then
         topTexture = ns.DB_DEFAULTS.weaveTriangleTopTexture
     end
@@ -2661,6 +2688,7 @@ function ns.ApplySparkAlpha(alpha)
 end
 
 function ns.ApplyMinimalMode(enabled)
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     -- nil means "apply the stored setting". Coercing nil straight to false let
     -- the Blizzard-settings checkbox switch minimal mode back off, because that
     -- setter stored the new value and then called this with no argument.
@@ -3124,6 +3152,7 @@ end
 --  drag handlers. Also creates the GCD ticker bar.
 --  @return (nil)
 function ns.InitBars()
+    SuperSwingTimerDB = SuperSwingTimerDB or {}
     local cfg = ns.classConfig
     if not cfg then return end
 

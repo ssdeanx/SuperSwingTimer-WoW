@@ -38,6 +38,9 @@ ns.hunterAutoRepeatActive = false
 -- ============================================================
 -- SavedVariables migration
 -- ============================================================
+---Migrate a SavedVariables table up to `ns.DB_CURRENT_VERSION`.
+---@param targetDb table? Table to migrate in place; the global is used when nil.
+---@return table migratedDb Always a real table, even when the client supplied none.
 local function MigrateDB(targetDb)
     local legacyAddonDB = rawget(_G, "SwangThangDB")
     local legacyHunterDB = rawget(_G, "HunterTimerDB")
@@ -90,6 +93,15 @@ local function MigrateDB(targetDb)
         for k, v in pairs(DeepCopyDefaults(ns.DB_DEFAULTS)) do
             targetDb[k] = v
         end
+    end
+
+    -- Last-resort safety net. Every caller below assumes a table, so a client
+    -- that hands back no SavedVariable at all (blocked/refused variable, or a
+    -- load where ADDON_LOADED fired before the defaults were seeded) must get
+    -- a real table here instead of an index error on the first `activeDb.x`.
+    if not activeDb then
+        activeDb = DeepCopyDefaults(ns.DB_DEFAULTS)
+        _G.SuperSwingTimerDB = activeDb
     end
 
     -- Fill any missing fields for upgrades
@@ -1261,6 +1273,10 @@ local function MigrateDB(targetDb)
             activeDb.version = migration.version
         end
     end
+
+    -- Hand the migrated table back so callers read the same table this
+    -- function just normalized instead of re-resolving the global.
+    return activeDb
 end
 
 -- Highest migration version currently defined. Tests assert against this
@@ -1274,28 +1290,30 @@ ns.DB_CURRENT_VERSION = 70
 local RegisterSlashCommands
 
 local function OnAddonLoaded()
-    MigrateDB()
+    -- MigrateDB returns the migrated table (creating one when the client had
+    -- none), so every read below uses the same already-migrated table.
+    local db = MigrateDB()
 
     -- Apply DB dimensions to runtime constants
-    ns.BAR_WIDTH = SuperSwingTimerDB.barWidth or ns.DB_DEFAULTS.barWidth
-    ns.BAR_HEIGHT = SuperSwingTimerDB.barHeight or ns.DB_DEFAULTS.barHeight
-    ns.HUNTER_CAST_BAR_HEIGHT = SuperSwingTimerDB.hunterCastBarHeight or ns.HUNTER_CAST_BAR_HEIGHT
+    ns.BAR_WIDTH = db.barWidth or ns.DB_DEFAULTS.barWidth
+    ns.BAR_HEIGHT = db.barHeight or ns.DB_DEFAULTS.barHeight
+    ns.HUNTER_CAST_BAR_HEIGHT = db.hunterCastBarHeight or ns.HUNTER_CAST_BAR_HEIGHT
         or ns.DB_DEFAULTS.hunterCastBarHeight or 15
-    ns.POWER_BAR_HEIGHT = SuperSwingTimerDB.powerBarHeight or ns.POWER_BAR_HEIGHT
+    ns.POWER_BAR_HEIGHT = db.powerBarHeight or ns.POWER_BAR_HEIGHT
         or ns.DB_DEFAULTS.powerBarHeight or 14
-    ns.ROGUE_SLICE_AND_DICE_BAR_HEIGHT = SuperSwingTimerDB.rogueSliceAndDiceBarHeight or ns.ROGUE_SLICE_AND_DICE_BAR_HEIGHT
+    ns.ROGUE_SLICE_AND_DICE_BAR_HEIGHT = db.rogueSliceAndDiceBarHeight or ns.ROGUE_SLICE_AND_DICE_BAR_HEIGHT
         or ns.DB_DEFAULTS.rogueSliceAndDiceBarHeight or 4
-    ns.ROGUE_ENERGY_TICK_BAR_WIDTH = SuperSwingTimerDB.rogueEnergyTickBarWidth or ns.ROGUE_ENERGY_TICK_BAR_WIDTH
+    ns.ROGUE_ENERGY_TICK_BAR_WIDTH = db.rogueEnergyTickBarWidth or ns.ROGUE_ENERGY_TICK_BAR_WIDTH
         or ns.DB_DEFAULTS.rogueEnergyTickBarWidth or 4
-    ns.WARRIOR_SHIELD_BLOCK_BAR_HEIGHT = SuperSwingTimerDB.warriorShieldBlockBarHeight or ns.WARRIOR_SHIELD_BLOCK_BAR_HEIGHT
+    ns.WARRIOR_SHIELD_BLOCK_BAR_HEIGHT = db.warriorShieldBlockBarHeight or ns.WARRIOR_SHIELD_BLOCK_BAR_HEIGHT
         or ns.DB_DEFAULTS.warriorShieldBlockBarHeight or 4
-    ns.HUNTER_RANGE_HELPER_WIDTH = SuperSwingTimerDB.hunterRangeHelperWidth or ns.HUNTER_RANGE_HELPER_WIDTH
+    ns.HUNTER_RANGE_HELPER_WIDTH = db.hunterRangeHelperWidth or ns.HUNTER_RANGE_HELPER_WIDTH
         or ns.DB_DEFAULTS.hunterRangeHelperWidth or 7
-    ns.HUNTER_RAPID_FIRE_BAR_HEIGHT = SuperSwingTimerDB.hunterRapidFireBarHeight or ns.HUNTER_RAPID_FIRE_BAR_HEIGHT
+    ns.HUNTER_RAPID_FIRE_BAR_HEIGHT = db.hunterRapidFireBarHeight or ns.HUNTER_RAPID_FIRE_BAR_HEIGHT
         or ns.DB_DEFAULTS.hunterRapidFireBarHeight or 4
-    ns.DRUID_ENERGY_TICK_BAR_WIDTH = SuperSwingTimerDB.druidEnergyTickBarWidth or ns.DRUID_ENERGY_TICK_BAR_WIDTH
+    ns.DRUID_ENERGY_TICK_BAR_WIDTH = db.druidEnergyTickBarWidth or ns.DRUID_ENERGY_TICK_BAR_WIDTH
         or ns.DB_DEFAULTS.druidEnergyTickBarWidth or 4
-    ns.ROGUE_ADRENALINE_RUSH_BAR_HEIGHT = SuperSwingTimerDB.rogueAdrenalineRushBarHeight or ns.ROGUE_ADRENALINE_RUSH_BAR_HEIGHT
+    ns.ROGUE_ADRENALINE_RUSH_BAR_HEIGHT = db.rogueAdrenalineRushBarHeight or ns.ROGUE_ADRENALINE_RUSH_BAR_HEIGHT
         or ns.DB_DEFAULTS.rogueAdrenalineRushBarHeight or 4
 
     -- Detect class once. UnitClass is identity-restricted on some clients, so
@@ -1324,9 +1342,9 @@ local function OnAddonLoaded()
 
     -- Apply DB colors after bars + class mods are set up
     ns.ApplyBarColors()
-    ns.ApplyBarBackgroundColor(SuperSwingTimerDB.barBackgroundColor or ns.DB_DEFAULTS.barBackgroundColor)
-    ns.ApplyBarBorderColor(SuperSwingTimerDB.barBorderColor or ns.DB_DEFAULTS.barBorderColor)
-    ns.ApplyBarBorderSize(SuperSwingTimerDB.barBorderSize or ns.DB_DEFAULTS.barBorderSize)
+    ns.ApplyBarBackgroundColor(db.barBackgroundColor or ns.DB_DEFAULTS.barBackgroundColor)
+    ns.ApplyBarBorderColor(db.barBorderColor or ns.DB_DEFAULTS.barBorderColor)
+    ns.ApplyBarBorderSize(db.barBorderSize or ns.DB_DEFAULTS.barBorderSize)
 
     -- Create centered Class Cooldowns HUD below power bar
     if ns.InitCooldownHUD then
@@ -1536,20 +1554,17 @@ local function RegisterEvents()
     end
 
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-end
 
---- Re-evaluate the combat-log registration against the current restriction.
---  Forever's combat-log restriction is context-dependent (combat, encounter,
---  PvP), so deciding once at ADDON_LOADED left the event registered while
---  restricted or missing once the log became readable again.
---  @return (nil)
-function ns.RefreshCombatLogRegistration()
-    if not frame or not frame.RegisterEvent then return end
-    local restricted = ns.IsRestrictedCombatLog and ns.IsRestrictedCombatLog()
-    if restricted then
-        pcall(frame.UnregisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")
-    else
-        pcall(frame.RegisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")
+    -- WoW Forever restricts the combat log for the whole session, and toggling
+    -- the CLEU subscription on that client is a forbidden action (RegisterEvent
+    -- and UnregisterEvent gate on Enum.ForbiddenAspect.EventRegistrations), so
+    -- the subscription is decided once at load and never touched again: the
+    -- only thing a runtime toggle could ever do there is raise
+    -- ADDON_ACTION_FORBIDDEN, which pcall cannot suppress.
+    -- Forever reports swing resolution through UNIT_COMBAT instead of CLEU.
+    -- Every other client keeps its existing event set byte for byte.
+    if ns.isForever then
+        RegisterUnitEventSafe(frame, "UNIT_COMBAT", "player", "target")
     end
 end
 
@@ -1629,6 +1644,16 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
     elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
         ns.HandleCLEU()
+    elseif event == "UNIT_COMBAT" then
+        -- WoW Forever only (registered in RegisterEvents when ns.isForever):
+        -- the restricted combat log is replaced by UNIT_COMBAT for swing
+        -- resolution. The payload is (unitTarget, event, flagText, amount,
+        -- schoolMask) and `amount` is a secret value, so only the unit token
+        -- and the event tag are forwarded.
+        local unitTarget, combatEvent = ...
+        if ns.HandleUnitCombat then
+            ns.HandleUnitCombat(unitTarget, combatEvent)
+        end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         ns.HandleSpellcastSucceeded(...)
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
@@ -1909,9 +1934,6 @@ frame:SetScript("OnEvent", function (_, event, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...
         ns.playerInCombat = false
-        if ns.RefreshCombatLogRegistration then
-            ns.RefreshCombatLogRegistration()
-        end
         ns.OnPlayerEnteringWorld(isInitialLogin, isReloadingUi)
         if ns.ApplyBlizzardSwingTimerVisibility then
             ns.ApplyBlizzardSwingTimerVisibility()
@@ -1994,9 +2016,6 @@ frame:SetScript("OnEvent", function (_, event, ...)
             if ns.enemyBar and ns.enemyBar._dragOverlay then ns.enemyBar._dragOverlay:Hide() end
         end
         ns.playerInCombat = true
-        if ns.RefreshCombatLogRegistration then
-            ns.RefreshCombatLogRegistration()
-        end
         ns.ShowBars()
         if ns.UpdatePlayerPowerBar then
             ns.UpdatePlayerPowerBar()
@@ -2013,9 +2032,6 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.playerInCombat = false
-        if ns.RefreshCombatLogRegistration then
-            ns.RefreshCombatLogRegistration()
-        end
         -- Release the combat-only frame lock so an unlocked preference is
         -- restored the moment the fight ends.
         ns.combatLocked = false

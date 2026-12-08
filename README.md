@@ -1,4 +1,4 @@
-# **Super Swing Timer <span style="color:#00ccff">v0.3.7</span>**
+# **Super Swing Timer <span style="color:#00ccff">v0.3.8</span>**
 
 ---
 
@@ -11,6 +11,15 @@ A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swin
 ---
 
 **<span style="color:#2ecc71">16,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.
+
+---
+
+## What's New in v0.3.8
+
+- **Settings can no longer fail to save mid-apply.** Each settings write now checks the saved table it is about to write, and the load-time migration always hands back a real table, so a client that provides no saved data can no longer abort an apply pass and leave bars half-styled or half-sized.
+- **Class detection is secret-safe on WoW Forever.** Buff and debuff icon rows, and the combat timer sweep, now only look up a class table with a genuine, non-secret class token — Forever's identity-restricted `UnitClass` can return a secret value, and indexing a table with one throws exactly when you are in combat.
+- **Hardened test suite.** Every case that touches saved settings checks the table before its first read or write and fails loudly instead of dereferencing nothing; suite count is **232/232**.
+- **Cleaner analyze pass.** The project's `wowlua_ls` (v0.39) report went from **270 errors to 0**, and its config now points at this repo's real `Lib/` library roots, so vendored code stops being reported as addon code.
 
 ---
 
@@ -131,7 +140,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.3.7          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.3.8          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -172,6 +181,12 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#00ccff">v0.3.8</span> (2026-11-27)
+
+- **<span style="color:#2ecc71">SavedVariables Nil-Safety</span>**: The migration now returns the table it normalized (seeding defaults if the client supplied none), and every remaining apply path guards the specific table it writes — a settings write can no longer abort an apply pass and leave bars half-applied.
+- **<span style="color:#2ecc71">Secret-Safe Class Lookups</span>**: Forever buff/debuff rows and the combat timer sweep gate on a real, non-secret class token before indexing class tables.
+- **<span style="color:#2ecc71">Analyzer & Gate Cleanup</span>**: `wowlua_ls` 0.39 reports **0 errors** (down from 270), `.wowluarc.json` library roots now match this tree's `Lib/`, and the release gate is `luac5.1 -p` + `lua5.1 run_tests.lua` (**232/232**) + a per-file `wowlua_ls` check.
 
 ### <span style="color:#00ccff">v0.3.7</span> (2026-11-14)
 

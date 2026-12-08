@@ -217,9 +217,31 @@ local CLASS_COOLDOWN_CATALOG = {
 -- ============================================================
 -- Module State
 -- ============================================================
+---Inverted cooldown swipe owned by a HUD button.
+---@class SSTCooldownHUDSwipe : Cooldown
+---@field _cdDuration number? Last plain duration handed to the swipe.
+---@field _cdDurationObj table? Last DurationObject handed to the swipe on Forever.
+
+---One icon in the class cooldowns HUD.
+---@class SSTCooldownHUDButton : Frame
+---@field border table<string, Texture> 1px hairline rim textures.
+---@field icon Texture Spell icon art with the Blizzard bevel cropped off.
+---@field cooldown SSTCooldownHUDSwipe Inverted cooldown swipe (dark -> light).
+---@field glowOverlay Frame Gold ready-rim overlay driven by the expiring curve.
+---@field textLayer Frame Text container layered above the swipe.
+---@field countText FontString Cooldown countdown text.
+---@field chargesText FontString Charge badge.
+---@field _glowActive boolean? Gold ready rim currently on.
+---@field _desatActive boolean? Icon desaturation currently on.
+---@field _entryKey string? Spell key the slot is currently bound to.
+---@field _spellID number? Spell id the slot is currently bound to.
+---@field _lastTex string? Last texture path applied, to skip redundant SetTexture.
+
 local hudFrame
+---@type SSTCooldownHUDButton[]
 local buttonPool = {}
 local knownEntries = {}
+---@type SSTCooldownHUDButton[]
 local visibleButtons = {}
 local activeTickerAttached = false
 local refreshAccum = 0
@@ -680,7 +702,12 @@ local function ConfigureCooldownSwipe(cd, showNumbers)
     end
 end
 
+---Build the pooled button for one HUD slot.
+---@param parent Frame Container frame the icon is anchored to.
+---@param index integer Pool slot index.
+---@return SSTCooldownHUDButton btn
 local function CreateCooldownButton(parent, index)
+    ---@type SSTCooldownHUDButton
     local btn = CreateFrame("Frame", "SuperSwingTimerCooldownIcon" .. tostring(index), parent)
     btn:SetSize(25, 25)
     btn:EnableMouse(false)
@@ -720,6 +747,7 @@ local function CreateCooldownButton(parent, index)
     btn.icon = icon
 
     -- Inverted cooldown swipe: starts dark and uncovers clockwise as cooldown lowers
+    ---@type SSTCooldownHUDSwipe
     local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     cd:SetAllPoints(btn)
     cd:SetFrameLevel(btn:GetFrameLevel() + 2)

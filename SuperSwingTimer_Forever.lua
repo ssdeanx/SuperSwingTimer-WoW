@@ -1573,7 +1573,11 @@ end
 
 local function GetBuffToggle()
     local db = GetDB()
-    local key = BUFF_TOGGLE_BY_CLASS[ns.playerClass]
+    local playerClass = ns.playerClass
+    if type(playerClass) ~= "string" then
+        return true
+    end
+    local key = BUFF_TOGGLE_BY_CLASS[playerClass]
     if not key or not db then
         return true
     end
@@ -1626,7 +1630,11 @@ end
 
 local function GetBuffSize()
     local db = GetDB()
-    local key = BUFF_SIZE_BY_CLASS[ns.playerClass]
+    local playerClass = ns.playerClass
+    local key = nil
+    if type(playerClass) == "string" then
+        key = BUFF_SIZE_BY_CLASS[playerClass]
+    end
     local size = key and db and db[key] or nil
     if type(size) ~= "number" or size <= 0 then
         size = ICON_DEFAULT_WIDTH

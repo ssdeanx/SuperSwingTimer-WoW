@@ -1,0 +1,3 @@
+{"v":1,"task":"wowlua-ls-check","state":"running","msg":"started: timeout 600 wowlua_ls check .","at":1795778465097}
+{"v":1,"task":"wowlua-ls-check","pct":61.2,"msg":"270 errors, 55 warnings (527 hints hidden, use --severity hint)","at":1795778467818}
+{"v":1,"task":"wowlua-ls-check","state":"failed","pct":61.2,"msg":"exit code 1","at":1795778467819}

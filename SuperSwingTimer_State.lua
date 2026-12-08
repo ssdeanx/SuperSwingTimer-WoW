@@ -319,7 +319,7 @@ function ns.HasActiveTimers()
     -- refresh during combat until another timer starts.
     if ns.playerInCombat == true then
         local db = SuperSwingTimerDB or ns.DB_DEFAULTS
-        if POWER_CLASSES[ns.playerClass] and db and db.showPowerBar ~= false then
+        if ns.playerClass and POWER_CLASSES[ns.playerClass] and db and db.showPowerBar ~= false then
             return true
         end
         if ns.playerClass == "WARRIOR" and db and db.showWarriorShieldBlockBar ~= false then
@@ -1527,6 +1527,68 @@ local function GetPlayerGUID()
         playerGUID = UnitGUID("player")
     end
     return playerGUID
+end
+
+-- ============================================================
+-- UNIT_COMBAT (WoW Forever)
+-- ============================================================
+-- WoW Forever restricts the combat log for the whole session, so the swing
+-- resolution CLEU would normally carry (SWING_DAMAGE / SWING_MISSED) arrives as
+-- UNIT_COMBAT on that client. The payload is
+-- (unitTarget, event, flagText, amount, schoolMask) and `amount` is a secret
+-- value, so this handler reads only the unit token and the event tag.
+-- Registered on Forever only (see RegisterEvents); Classic Era, TBC Anniversary
+-- and Titanforge keep their CLEU path untouched.
+ns.UNIT_COMBAT_MELEE_EVENTS = {
+    WOUND = true,
+    MISS = true,
+    DODGE = true,
+    PARRY = true,
+    BLOCK = true,
+    RESIST = true,
+    IMMUNE = true,
+    ABSORB = true,
+}
+
+-- How far ahead of its scheduled instant a pending landing may be resolved by a
+-- UNIT_COMBAT result. Keeps a spell hit on the target (which also arrives as
+-- WOUND combat text) from resolving a swing that only just started.
+local UNIT_COMBAT_LANDING_WINDOW = 0.35
+
+--- Resolve a melee swing from WoW Forever's UNIT_COMBAT event.
+--  A "target" combat-text result means the player's own swing resolved, so the
+--  landing already pending for that swing fires now. Resolving is idempotent
+--  (FireSwingLanding refuses a landing that already fired), so CLEU, this event
+--  and the timed fallback can never double-fire the same swing.
+--  Incoming damage ("player") is deliberately ignored: Forever suppresses live
+--  enemy-swing target tracking while the combat log is restricted.
+--  @param unitTarget (string) unit the combat text belongs to
+--  @param combatEvent (string) outcome tag, for example WOUND or PARRY
+--  @return (nil)
+--  @see ns.FireSwingLanding, ns.UpdatePendingSwingLandings
+function ns.HandleUnitCombat(unitTarget, combatEvent)
+    local unit, tag = ns.Scrub(unitTarget, combatEvent)
+    if unit ~= "target" or type(tag) ~= "string" then
+        return
+    end
+    if not ns.UNIT_COMBAT_MELEE_EVENTS[tag] then
+        return
+    end
+    if not (ns.FireSwingLanding and ns.timers) then
+        return
+    end
+    local now = ns.GetAlignedTime()
+    for i = 1, #SWING_LANDING_SLOTS do
+        local slot = SWING_LANDING_SLOTS[i]
+        if slot ~= "ranged" then
+            local t = ns.timers[slot]
+            if t and t.landingPending and not t.landingFired
+                and t.landingExpectedAt
+                and now + UNIT_COMBAT_LANDING_WINDOW >= t.landingExpectedAt then
+                ns.FireSwingLanding(slot)
+            end
+        end
+    end
 end
 
 --- Main combat-log event handler, called by the bootstrap OnEvent frame for

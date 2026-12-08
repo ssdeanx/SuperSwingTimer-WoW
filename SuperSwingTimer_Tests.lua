@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.3.7", 1, true) ~= nil, "TOC Version must be v0.3.7")
+        IsTrue(content:find("## Version: v0.3.8", 1, true) ~= nil, "TOC Version must be v0.3.8")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -1266,6 +1266,10 @@ local function RegisterSSTTests()
         ns.playerClass = "HUNTER"
         ns.gcdTickerBar = nil
         QuietAllGates()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         SuperSwingTimerDB.showHunterBuffIcons = false
         SuperSwingTimerDB.showPowerBar = false
 
@@ -1373,6 +1377,10 @@ local function RegisterSSTTests()
     function Reg:RogueGate_InCombat_EnergyTickKeepsLoopAlive()
         ns.playerClass = "ROGUE"
         QuietAllGates()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local db = SuperSwingTimerDB
         -- Clear the OTHER in-combat gates so the Rogue clause is the decider.
         db.showPowerBar = false
@@ -1387,6 +1395,10 @@ local function RegisterSSTTests()
     function Reg:RogueGate_InCombat_SliceAndDiceKeepsLoopAlive()
         ns.playerClass = "ROGUE"
         QuietAllGates()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local db = SuperSwingTimerDB
         db.showPowerBar = false
         db.showRogueBuffIcons = false
@@ -1400,6 +1412,10 @@ local function RegisterSSTTests()
     function Reg:RogueGate_InCombat_BothTogglesOff_LoopStaysOff()
         ns.playerClass = "ROGUE"
         QuietAllGates()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local db = SuperSwingTimerDB
         db.showPowerBar = false
         db.showRogueBuffIcons = false
@@ -1413,6 +1429,10 @@ local function RegisterSSTTests()
     function Reg:RogueGate_OutOfCombat_DoesNotPinUpdateLoop()
         ns.playerClass = "ROGUE"
         QuietAllGates()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local db = SuperSwingTimerDB
         db.showPowerBar = false
         db.showRogueBuffIcons = false
@@ -1793,6 +1813,10 @@ local function RegisterSSTTests()
         IsTrue(type(ns.StartMoveMode) == "function", "ns.StartMoveMode must be a function")
         IsTrue(type(ns.StopMoveMode) == "function", "ns.StopMoveMode must be a function")
         IsTrue(type(ns.ToggleMoveMode) == "function", "ns.ToggleMoveMode must be a function")
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
 
         ns.StopMoveMode()
         IsTrue(SuperSwingTimerDB.lockBars == true, "StopMoveMode must lock bars")
@@ -1811,6 +1835,10 @@ local function RegisterSSTTests()
         local cmdHandler = SlashCmdList["SUPERSWINGTIMER"]
         IsTrue(type(cmdHandler) == "function", "SUPERSWINGTIMER slash handler must exist")
         assert(type(cmdHandler) == "function", "SUPERSWINGTIMER slash handler must exist")
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
 
         -- Call /sst move
         cmdHandler("move")
@@ -1828,6 +1856,10 @@ local function RegisterSSTTests()
     end
 
     function MoveMode:MoveHUD_OnHide_CancelsMoveMode()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         ns.StartMoveMode()
         IsTrue(ns.isMoveModeActive, "Move mode must be active")
         local hud = ns.moveHUD
@@ -1858,6 +1890,10 @@ local function RegisterSSTTests()
     end
 
     function MoveMode:Hunter_WithoutOH_OverlayHidesOnLock()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local savedOH = ns.ohBar
         ns.ohBar = nil
         ns.StartMoveMode()
@@ -1974,6 +2010,10 @@ local function RegisterSSTTests()
 
     function Config:LockControlsSync()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local p = ns.panel
         IsTrue(p ~= nil, "Config panel must exist")
         IsTrue(type(ns.RefreshConfigLockControls) == "function", "RefreshConfigLockControls must exist")
@@ -1994,6 +2034,10 @@ local function RegisterSSTTests()
 
     function Config:HeaderButtonToggle()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local p = ns.panel
         local btn = p.moveHeaderBtn
         IsTrue(btn ~= nil, "Move header button must exist")
@@ -2022,6 +2066,10 @@ local function RegisterSSTTests()
     end
 
     function Config:ApplyLockBars_HidesOverlays()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         ns.StartMoveMode()
         IsTrue(ns.isMoveModeActive == true, "Must be in move mode")
         for _, bar in ipairs({ ns.mhBar, ns.ohBar, ns.rangedBar, ns.enemyBar }) do
@@ -2077,6 +2125,10 @@ local function RegisterSSTTests()
 
     function Config:PowerBarHeightSlider_ExistsAndAdjusts()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local p = ns.panel
         IsTrue(p ~= nil, "Config panel must exist")
         local slider = p.powerBarHeightSlider
@@ -2464,6 +2516,10 @@ local function RegisterSSTTests()
     end
 
     function Diag:SlashGlowToggle()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local saved = SuperSwingTimerDB.showGlowEffects
         SuperSwingTimerDB.showGlowEffects = true
         local handler = SlashCmdList["SUPERSWINGTIMER"]
@@ -2532,6 +2588,10 @@ local function RegisterSSTTests()
     -- The Blizzard-settings checkbox stored the new value and then called
     -- ApplyMinimalMode() with no argument, which used to coerce to false.
     function Release028:MinimalMode_NilArgumentKeepsStoredValue()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local previous = SuperSwingTimerDB.minimalMode
         SuperSwingTimerDB.minimalMode = true
         IsTrue(pc(ns.ApplyMinimalMode), 'ApplyMinimalMode() must not error')
@@ -2545,6 +2605,10 @@ local function RegisterSSTTests()
     -- /sst reset used to restore only the keys in a hand-written list (~69 of
     -- 104 defaults).
     function Release028:ResetConfigDefaults_RestoresEveryDefaultKey()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local defaults = ns.DB_DEFAULTS
         for key, value in pairs(defaults) do
             if key ~= 'version' and type(value) ~= 'table' then
@@ -2633,6 +2697,10 @@ local function RegisterSSTTests()
 
     -- Entering combat used to write lockBars=true into SavedVariables.
     function Release028:CombatLock_DoesNotRewriteSavedPreference()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local previous = SuperSwingTimerDB.lockBars
         SuperSwingTimerDB.lockBars = false
         ns.combatLocked = false
@@ -3063,6 +3131,69 @@ local function RegisterSSTTests()
         ns.playerClass, ns.classConfig = previousClass, previousConfig
     end
 
+    -- WoW Forever restricts the combat log for the whole session, so the swing
+    -- resolution CLEU would carry (SWING_DAMAGE / SWING_MISSED) arrives as
+    -- UNIT_COMBAT on that client instead. Only the unit token and the outcome
+    -- tag are read: UNIT_COMBAT's `amount` field is a secret value.
+    function Release028:ForeverGate_UnitCombat_ResolvesDueLandingOnly()
+        local previousClass, previousConfig = ns.playerClass, ns.classConfig
+        local prevFire = ns.FireSwingLanding
+        ns.playerClass, ns.classConfig = 'HUNTER', ns.CLASS_CONFIG.HUNTER
+
+        local fired = {}
+        ns.FireSwingLanding = function(slot) fired[#fired + 1] = slot end
+
+        ns.ResetTimer('mh')
+        ns.ResetTimer('oh')
+        ns.timers.mh.state = 'swinging'
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = ns.GetAlignedTime()
+
+        ns.HandleUnitCombat('target', 'WOUND')
+        AreEqual(#fired, 1, 'a due melee result resolves the main-hand landing')
+        AreEqual(fired[1], 'mh', 'the main hand is the resolved slot')
+
+        fired = {}
+        ns.HandleUnitCombat('target', 'HEAL')
+        AreEqual(#fired, 0, 'non-melee combat text must not resolve a swing')
+
+        fired = {}
+        ns.HandleUnitCombat('player', 'WOUND')
+        AreEqual(#fired, 0, 'incoming damage must not resolve the player swing')
+
+        -- A swing that only just started must stay pending: a spell hit on the
+        -- target also arrives as WOUND combat text and must not resolve it early.
+        fired = {}
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = ns.GetAlignedTime() + 2.0
+        ns.HandleUnitCombat('target', 'WOUND')
+        AreEqual(#fired, 0, 'a landing that is not due yet stays pending')
+
+        -- A parried swing still resolved the attack, so it must fire.
+        fired = {}
+        ns.timers.mh.landingExpectedAt = ns.GetAlignedTime()
+        ns.HandleUnitCombat('target', 'PARRY')
+        AreEqual(#fired, 1, 'a parried melee result still resolves the landing')
+
+        ns.timers.mh.landingPending = false
+        ns.timers.mh.landingExpectedAt = nil
+        ns.ResetTimer('mh')
+        ns.FireSwingLanding = prevFire
+        ns.playerClass, ns.classConfig = previousClass, previousConfig
+    end
+
+    -- The runtime CLEU toggle was the ADDON_ACTION_FORBIDDEN source at login:
+    -- unregistering CLEU while Forever reports the log restricted is a forbidden
+    -- action, and pcall cannot suppress the event. It must not come back.
+    function Release028:ForeverGate_CombatLogToggle_IsRemoved()
+        IsTrue(ns.RefreshCombatLogRegistration == nil,
+            'the runtime CLEU toggle must stay removed')
+        IsTrue(type(ns.HandleUnitCombat) == 'function',
+            'UNIT_COMBAT handling must exist for WoW Forever')
+    end
+
     -- WoW Forever secret-value guard for UnitAura and SafeNumber.
     function Release028:ForeverGate_SecretValues_GuardedSafely()
         local prevIsSecret = rawget(_G, 'issecretvalue')
@@ -3166,7 +3297,9 @@ local function RegisterSSTTests()
         local secretText = {}
         rawset(_G, 'issecretvalue', function(v) return v == secretText end)
 
-        local bar = { labelText = CreateFrame('Frame') }
+        -- labelText is a FontString in production, so the stub must be one too;
+        -- a plain Frame has no SetText/GetText and would assert nothing.
+        local bar = { labelText = UIParent:CreateFontString(nil, 'OVERLAY') }
         local ok, err = pcall(ns.SetBarLabelText, bar, secretText, true)
         IsTrue(ok, 'SetBarLabelText must accept secret text: ' .. tostring(err))
         AreEqual(bar.labelText:GetText(), secretText,
@@ -4380,6 +4513,10 @@ local function RegisterSSTTests()
     end
 
     function CooldownHUD:HunterArcaneShotAndFlushSpacing()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevClass = ns.playerClass
         local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
         local prevCSpellBook = rawget(_G, "C_SpellBook")
@@ -4493,6 +4630,10 @@ local function RegisterSSTTests()
     end
 
     function CooldownHUD:BalancedHorizontalCentering_BelowPowerBar()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevClass = ns.playerClass
         local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
         local prevCSpellBook = rawget(_G, "C_SpellBook")
@@ -4570,6 +4711,10 @@ local function RegisterSSTTests()
     end
 
     function CooldownHUD:InvertedSwipe_And_FiveSecondReadyGlow()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevClass = ns.playerClass
         local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
         local prevCSpellBook = rawget(_G, "C_SpellBook")
@@ -4637,6 +4782,10 @@ local function RegisterSSTTests()
     end
 
     function CooldownHUD:ForeverSecretSafe_DurationObjectCurve()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevForever = ns.isForever
         local prevClass = ns.playerClass
         local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
@@ -4732,6 +4881,10 @@ local function RegisterSSTTests()
     end
 
     function CooldownHUD:CategoryAndPerSpellFilter_And_TestPreview()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevClass = ns.playerClass
         local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
         local prevCSpellBook = rawget(_G, "C_SpellBook")
@@ -4925,6 +5078,10 @@ local function RegisterSSTTests()
     end
 
     function FlavorSecrets:CooldownHUD_TBCNeverSecret_ForeverRespectsOOCAndCharges()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
         local prevForever = ns.isForever
         local prevTBC = ns.isTBC
         local prevClass = ns.playerClass

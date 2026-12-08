@@ -2,10 +2,10 @@
     "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
     "addonRoot": false,
     "ignore": [
-        "Libs/",
         "docs/",
-        "tests/",
-        "Media/"
+        "bench/",
+        "desks/",
+        ".dsh-progress/"
     ],
     "flavors": [
         "retail",
@@ -15,9 +15,10 @@
         "forever"
     ],
     "library": [
-        "Libs/LibStub/",
-        "Libs/CallbackHandler-1.0/",
-        "Libs/LibDetours-1.0/",
+        "Lib/LibStub/",
+        "Lib/CallbackHandler-1.0/",
+        "Lib/LibDetours-1.0/",
+        "Lib/LibClassicSwingTimerAPI/",
         "Lib/LibCustomGlow-1.0/",
         "Lib/LibSharedMedia-3.0/",
         "Lib/LibRangeCheck-2.0/",
@@ -99,7 +100,6 @@
             "missing-return-annotation",
             "missing-return-value",
             "mixed-enum-values",
-            "multi-return-projection",
             "need-check-nil",
             "nil-index",
             "nil-table-key",

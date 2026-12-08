@@ -277,3 +277,113 @@ Interface version is correct and out of scope.
 - worked on: updated `workshop.md` (four client families incl. WoW Forever 16001, current hunter-path line refs, v0.3.7/HEAD/gates, Mnemon pointers, audit summary) and `hands-up.md` (sync note; HU-007 rechecked at `State.lua:1278-1296`, still open — no verdict invented; no new hands-up from this audit).
 - mnemon: audit Document `816ea2d2-a881-4074-8303-3ac8b947070a` updated to revision 2 with a "Workspace companion docs" section and both files added to sourcePaths.
 - next: nothing pending from this sync; keep both files aligned with the sync-anchor table on future version bumps.
+
+## 2026-11-27 — [signal:done] BugSack triage: ADDON_ACTION_FORBIDDEN out of RefreshCombatLogRegistration
+
+- state: done (triage only; no addon code, test, TOC, changelog or README edits)
+- input: operator BugGrabber capture, one unique signature, taken on the v0.3.8
+  working tree — trace lines `SuperSwingTimer.lua:1568` and `:1931` match the tree
+  exactly (HEAD `c68f024`, committed 2026-11-27 05:57), not v0.3.7.
+- finding (verified): `ns.RefreshCombatLogRegistration` (`SuperSwingTimer.lua:1564-1572`)
+  calls `pcall(frame.UnregisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")` at `:1568`
+  whenever `ns.IsRestrictedCombatLog()` is true. On Forever the client refuses that
+  call: `ADDON_ACTION_FORBIDDEN`, function reported as `UNKNOWN()`. `RegisterEvent` /
+  `UnregisterEvent` carry `ChecksForbiddenAspects = { self, EventRegistrations }`
+  (`wow-ui-source` origin/forever: SimpleFrameAPIDocumentation.lua:1019-1023 and
+  1598-1602; ForbiddenAspectConstantsDocumentation.lua:17). `pcall` swallows the Lua
+  error but not the taint event the client fires before the call returns — the pcall
+  is visible in the operator's own trace, so this is evidenced, not inferred.
+- impact: one taint per restricted transition (`PLAYER_ENTERING_WORLD`,
+  `PLAYER_REGEN_DISABLED`, `PLAYER_REGEN_ENABLED`); BugSack prints `1x` because it
+  dedupes the identical signature. The capture lands in SST's own Diag as source
+  "taint", so `/sst diag` `taints` fails and the login summary counts it.
+  Functionally the unregister never takes effect, so CLEU stays subscribed while
+  restricted; `ns.HandleCLEU` already scrubs the seven CLEU fields and bails on
+  secret values, so the timers themselves are unaffected.
+- open (not verified): whether the client marks the frame with the aspect when the
+  restriction engages, or gates the CLEU event name; neither is observable from the
+  client Lua. In-game check: `GetForbiddenAspects()` /
+  `HasAnyForbiddenAspects(Enum.ForbiddenAspect.EventRegistrations)` on
+  `ns.eventFrame` while `cleuRestricted=true`.
+- fix proposed, NOT applied: subscribe CLEU at most once, only while the client
+  reports the log readable, and never unregister; `:1568` is the only
+  `UnregisterEvent` in the addon (`SuperSwingTimer_SoD.lua:345` already follows
+  register-once). Needs a suite case proving no unregister under restriction and a
+  single register attempt.
+- next: operator decides whether the patch + regression test are applied to the
+  v0.3.8 tree before the next in-game pass.
+
+## 2026-11-27 — [signal:done] Hunter Raptor Strike MH tint can outlive the queue (ranged→melee report)
+
+- state: done (triage only; no addon code, test, TOC, changelog or README edits)
+- input: operator in-game report — "sometimes even after raptor strike lands the
+  MH bar is still colored; usually when I go from ranged and run it with raptor
+  strike". Read as the yellow `HUNTER_RAPTOR_TINT` on the main-hand bar (the only
+  writer pair is ClassMods 5941 / 5976).
+- finding 1 (verified by reading): `ApplyVisibility` drops the tint owner without
+  restoring the color — SuperSwingTimer_UI.lua:2763-2765 sets
+  `ns.hunterQueuedMeleeSpell = nil` while the bar keeps `SetStatusBarColor(1,.92,.2)`.
+  The poll's only self-heal is gated on that same flag
+  (ClassMods 5948 `if ns.hunterQueuedMeleeSpell then`), so after the orphan the tint
+  can only be cleared by `OnMeleeSwing` (swing landing), any player cast success,
+  `ClearHunterQueueTint` or `ApplyBarColors` — all incidental.
+- finding 2 (verified): because the flag is re-set every poll and re-orphaned by the
+  visibility pass in the same tick, `queueChanged` is true on every 50 ms tick while
+  a strike is queued during a ranged cycle, so `RefreshHunterVisibility()` (a full
+  `ApplyVisibility` pass) runs ~20x/s — visibility churn that also makes the "which
+  tick won" race the reason the symptom is intermittent.
+- open (needs capture): whether the surviving yellow is cleared by the melee landing
+  callback or skips it (timer reset mid-swing, landing already fired, or the swing
+  never tracked). `ReproduceHunterTintStuck`-style /sst diag line proposed:
+  queued token, IsCurrentSpell, tint applied, mh state + landing flags.
+- fix proposed, NOT applied: track `ns.hunterQueueTintApplied` (set by the tint
+  write, cleared inside `RestoreMainHandColor`), use it instead of the token for
+  `queueChanged` and for the poll's restore gate. ~6 lines in the poll; removes both
+  the orphan and the per-tick ApplyVisibility thrash.
+- next: operator decision (same off-by-default editing rule as the CLEU finding).
+
+### 2026-11-27 addendum — CLEU taint recurs at login (3x); log is restricted from login on Forever
+
+- Operator re-ran the v0.3.8 tree and captured the same signature 3x at login
+  (`SuperSwingTimer.lua:1568`, `RefreshCombatLogRegistration`). No code has changed
+  since the first capture, so this is the same defect, not a new one.
+- Operator statement: the combat log is secret on WoW Forever. Consequence recorded:
+  if `C_CombatLog.IsCombatLogRestricted()` is true from login, the `else` branch at
+  `:1570` (subscribe) can never run on Forever — the only branch that executes is the
+  forbidden unsubscribe at `:1568`. The function's whole "toggle with the restriction"
+  contract is unreachable on that client, and CLEU is therefore never subscribed there
+  (extra attacks / parry haste / enemy swing bar / Auto Shot CLEU fallback are inert,
+  by client design, not by addon regression).
+- Revised fix (supersedes the one-shot helper): delete `ns.RefreshCombatLogRegistration`
+  and its three call sites (main.lua 1930-1932, 2015-2017, 2034-2036), keep the
+  load-time `if not restricted then RegisterEvent end`. On Classic/TBC/Titan the
+  deleted branch was an idempotent re-register, so behaviour is unchanged; on Forever
+  the deleted branch was the only executing one, and it only ever raised the taint.
+- next: awaiting an explicit operator "apply" (audit-only rule in force).
+
+## 2026-11-27 — [signal:done] FIXED: CLEU login taint + Forever swing resolution via UNIT_COMBAT
+
+- state: done (code changed at operator request after the 4th identical capture)
+- change 1 — taint source deleted: `ns.RefreshCombatLogRegistration` and its three
+  call sites (main.lua PLAYER_ENTERING_WORLD / PLAYER_REGEN_DISABLED /
+  PLAYER_REGEN_ENABLED) are gone. `UnregisterEvent` no longer appears in any addon
+  file. The CLEU subscription is decided once in `RegisterEvents`.
+- change 2 — Forever swing resolution: `UNIT_COMBAT` is registered (units "player"
+  and "target") only when `ns.isForever`, and dispatched to the new
+  `ns.HandleUnitCombat(unitTarget, combatEvent)` in State.lua. It reads only the
+  unit token + outcome tag (payload `amount` is a secret value) and fires the
+  pending mh/oh landing through `FireSwingLanding` within a 0.35s due window, so a
+  spell hit on the target cannot resolve a swing that just started. Incoming damage
+  is ignored on purpose: Forever suppresses live enemy-swing tracking while the log
+  is restricted.
+- cross-client: UNIT_COMBAT registration is gated on `ns.isForever`; Classic Era /
+  TBC Anniversary / Titanforge event sets and CLEU path are unchanged, and the
+  deleted toggle was an idempotent re-register on those clients.
+- gates: `luac5.1 -p SuperSwingTimer*.lua run_tests.lua` clean; `lua5.1 run_tests.lua`
+  234/234 (232 + 2 new: `ForeverGate_UnitCombat_ResolvesDueLandingOnly`,
+  `ForeverGate_CombatLogToggle_IsRemoved`); mutation proof — window set to -99 fails
+  the UnitCombat case, restored and green. lsp_diagnostics: 0 errors / 0 warnings on
+  main.lua and State.lua (hints only; the 4 Tests-file `invalid-op` warnings are
+  pre-existing in the untouched `ForeverGate_PlayerSwing_DefersLandingCallbacks`).
+- next: operator login check on Forever — BugSack should stay clean; melee landing
+  flash / Raptor tint now resolve from UNIT_COMBAT.

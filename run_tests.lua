@@ -1,5 +1,4 @@
----@diagnostic disable
--- luacheck: std lua51, globals arg unpack
+---@diagnostic disable: unused-vararg
 -- ============================================================
 -- SuperSwingTimer Standalone Headless Test Runner
 -- Run: lua run_tests.lua  OR  luajit run_tests.lua
@@ -108,7 +107,7 @@ _G.WOW_PROJECT_MISTS_CLASSIC = 19
 _G.WOW_PROJECT_ID = _G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
-        if field == "Version" then return "v0.3.7" end
+        if field == "Version" then return "v0.3.8" end
         if field == "Title" then return "Super Swing Timer" end
         return nil
     end,

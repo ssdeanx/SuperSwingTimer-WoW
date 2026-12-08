@@ -1,0 +1,23 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-27T13:32:00Z",
+  "run_id": "sst-v0.3.8-hunter-raptor-tint-2026-11-27",
+  "agent_name": "sst-forever",
+  "self_assessment": {
+    "intent": 4,
+    "confidence": 4,
+    "accuracy": 4,
+    "completeness": 3
+  },
+  "patterns": {
+    "what_worked": "Traced the yellow MH color to its only two writer sites and enumerated every clear path, which surfaced one real asymmetry: ApplyVisibility destroys the tint's owner flag but not the color, and the poll's restore is gated on that same flag.",
+    "what_was_hard": "The symptom is intermittent and visual; separating the proven orphan/thrash from the one hop that decides whether the color survives the landing needed the clear-path table rather than guessing at client IsCurrentSpell timing.",
+    "skill_gap": "No in-game access to read IsCurrentSpell / the bar color at the stuck moment, so the final hop stays OPEN."
+  },
+  "escalation": {
+    "reason": "Operator is in an in-game test loop on the dirty v0.3.8 tree; editing needs an explicit request.",
+    "blocked_on": null,
+    "recommendation": "Apply the hunterQueueTintApplied fix plus a regression case, and add the hunter diag line so the next occurrence is captured."
+  }
+}

@@ -1551,7 +1551,7 @@ function ns.ResetConfigDefaults()
     if ns.blizzardCanvasFrame and ns.blizzardCanvasFrame.OnRefresh then
         ns.blizzardCanvasFrame.OnRefresh()
     end
-    print("|cff07d8ffSuper Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "0.3.7"):gsub("^v", "") .. " defaults.")
+    print("|cff07d8ffSuper Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "0.3.8"):gsub("^v", "") .. " defaults.")
 end
 
 -- ============================================================
@@ -1578,7 +1578,7 @@ local function CreateBlizzardOptionsCanvas()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 14, -8)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.7"
+    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8"
     title:SetText("SUPER SWING TIMER  |cff07d8ff" .. verText .. "|r")
 
     local sub = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1799,7 +1799,7 @@ local function BuildGeneralTab(addRow, content)
     addRow("general", CreateNoticeBox(
         content,
         SST_THEME.accentCyan,
-        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.7"),
+        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8"),
         "Use /sst to toggle this dashboard, /sst unlock to drag bars, /sst test to preview swings, or /sst diag for live addon telemetry."
     ), "overview welcome slash sst")
 
@@ -3126,7 +3126,7 @@ local function BuildResetTab(addRow, content)
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 18, -14)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.7") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8") .. "|r")
 
     local client = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     client:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -3420,7 +3420,7 @@ local function BuildConfigPanel()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -8)
     ApplyFont(title, 16, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.7") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8") .. "|r")
 
     local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)

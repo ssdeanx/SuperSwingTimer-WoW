@@ -56,7 +56,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.3.7"
+    return "v0.3.8"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).

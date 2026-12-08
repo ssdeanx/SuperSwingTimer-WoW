@@ -1,0 +1,23 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-27T13:05:00Z",
+  "run_id": "sst-v0.3.8-bugsack-cleu-2026-11-27",
+  "agent_name": "sst-forever",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 3
+  },
+  "patterns": {
+    "what_worked": "Mapped the BugGrabber trace to the exact working-tree lines, then took the RegisterEvent/UnregisterEvent forbidden-aspect declarations from the origin/forever client docs instead of guessing why UNKNOWN() was reported. Confirmed pcall cannot suppress the taint event from the operator's own trace.",
+    "what_was_hard": "The engine-side trigger for Enum.ForbiddenAspect.EventRegistrations is not present in the client Lua, so the frame-vs-event question stays inferred; recorded it as OPEN with an in-game check instead of asserting a mechanism.",
+    "skill_gap": "No in-game client access to read GetForbiddenAspects() while cleuRestricted=true, so the last hop stays unproven."
+  },
+  "escalation": {
+    "reason": "Operator decision needed before editing: the workspace rule is audit-only unless code changes are explicitly requested.",
+    "blocked_on": null,
+    "recommendation": "Apply the subscribe-once fix at SuperSwingTimer.lua:1559-1572 plus a regression test, or keep the report as-is."
+  }
+}
