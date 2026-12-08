@@ -1551,7 +1551,7 @@ function ns.ResetConfigDefaults()
     if ns.blizzardCanvasFrame and ns.blizzardCanvasFrame.OnRefresh then
         ns.blizzardCanvasFrame.OnRefresh()
     end
-    print("|cff07d8ffSuper Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "0.3.8"):gsub("^v", "") .. " defaults.")
+    print("|cff07d8ffSuper Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "0.3.9"):gsub("^v", "") .. " defaults.")
 end
 
 -- ============================================================
@@ -1578,7 +1578,7 @@ local function CreateBlizzardOptionsCanvas()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 14, -8)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8"
+    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.9"
     title:SetText("SUPER SWING TIMER  |cff07d8ff" .. verText .. "|r")
 
     local sub = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1799,7 +1799,7 @@ local function BuildGeneralTab(addRow, content)
     addRow("general", CreateNoticeBox(
         content,
         SST_THEME.accentCyan,
-        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8"),
+        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.9"),
         "Use /sst to toggle this dashboard, /sst unlock to drag bars, /sst test to preview swings, or /sst diag for live addon telemetry."
     ), "overview welcome slash sst")
 
@@ -2530,6 +2530,16 @@ local function BuildClassModulesTab(addRow, content)
         function(v) SetDBVal("showHunterRangeHelper", v); if ns.UpdateHunterRangeHelperVisual then ns.UpdateHunterRangeHelperVisual() end end
     ), "hunter range helper exact distance")
     addRow("class", CreatePillToggleCard(
+        content, "Deadzone Audio Alert (5-8 yd)", "Play a subtle alert sound in combat when stepping into the 5-8 yd Hunter deadzone.",
+        function() return GetDBVal("hunterDeadzoneSound") == true end,
+        function(v) SetDBVal("hunterDeadzoneSound", v == true) end
+    ), "hunter deadzone sound audio alert", true)
+    addRow("class", CreatePillToggleCard(
+        content, "Armed Trap Bar (Fire + Frost)", "Show 60s armed countdown bars for active Fire and Frost traps simultaneously.",
+        function() return GetDBVal("showHunterTrapBar") ~= false end,
+        function(v) SetDBVal("showHunterTrapBar", v); if ns.UpdateHunterArmedTrapBars then ns.UpdateHunterArmedTrapBars(true) end end
+    ), "hunter armed trap bar fire frost", true)
+    addRow("class", CreatePillToggleCard(
         content, "Show Hunter Rapid Fire Duration Bar", "Progress bar above your swing stack while Rapid Fire / haste cooldowns run.",
         function() return GetDBVal("showHunterRapidFireBar") ~= false end,
         function(v) SetDBVal("showHunterRapidFireBar", v); if ns.UpdateHunterRapidFire then ns.UpdateHunterRapidFire(0, true) end end
@@ -3126,7 +3136,7 @@ local function BuildResetTab(addRow, content)
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 18, -14)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.9") .. "|r")
 
     local client = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     client:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -3420,7 +3430,7 @@ local function BuildConfigPanel()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -8)
     ApplyFont(title, 16, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.8") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cff07d8ff" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.3.9") .. "|r")
 
     local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)

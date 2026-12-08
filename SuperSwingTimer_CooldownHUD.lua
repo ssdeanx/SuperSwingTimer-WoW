@@ -53,6 +53,9 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bladestorm",         name = "Bladestorm",           category = "offensive", spellIDs = { 46924 } },
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
         { key = "quick_strike",       name = "Quick Strike",         category = "offensive", spellIDs = { 429765 } },
+        { key = "overpower",          name = "Overpower",            category = "offensive", spellIDs = { 7384, 7887, 11584, 11585 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927 } },
+        { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "offensive", spellIDs = { 12292 } },
         { key = "recklessness",       name = "Recklessness",         category = "offensive", spellIDs = { 1719 } },
         { key = "sweeping_strikes",   name = "Sweeping Strikes",     category = "offensive", spellIDs = { 12328 } },
@@ -71,6 +74,8 @@ local CLASS_COOLDOWN_CATALOG = {
     },
     PALADIN = {
         { key = "judgement",          name = "Judgement",            category = "offensive", spellIDs = { 20271, 20272, 34413, 54158 } },
+        { key = "holy_strike",        name = "Holy Strike",          category = "offensive", spellIDs = { 679 } },
+        { key = "holy_shock",         name = "Holy Shock",           category = "offensive", spellIDs = { 1311606, 20473, 20929, 20930, 27174, 33072 } },
         { key = "crusader_strike",    name = "Crusader Strike",      category = "offensive", spellIDs = { 35395, 409553 } },
         { key = "divine_storm",       name = "Divine Storm",         category = "offensive", spellIDs = { 53385, 407778 } },
         { key = "consecration",       name = "Consecration",         category = "offensive", spellIDs = { 26573, 20116, 20922, 20923, 20924, 27173 } },
@@ -95,7 +100,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "flame_shock",        name = "Flame Shock",          category = "offensive", spellIDs = { 8050, 8052, 8053, 10447, 10448, 29228, 25457 } },
         { key = "lava_burst",         name = "Lava Burst",           category = "offensive", spellIDs = { 51505, 408490 } },
         { key = "chain_lightning",    name = "Chain Lightning",      category = "offensive", spellIDs = { 421, 930, 2860, 10605, 25439, 25442 } },
-        { key = "fire_nova",          name = "Fire Nova",            category = "offensive", spellIDs = { 1535, 8498, 8499, 11314, 11315, 25547, 408331 } },
+        { key = "fire_nova",          name = "Fire Nova",            category = "offensive", spellIDs = { 1535, 8498, 8499, 11314, 11315, 25547, 408331, 408341 } },
         { key = "feral_spirit",       name = "Feral Spirit",         category = "offensive", spellIDs = { 51533 } },
         { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "offensive", spellIDs = { 30823, 425336 } },
         { key = "fire_elemental",     name = "Fire Elemental Totem", category = "offensive", spellIDs = { 2894 } },
@@ -111,10 +116,17 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "aimed_shot",         name = "Aimed Shot",           category = "offensive", spellIDs = { 19434, 20900, 20901, 20902, 20903, 20904, 27065 } },
         { key = "arcane_shot",        name = "Arcane Shot",          category = "offensive", spellIDs = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287, 27019, 49044, 49045, 185358 } },
         { key = "multi_shot",         name = "Multi-Shot",           category = "offensive", spellIDs = { 2643, 14288, 14289, 14290, 25294, 27021 } },
+        { key = "strider_kick",       name = "Strider Kick",         category = "offensive", spellIDs = { 1317257 } },
         { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", spellIDs = { 53209 } },
         { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", spellIDs = { 53301 } },
         { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", spellIDs = { 415320 } },
         { key = "raptor_strike",      name = "Raptor Strike",        category = "offensive", spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
+        { key = "mongoose_bite",      name = "Mongoose Bite",        category = "offensive", spellIDs = { 1495, 14269, 14270, 14271, 36916 } },
+        { key = "counterattack",      name = "Counterattack",        category = "offensive", spellIDs = { 19306, 20909, 20910, 27067 } },
+        { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
+        { key = "volley",             name = "Volley",               category = "offensive", spellIDs = { 1510, 14294, 14295, 27022 } },
+        { key = "immolation_trap",    name = "Immolation Trap",      category = "offensive", spellIDs = { 13795, 14302, 14303, 14304, 14305 } },
+        { key = "explosive_trap",     name = "Explosive Trap",       category = "offensive", spellIDs = { 13813, 14316, 14317, 27025 } },
         { key = "rapid_fire",         name = "Rapid Fire",           category = "offensive", spellIDs = { 3045 } },
         { key = "bestial_wrath",      name = "Bestial Wrath",        category = "offensive", spellIDs = { 19574 } },
         { key = "readiness",          name = "Readiness",            category = "offensive", spellIDs = { 23989 } },
@@ -122,6 +134,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "misdirection",       name = "Misdirection",         category = "utility",   spellIDs = { 34477 } },
         { key = "scatter_shot",       name = "Scatter Shot",         category = "utility",   spellIDs = { 19503 } },
         { key = "freezing_trap",      name = "Freezing Trap",        category = "utility",   spellIDs = { 1499, 14310, 14311 } },
+        { key = "frost_trap",         name = "Frost Trap",           category = "utility",   spellIDs = { 13809 } },
         { key = "disengage",          name = "Disengage",            category = "defensive", spellIDs = { 781, 14272, 14273, 27015 } },
         { key = "feign_death",        name = "Feign Death",          category = "defensive", spellIDs = { 5384 } },
         { key = "deterrence",         name = "Deterrence",           category = "defensive", spellIDs = { 19263 } },
@@ -133,6 +146,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "shadow_dance",       name = "Shadow Dance",         category = "offensive", spellIDs = { 51713 } },
         { key = "cold_blood",         name = "Cold Blood",           category = "offensive", spellIDs = { 14177 } },
         { key = "ghostly_strike",     name = "Ghostly Strike",       category = "offensive", spellIDs = { 14278 } },
+        { key = "shank",              name = "Shank",                category = "offensive", spellIDs = { 1329283 } },
         { key = "venom",              name = "Venom",                category = "offensive", spellIDs = { 1329328 } },
         { key = "premeditation",      name = "Premeditation",        category = "offensive", spellIDs = { 14179, 14183 } },
         { key = "preparation",        name = "Preparation",          category = "offensive", spellIDs = { 14185 } },
@@ -148,13 +162,14 @@ local CLASS_COOLDOWN_CATALOG = {
     DRUID = {
         { key = "tigers_fury",        name = "Tiger's Fury",         category = "offensive", spellIDs = { 5217, 6793, 9845, 9846 } },
         { key = "berserk",            name = "Berserk",              category = "offensive", spellIDs = { 50334, 417141, 106951 } },
+        { key = "primal_bite",        name = "Primal Bite",          category = "offensive", spellIDs = { 407995 }, foreverOnly = true },
         { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", spellIDs = { 33878, 33986, 33987, 409805 } },
         { key = "enrage_druid",       name = "Enrage",               category = "offensive", spellIDs = { 5229 } },
         { key = "starfall",           name = "Starfall",             category = "offensive", spellIDs = { 48505, 53201 } },
         { key = "force_of_nature",    name = "Force of Nature",      category = "offensive", spellIDs = { 33831 } },
         { key = "innervate",          name = "Innervate",            category = "utility",   spellIDs = { 29166 } },
         { key = "feral_charge",       name = "Feral Charge",         category = "utility",   spellIDs = { 16979 } },
-        { key = "skull_bash",         name = "Skull Bash",           category = "utility",   spellIDs = { 407995 } },
+        { key = "skull_bash",         name = "Skull Bash",           category = "utility",   spellIDs = { 407995 }, excludeForever = true },
         { key = "bash",               name = "Bash",                 category = "utility",   spellIDs = { 5211, 6798, 8983 } },
         { key = "dash",               name = "Dash",                 category = "defensive", spellIDs = { 1850, 9821 } },
         { key = "barkskin",           name = "Barkskin",             category = "defensive", spellIDs = { 22812 } },
@@ -462,12 +477,15 @@ end
 -- @return (table) Array of catalog entries
 local function BuildClassCatalog(classToken)
     local token = classToken or ns.playerClass
+    local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
     local out = {}
     local seenKeys = {}
     local function appendList(list)
         if type(list) ~= "table" then return end
         for _, entry in ipairs(list) do
-            if entry.key and not seenKeys[entry.key] then
+            local allowed = not (entry.foreverOnly and not isForever)
+                and not (entry.excludeForever and isForever)
+            if allowed and entry.key and not seenKeys[entry.key] then
                 seenKeys[entry.key] = true
                 out[#out + 1] = entry
             end
@@ -957,6 +975,27 @@ end
 -- ============================================================
 -- Per-Button State Evaluation (Forever Secret & Classic Modes)
 -- ============================================================
+local function IsSpellProcOverlayed(spellID)
+    if type(spellID) ~= "number" then
+        return false
+    end
+    local sao = rawget(_G, "C_SpellActivationOverlay")
+    if type(sao) == "table" and type(sao.IsSpellOverlayed) == "function" then
+        local ok, active = pcall(sao.IsSpellOverlayed, spellID)
+        if ok and (not ns.CanAccessValue or ns.CanAccessValue(active)) then
+            return active == true
+        end
+    end
+    local legacy = rawget(_G, "IsSpellOverlayed")
+    if type(legacy) == "function" then
+        local ok, active = pcall(legacy, spellID)
+        if ok and (not ns.CanAccessValue or ns.CanAccessValue(active)) then
+            return active == true
+        end
+    end
+    return false
+end
+
 local function SetClassicGlowState(btn, shouldGlow)
     local target = (shouldGlow == true)
     if btn._glowActive ~= target then
@@ -1170,9 +1209,14 @@ local function UpdateButtonSecret(btn, spellID, db, now)
     end
 
     -- Step curve evaluates remaining duration to 1 inside (0, glowSec] without branching in Lua.
+    -- Reactive spell activation overlays (e.g. Expose Prey -> Mongoose Bite, Overpower)
+    -- are plain booleans on Forever and light up immediately regardless of cooldown state.
+    local procActive = glowEnabled and IsSpellProcOverlayed(spellID)
     local curve = glowEnabled and GetCooldownGlowCurve(glowSec) or nil
     if btn.glowOverlay then
-        if curve and durObj and type(durObj.EvaluateRemainingDuration) == "function" then
+        if procActive then
+            btn.glowOverlay:SetAlpha(1)
+        elseif curve and durObj and type(durObj.EvaluateRemainingDuration) == "function" then
             local evalOk, alpha = pcall(durObj.EvaluateRemainingDuration, durObj, curve)
             if evalOk and alpha ~= nil then
                 pcall(btn.glowOverlay.SetAlpha, btn.glowOverlay, alpha)
@@ -1184,11 +1228,11 @@ local function UpdateButtonSecret(btn, spellID, db, now)
         end
     end
 
-    if knownRealCd == false and not showReady then
+    if knownRealCd == false and not showReady and not procActive then
         return false, false
     end
 
-    local onCd = (knownRealCd == nil) or (knownRealCd == true)
+    local onCd = (knownRealCd == true) or (knownRealCd == nil and durObj ~= nil)
     return true, onCd
 end
 
@@ -1199,6 +1243,7 @@ local function UpdateButtonStandard(btn, spellID, db, now, gcdStart, gcdDur)
     local showCharges = (db.cooldownHudShowCharges ~= false)
     local desatOnCd = (db.cooldownHudDesaturateOnCd == true)
     local customTextMode = showNumbers and ShouldUseCustomCountdownText()
+    local procActive = glowEnabled and IsSpellProcOverlayed(spellID)
 
     ConfigureCooldownSwipe(btn.cooldown, showNumbers and not customTextMode)
 
@@ -1249,7 +1294,7 @@ local function UpdateButtonStandard(btn, spellID, db, now, gcdStart, gcdDur)
             btn._desatActive = desatOnCd
         end
 
-        local inGlowWindow = glowEnabled and remaining <= glowSec
+        local inGlowWindow = procActive or (glowEnabled and remaining <= glowSec)
         SetClassicGlowState(btn, inGlowWindow)
 
         if customTextMode and btn.countText then
@@ -1265,6 +1310,9 @@ local function UpdateButtonStandard(btn, spellID, db, now, gcdStart, gcdDur)
         end
     else
         ClearButtonVisuals(btn)
+        if procActive then
+            SetClassicGlowState(btn, true)
+        end
     end
 
     if btn.chargesText then
@@ -1277,7 +1325,7 @@ local function UpdateButtonStandard(btn, spellID, db, now, gcdStart, gcdDur)
     end
 
     local onCooldown = remaining > 0
-    local shouldDisplay = (db.cooldownHudShowReady ~= false) or onCooldown
+    local shouldDisplay = (db.cooldownHudShowReady ~= false) or onCooldown or procActive
     return shouldDisplay, onCooldown
 end
 
@@ -1532,7 +1580,8 @@ function ns.OnCooldownHUDEvent(event)
         ns.UpdateCooldownHUD(true)
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_CHARGES"
         or event == "UNIT_SPELLCAST_SUCCEEDED" or event == "PLAYER_REGEN_DISABLED"
-        or event == "PLAYER_REGEN_ENABLED" then
+        or event == "PLAYER_REGEN_ENABLED" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
+        or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
         cooldownEventWindowUntil = now + 10
         ns.UpdateCooldownHUD(false)
     end

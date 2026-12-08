@@ -4,6 +4,32 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.3.9 - 2026-12-08
+
+### Added
+
+- **Hunter 2-Slot Armed Trap Bar (`SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Config.lua`, `SuperSwingTimer_State.lua`).** Independently tracks one **Fire Trap** (Immolation / Explosive) and one **Frost Trap** (Freezing / Frost) for their 60-second arming window with spell icon, countdown label, 5-second expiring glow border, automatic hide when the corresponding debuff lands on the current target, `HasActiveTimers()` out-of-combat countdown support, and secret-safe spellcast handling on WoW Forever. Configurable via **Armed Trap Bar (Fire + Frost)** (`showHunterTrapBar`, default `true`).
+- **Hunter Deadzone Audio Alert (`SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Config.lua`).** Optional **Deadzone Audio Alert (5-8 yd)** (`hunterDeadzoneSound`, default `false`) plays a subtle sound with a 2.5-second cooldown when transitioning into the 5–8 yard deadzone during combat.
+- **Aspect of the Pack Combat Warning (`SuperSwingTimer_Forever.lua`).** Extended `UpdateCheetahGlow` so both **Aspect of the Cheetah (`5118`)** and **Aspect of the Pack (`13159`)** trigger the stance-icon warning glow in raid combat.
+- **Forever Cooldown HUD Catalog + Reactive Proc Glow (`SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer.lua`).** Added **Strider Kick (`1317257`)**, **Mongoose Bite**, **Counterattack**, **Summon Hawk (`1293241`–`1293527`)**, **Volley**, **Immolation Trap**, **Explosive Trap**, and **Frost Trap** for Hunters; **Overpower**, **Victory Rush (`402927`)**, and **Spearing Strike (`1310222`)** for Warriors; **Holy Strike (`679`)** and **Holy Shock (`1311606`)** for Paladins; **Shank (`1329283`)** for Rogues; **Primal Bite (`407995`, Forever-only)** split cleanly from **Skull Bash (`407995`, non-Forever)** for Druids; and Forever **Fire Nova (`408341`)** for Shamans. Wired secret-safe `C_SpellActivationOverlay.IsSpellOverlayed` and `SPELL_ACTIVATION_OVERLAY_GLOW_SHOW` / `HIDE` so reactive procs (e.g. **Expose Prey → Mongoose Bite**, **Overpower**, **Victory Rush**) light up immediately on the Cooldown HUD.
+
+### Fixed
+
+- **Tighter `UNIT_COMBAT` + `PLAYER_SWING` Sync (`SuperSwingTimer.lua`, `SuperSwingTimer_State.lua`).** `UNIT_COMBAT` now skips the secret `amount` argument, forwards `schoolMask`, filters out non-physical damage (`schoolMask` other than `0`/`1`) and `RESIST`, narrows the due window to `min(0.35, 0.15 + latency)`, and resolves only the single closest due melee slot (`mh` or `oh`). `HandlePlayerSwing` also flushes any un-fired prior pending landing (`now - lastSwing >= 0.15s`) before starting the next swing.
+- **Hunter Raptor Strike Stuck Yellow Tint & 20 Hz Thrash (`SuperSwingTimer_ClassMods.lua`).** Tracked `ns.hunterQueueTintApplied` (cleared in `RestoreMainHandColor()`) so `ApplyVisibility` clearing `ns.hunterQueuedMeleeSpell` during ranged→melee weaving can no longer orphan the yellow MH bar color or trigger `ApplyVisibility` ~20 times per second while Raptor Strike is queued.
+- **Hunter Fire Trap Spell IDs & DoT Effect IDs (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Forever.lua`).** Separated **Immolation Trap** cast ranks 1–5 (`13795, 14302–14305`) and DoT effect IDs (`13797, 14298–14301`) from **Explosive Trap** cast ranks 1–3 (`13813, 14316–14317`, plus `27025`) and DoT effect IDs (`13812, 14314–14315`, plus `27026`) — fixing misclassified ranks `14303–14305` and missing Explosive Trap / DoT IDs.
+
+### Changed & Performance
+
+- **Forever Continuous Energy Tick Gating (`SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_State.lua`).** Hid the Classic 2-second Rogue and Feral Druid energy-tick bars on WoW Forever (`ns.isForever == true`), where energy regenerates continuously, and stopped pinning `HasActiveTimers()` for the 2-second tick on Forever.
+- **Cooldown HUD 20 Hz Idle Sleep (`SuperSwingTimer_CooldownHUD.lua`).** In `UpdateButtonSecret`, `onCd` now requires `knownRealCd == true` or (`knownRealCd == nil` and `durObj ~= nil`), allowing the 20 Hz ticker to sleep cleanly when idle on Forever.
+
+### Notes
+
+- DB schema bumped to `ns.DB_CURRENT_VERSION = 71` (migration `v71` seeds `showHunterTrapBar = true` and `hunterDeadzoneSound = false`, preserving existing custom settings).
+- Version surfaces bumped to `v0.3.9` across `SuperSwingTimer.toc`, `SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Config.lua`, `run_tests.lua`, and `SuperSwingTimer_Tests.lua`.
+- Gates verified: `luac5.1 -p` clean, `lua5.1 run_tests.lua` **245/245** passing, `wowlua_ls check .` **0 errors**, `git diff --check` clean.
+
 ## v0.3.8 - 2026-11-27
 
 ### Added

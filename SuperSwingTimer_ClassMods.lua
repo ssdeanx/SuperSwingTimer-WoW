@@ -4799,7 +4799,7 @@ local function SetupDruid()
             return
         end
 
-        if ns.playerClass ~= "DRUID" or db.showDruidEnergyTickBar == false or (ns.IsMinimalMode and ns.IsMinimalMode()) then
+        if ns.playerClass ~= "DRUID" or ns.isForever == true or db.showDruidEnergyTickBar == false or (ns.IsMinimalMode and ns.IsMinimalMode()) then
             tickBar:SetAlpha(0)
             tickBar:SetValue(0)
             return
@@ -5582,7 +5582,9 @@ local function SetupHunter()
     local HUNTER_RANGE_HELPER_GAP = 3
     local HUNTER_SWEET_SPOT_INTERACT_INDEX = 3
     local HUNTER_RANGE_POLL_INTERVAL = 0.05
+    local HUNTER_DEADZONE_SOUND_COOLDOWN = 2.5
     local hunterRangePollTimer = 0
+    local nextDeadzoneSoundAt = 0
     local InCombatLockdown = rawget(_G, "InCombatLockdown")
     local cachedCSpell = rawget(_G, "C_Spell")
     local cachedCSwingTimer = rawget(_G, "C_SwingTimer")
@@ -5873,8 +5875,21 @@ local function SetupHunter()
             helperBar:SetMinMaxValues(0, 1)
             helperBar:SetValue(1)
         end
+        local prevRangeState = helperBar._lastRangeState
         helperBar._lastRangeState = rangeState
         ApplyHunterRangeHelperColor(rangeState)
+        if not previewActive and db.hunterDeadzoneSound == true and (ns.playerInCombat == true)
+            and rangeState == "sweetSpot" and prevRangeState ~= "sweetSpot" then
+            local now = GetCurrentTime()
+            if now >= nextDeadzoneSoundAt then
+                nextDeadzoneSoundAt = now + HUNTER_DEADZONE_SOUND_COOLDOWN
+                local playSound = rawget(_G, "PlaySound")
+                local sk = rawget(_G, "SOUNDKIT")
+                if type(playSound) == "function" then
+                    pcall(playSound, (sk and sk.IG_QUEST_LIST_ABANDON) or 847, "Master")
+                end
+            end
+        end
         if helperBar._lastAlpha ~= 1 then
             helperBar._lastAlpha = 1
             helperBar:SetAlpha(1)
@@ -5906,6 +5921,7 @@ local function SetupHunter()
     end
 
     local function RestoreMainHandColor()
+        ns.hunterQueueTintApplied = false
         if not ns.mhBar then
             return
         end
@@ -5936,8 +5952,9 @@ local function SetupHunter()
         local alpha = (ns.mhBarBaseColor and ns.mhBarBaseColor.a) or 1
         local queuedSpellId = FindCurrentQueuedSpell(ns.HUNTER_RAPTOR_STRIKE_SPELLS)
         if queuedSpellId then
-            local queueChanged = ns.hunterQueuedMeleeSpell ~= queuedSpellId
+            local queueChanged = (ns.hunterQueuedMeleeSpell ~= queuedSpellId) and (not ns.hunterQueueTintApplied)
             ns.hunterQueuedMeleeSpell = queuedSpellId
+            ns.hunterQueueTintApplied = true
             ns.mhBar:SetStatusBarColor(HUNTER_RAPTOR_TINT.r, HUNTER_RAPTOR_TINT.g, HUNTER_RAPTOR_TINT.b, alpha)
             if queueChanged then
                 RefreshHunterVisibility()
@@ -5945,7 +5962,7 @@ local function SetupHunter()
             return
         end
 
-        if ns.hunterQueuedMeleeSpell then
+        if ns.hunterQueuedMeleeSpell or ns.hunterQueueTintApplied then
             ns.hunterQueuedMeleeSpell = nil
             RestoreMainHandColor()
             RefreshHunterVisibility()
@@ -5971,8 +5988,9 @@ local function SetupHunter()
 
         local alpha = (ns.mhBarBaseColor and ns.mhBarBaseColor.a) or 1
         if ns.HUNTER_RAPTOR_STRIKE_SPELLS and ns.HUNTER_RAPTOR_STRIKE_SPELLS[spellValue] then
-            local queueChanged = ns.hunterQueuedMeleeSpell ~= spellValue
+            local queueChanged = (ns.hunterQueuedMeleeSpell ~= spellValue) or (not ns.hunterQueueTintApplied)
             ns.hunterQueuedMeleeSpell = spellValue
+            ns.hunterQueueTintApplied = true
             ns.mhBar:SetStatusBarColor(HUNTER_RAPTOR_TINT.r, HUNTER_RAPTOR_TINT.g, HUNTER_RAPTOR_TINT.b, alpha)
             if queueChanged then
                 RefreshHunterVisibility()
@@ -5991,7 +6009,7 @@ local function SetupHunter()
     end
 
     ns.ClearHunterQueueTint = function()
-        if ns.hunterQueuedMeleeSpell then
+        if ns.hunterQueuedMeleeSpell or ns.hunterQueueTintApplied then
             ns.hunterQueuedMeleeSpell = nil
             RestoreMainHandColor()
             RefreshHunterVisibility()
@@ -6000,12 +6018,16 @@ local function SetupHunter()
         RestoreMainHandColor()
     end
 
-    -- Hook hunter queued attacks so Raptor Strike owns its own next-attack tint.
+    -- Hook hunter queued attacks and armed traps so Raptor Strike owns its tint
+    -- and Fire/Frost traps update immediately on cast success.
     if ns.RegisterSpellcastSucceededHook then
         ns.RegisterSpellcastSucceededHook(function(unit, castGUIDOrSpellName, spellId)
             local spellToken = spellId ~= nil and spellId or castGUIDOrSpellName
             if unit == "player" and ns.HUNTER_RAPTOR_STRIKE_SPELLS and ns.HUNTER_RAPTOR_STRIKE_SPELLS[spellToken] then
                 ApplyHunterQueueTint(spellToken)
+            end
+            if ns.HandleHunterTrapSpellcast then
+                ns.HandleHunterTrapSpellcast(unit, castGUIDOrSpellName, spellId)
             end
             if ns.UpdateHunterQueueTint then
                 ns.UpdateHunterQueueTint(true)
@@ -7424,18 +7446,279 @@ local function SetupHunter()
         bar:Show()
     end
 
-    -- Register Hunter OnUpdate hook (aspect + debuff bars + buff icons)
-    -- Guard prevents double-registration on UI reload.
-    -- Hoisted debuff-bar list: RestackDebuffBars() runs every frame and a fresh
-    -- literal there is a per-frame table allocation; re-writing the slots of this
-    -- pre-allocated table costs a few field writes and no allocation. The slots
-    -- are refreshed EVERY frame, never latched: each bar is created lazily by its
-    -- Ensure* helper behind its own config toggle (e.g. showHunterWingClipBar),
-    -- so a bar enabled mid-session must still be picked up here.
-    -- The slot count is stated once here and passed to every RestackDebuffBars
-    -- call for this class: with any slot nil, an index-based walk skips it and
-    -- still stacks the trap bars below it, where ipairs would have stopped.
-    local HUNTER_RESTACK_COUNT = 7
+    -- ============================================================
+    -- 2-Slot Armed Trap Bar (1 Fire Trap + 1 Frost Trap, 60s arming window)
+    -- Tracks armed Fire & Frost traps independently (WoW Forever allows one of
+    -- each simultaneously in combat) and hides a slot automatically when its
+    -- corresponding debuff lands on the target or the 60s window expires.
+    -- ============================================================
+    local HUNTER_TRAP_ARMED_DURATION = 60
+    local HUNTER_TRAP_BAR_HEIGHT = 8
+    local HUNTER_TRAP_EXPIRING_GLOW = 5
+    local ARMED_TRAP_SLOTS = { "fire", "frost" }
+    local hunterFireTrapArmedBar = nil
+    local hunterFrostTrapArmedBar = nil
+    local nextArmedTrapUpdateAt = 0
+
+    ns.hunterArmedTraps = ns.hunterArmedTraps or { fire = nil, frost = nil }
+
+    local function SetArmedTrapGlow(bar, remaining)
+        if not bar or not bar.glowBorder then return end
+        local shouldGlow = type(remaining) == "number" and remaining > 0 and remaining <= HUNTER_TRAP_EXPIRING_GLOW
+        for _, edge in ipairs(bar.glowBorder) do
+            if shouldGlow then edge:Show() else edge:Hide() end
+        end
+    end
+
+    local function EnsureArmedTrapBar(slot)
+        local existing = (slot == "fire") and hunterFireTrapArmedBar or hunterFrostTrapArmedBar
+        if existing then return existing end
+
+        local isFire = (slot == "fire")
+        local bar = CreateFrame("StatusBar", nil, UIParent)
+        bar:SetStatusBarTexture(
+            (ns.GetBarTexture and ns.GetBarTexture()) or "Interface\\TargetingFrame\\UI-StatusBar"
+        )
+        if isFire then
+            bar:SetStatusBarColor(1.0, 0.42, 0.12, 0.92)
+            bar.glowBorder = CreateGlowBorderFrames(bar, 1.0, 0.42, 0.12, 0.85)
+        else
+            bar:SetStatusBarColor(0.25, 0.72, 1.0, 0.92)
+            bar.glowBorder = CreateGlowBorderFrames(bar, 0.25, 0.72, 1.0, 0.85)
+        end
+        bar:SetMinMaxValues(0, HUNTER_TRAP_ARMED_DURATION)
+        bar:SetValue(0)
+        bar:SetHeight(HUNTER_TRAP_BAR_HEIGHT)
+        bar:EnableMouse(false)
+
+        local bg = bar:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(true)
+        bg:SetColorTexture(0, 0, 0, 0.45)
+        bar.backgroundTexture = bg
+
+        local label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        label:SetFont(GetFontPath(), 8, "OUTLINE")
+        label:SetTextColor(1.0, 1.0, 1.0, 0.95)
+        label:SetText(isFire and "Fire Trap" or "Frost Trap")
+        bar.label = label
+
+        local spellIcon = bar:CreateTexture(nil, "OVERLAY")
+        spellIcon:SetSize(HUNTER_TRAP_BAR_HEIGHT, HUNTER_TRAP_BAR_HEIGHT)
+        spellIcon:SetPoint("RIGHT", bar, "LEFT", -2, 0)
+        spellIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        local defaultId = isFire and 13795 or 1499
+        local texPath = GetSpellTexture and GetSpellTexture(defaultId)
+        if texPath then spellIcon:SetTexture(texPath) end
+        bar.icon = spellIcon
+
+        bar:Hide()
+        if isFire then
+            hunterFireTrapArmedBar = bar
+        else
+            hunterFrostTrapArmedBar = bar
+        end
+        return bar
+    end
+
+    local function ResolveHunterTrapSlot(spellToken)
+        if spellToken == nil then return nil, nil end
+        local numericId = tonumber(spellToken)
+        if numericId then
+            if ns.HUNTER_FIRE_TRAP_CAST_IDS and ns.HUNTER_FIRE_TRAP_CAST_IDS[numericId] then
+                return "fire", numericId
+            end
+            if ns.HUNTER_FROST_TRAP_CAST_IDS and ns.HUNTER_FROST_TRAP_CAST_IDS[numericId] then
+                return "frost", numericId
+            end
+        end
+        if type(spellToken) == "string" then
+            if spellToken == ns.HUNTER_IMMOLATION_TRAP_NAME then
+                return "fire", 13795
+            elseif spellToken == ns.HUNTER_EXPLOSIVE_TRAP_NAME then
+                return "fire", 13813
+            elseif spellToken == ns.HUNTER_FREEZING_TRAP_NAME then
+                return "frost", 1499
+            elseif spellToken == ns.HUNTER_FROST_TRAP_NAME then
+                return "frost", 13809
+            end
+        end
+        return nil, nil
+    end
+
+    local function HideArmedTrapBar(bar)
+        if not bar then return end
+        SetArmedTrapGlow(bar, 0)
+        bar._lastSec = nil
+        bar._lastName = nil
+        bar:Hide()
+    end
+
+    local function UpdateSingleArmedTrapBar(slot, entry, now, previewActive)
+        local bar = (slot == "fire") and hunterFireTrapArmedBar or hunterFrostTrapArmedBar
+        if previewActive then
+            bar = EnsureArmedTrapBar(slot)
+            if not bar then return end
+            local rem = (slot == "fire") and 42 or 51
+            local texId = (slot == "fire") and 13795 or 1499
+            local texPath = GetSpellTexture and GetSpellTexture(texId)
+            if texPath and bar.icon and bar._lastTex ~= texPath then
+                bar._lastTex = texPath
+                bar.icon:SetTexture(texPath)
+            end
+            bar:SetMinMaxValues(0, HUNTER_TRAP_ARMED_DURATION)
+            bar:SetValue(rem)
+            SetArmedTrapGlow(bar, 0)
+            bar._lastSec = nil
+            bar._lastName = nil
+            if bar.label then
+                bar.label:SetText(string.format("%s %ds", (slot == "fire") and "Immolation" or "Freezing", rem))
+            end
+            bar:Show()
+            return
+        end
+
+        if not entry then
+            HideArmedTrapBar(bar)
+            return
+        end
+
+        -- Hide armed slot when its triggered debuff bar is currently active on target
+        local debuffActive = false
+        if slot == "fire" then
+            debuffActive = (immolationTrapBar and immolationTrapBar:IsShown())
+                or (explosiveTrapBar and explosiveTrapBar:IsShown())
+        else
+            debuffActive = (freezingTrapBar and freezingTrapBar:IsShown())
+                or (frostTrapBar and frostTrapBar:IsShown())
+        end
+
+        local remaining = (entry.expiresAt or 0) - now
+        if remaining <= 0 then
+            ns.hunterArmedTraps[slot] = nil
+            HideArmedTrapBar(bar)
+            return
+        end
+
+        if debuffActive then
+            HideArmedTrapBar(bar)
+            return
+        end
+
+        bar = EnsureArmedTrapBar(slot)
+        if not bar then return end
+        if bar.icon and entry.icon and bar._lastTex ~= entry.icon then
+            bar._lastTex = entry.icon
+            bar.icon:SetTexture(entry.icon)
+        end
+        bar:SetMinMaxValues(0, entry.duration or HUNTER_TRAP_ARMED_DURATION)
+        bar:SetValue(remaining)
+        SetArmedTrapGlow(bar, remaining)
+        if bar.label and bar.label.SetText then
+            local shortName = entry.shortName or (slot == "fire" and "Fire" or "Frost")
+            local roundedSec = math.floor(remaining + 0.5)
+            if bar._lastSec ~= roundedSec or bar._lastName ~= shortName then
+                bar._lastSec = roundedSec
+                bar._lastName = shortName
+                bar.label:SetText(string.format("%s %ds", shortName, roundedSec))
+            end
+        end
+        bar:Show()
+    end
+
+    local function UpdateHunterArmedTrapBars(force)
+        local now = GetCurrentTime()
+        if not force and now < nextArmedTrapUpdateAt then return end
+        nextArmedTrapUpdateAt = now + 0.05
+
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if (db and db.showHunterTrapBar == false) or (ns.IsMinimalMode and ns.IsMinimalMode()) then
+            if hunterFireTrapArmedBar then hunterFireTrapArmedBar:Hide() end
+            if hunterFrostTrapArmedBar then hunterFrostTrapArmedBar:Hide() end
+            return
+        end
+
+        local previewActive = (ns.barTestActive == true)
+        local traps = ns.hunterArmedTraps
+        UpdateSingleArmedTrapBar("fire", traps and traps.fire, now, previewActive)
+        UpdateSingleArmedTrapBar("frost", traps and traps.frost, now, previewActive)
+    end
+
+    function ns.ArmHunterTrap(slot, spellId, now)
+        if slot ~= "fire" and slot ~= "frost" then return false end
+        local ts = now or GetCurrentTime()
+        local name = (ns.GetSpellInfo and spellId and ns.GetSpellInfo(spellId))
+            or (slot == "fire" and "Fire Trap" or "Frost Trap")
+        local shortName = name:gsub("%s+Trap$", "")
+        local icon = (GetSpellTexture and spellId and GetSpellTexture(spellId))
+            or (GetSpellTexture and GetSpellTexture(slot == "fire" and 13795 or 1499))
+        ns.hunterArmedTraps = ns.hunterArmedTraps or { fire = nil, frost = nil }
+        ns.hunterArmedTraps[slot] = {
+            spellId = spellId,
+            name = name,
+            shortName = shortName,
+            icon = icon,
+            startTime = ts,
+            duration = HUNTER_TRAP_ARMED_DURATION,
+            expiresAt = ts + HUNTER_TRAP_ARMED_DURATION,
+        }
+        UpdateHunterArmedTrapBars(true)
+        if ns.RefreshUpdateLoop then
+            ns.RefreshUpdateLoop()
+        end
+        return true
+    end
+
+    function ns.ClearHunterArmedTrap(slot)
+        if not ns.hunterArmedTraps then return end
+        if slot == "fire" or slot == "frost" then
+            ns.hunterArmedTraps[slot] = nil
+        else
+            ns.hunterArmedTraps.fire = nil
+            ns.hunterArmedTraps.frost = nil
+        end
+        UpdateHunterArmedTrapBars(true)
+    end
+
+    function ns.HasActiveHunterArmedTrap(now)
+        local traps = ns.hunterArmedTraps
+        if not traps then return false end
+        local ts = now or GetCurrentTime()
+        local active = false
+        for i = 1, 2 do
+            local slotName = ARMED_TRAP_SLOTS[i]
+            local entry = traps[slotName]
+            if entry then
+                if (entry.expiresAt or 0) > ts then
+                    active = true
+                else
+                    traps[slotName] = nil
+                end
+            end
+        end
+        return active
+    end
+
+    function ns.HandleHunterTrapSpellcast(unit, castGUIDOrSpellName, spellId)
+        if ns.playerClass ~= "HUNTER" then return false end
+        local safeUnit, safePrimary, safeId = unit, castGUIDOrSpellName, spellId
+        if ns.Scrub then
+            safeUnit, safePrimary, safeId = ns.Scrub(unit, castGUIDOrSpellName, spellId)
+        end
+        if ns.CanAccessAllValues and not ns.CanAccessAllValues(safeUnit, safePrimary, safeId) then
+            return false
+        end
+        if safeUnit ~= "player" then return false end
+        local token = (safeId ~= nil) and safeId or safePrimary
+        if token == nil then return false end
+        local slot, resolvedId = ResolveHunterTrapSlot(token)
+        if not slot or not ns.ArmHunterTrap then return false end
+        return ns.ArmHunterTrap(slot, resolvedId)
+    end
+
+    ns.UpdateHunterArmedTrapBars = UpdateHunterArmedTrapBars
+
+    local HUNTER_RESTACK_COUNT = 9
     local hunterRestackBars = {}
     if not ns._hunterHookRegistered then
         ns.RegisterNamedOnUpdateHook("hunter", function(elapsed)
@@ -7447,6 +7730,7 @@ local function SetupHunter()
             UpdateHunterExplosiveTrapBar(false)
             UpdateHunterFreezingTrapBar(false)
             UpdateHunterFrostTrapBar(false)
+            UpdateHunterArmedTrapBars(false)
             -- Restack all visible debuff bars above the anchor bar dynamically
             hunterRestackBars[1] = serpentStingBar
             hunterRestackBars[2] = wingClipBar
@@ -7455,6 +7739,8 @@ local function SetupHunter()
             hunterRestackBars[5] = explosiveTrapBar
             hunterRestackBars[6] = freezingTrapBar
             hunterRestackBars[7] = frostTrapBar
+            hunterRestackBars[8] = hunterFireTrapArmedBar
+            hunterRestackBars[9] = hunterFrostTrapArmedBar
             RestackDebuffBars(hunterRestackBars, GetDebuffAnchorBar(), nil, HUNTER_RESTACK_COUNT)
             if ns.UpdateHunterPowerBar then
                 ns.UpdateHunterPowerBar()
@@ -7470,9 +7756,10 @@ local function SetupHunter()
     pcall(UpdateHunterExplosiveTrapBar, true)
     pcall(UpdateHunterFreezingTrapBar, true)
     pcall(UpdateHunterFrostTrapBar, true)
+    pcall(UpdateHunterArmedTrapBars, true)
     -- Restack after initial force-update
     RestackDebuffBars(
-    { serpentStingBar, wingClipBar, concussionShotBar, immolationTrapBar, explosiveTrapBar, freezingTrapBar, frostTrapBar },
+    { serpentStingBar, wingClipBar, concussionShotBar, immolationTrapBar, explosiveTrapBar, freezingTrapBar, frostTrapBar, hunterFireTrapArmedBar, hunterFrostTrapArmedBar },
         GetDebuffAnchorBar(), nil, HUNTER_RESTACK_COUNT)
     ns.UpdateHunterSerpentStingBar = UpdateHunterSerpentStingBar
     ns.UpdateHunterWingClipBar = UpdateHunterWingClipBar
@@ -7831,7 +8118,7 @@ local function SetupRogue()
             ns.rogueEnergyTotalBar:SetValue(0)
         end
 
-        if ns.playerClass ~= "ROGUE" or db.showRogueEnergyTick == false or (ns.IsMinimalMode and ns.IsMinimalMode()) then
+        if ns.playerClass ~= "ROGUE" or ns.isForever == true or db.showRogueEnergyTick == false or (ns.IsMinimalMode and ns.IsMinimalMode()) then
             tickBar:SetAlpha(0)
             tickBar:SetValue(0)
             return
@@ -9238,6 +9525,12 @@ function ns.InitClassMods()
     ns.UpdateHunterExplosiveTrapBar = nil
     ns.UpdateHunterFreezingTrapBar = nil
     ns.UpdateHunterFrostTrapBar = nil
+    ns.UpdateHunterArmedTrapBars = nil
+    ns.ArmHunterTrap = nil
+    ns.ClearHunterArmedTrap = nil
+    ns.HasActiveHunterArmedTrap = nil
+    ns.HandleHunterTrapSpellcast = nil
+    ns.hunterArmedTraps = nil
     ns.UpdateRogueRuptureBar = nil
     ns.UpdateRogueExposeArmorBar = nil
     ns.UpdateWarriorSunderArmorBar = nil
@@ -9248,6 +9541,7 @@ function ns.InitClassMods()
     ns.warriorQueuedMeleeSpell = nil
     ns.druidQueuedMeleeSpell = nil
     ns.hunterQueuedMeleeSpell = nil
+    ns.hunterQueueTintApplied = false
     ns.druidLastEnergy = nil
     ns.druidEnergyTickStartTime = nil
     ns.rogueLastEnergy = nil

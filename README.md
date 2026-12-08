@@ -1,4 +1,4 @@
-# **Super Swing Timer <span style="color:#00ccff">v0.3.8</span>**
+# **Super Swing Timer <span style="color:#00ccff">v0.3.9</span>**
 
 ---
 
@@ -11,6 +11,16 @@ A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swin
 ---
 
 **<span style="color:#2ecc71">16,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.
+
+---
+
+## What's New in v0.3.9
+
+- **Hunter 2-Slot Armed Trap Bar (Fire + Frost).** Tracks one **Fire Trap** (Immolation / Explosive) and one **Frost Trap** (Freezing / Frost) simultaneously for their 60-second arming window with a 5-second expiring glow, automatic hide when the triggered debuff lands on your target, and secret-safe handling on WoW Forever.
+- **Hunter Deadzone Audio Alert (5–8 yd) & Aspect of the Pack Warning.** Optional combat audio cue (`hunterDeadzoneSound`, off by default) when stepping into the 5–8 yard deadzone while melee weaving, plus combat daze-warning glow on the Forever stance icon for **Aspect of the Pack** alongside **Aspect of the Cheetah**.
+- **Forever Hunter & Shaman Cooldown HUD + Reactive Proc Glow.** Added **Strider Kick**, **Mongoose Bite**, **Counterattack**, **Summon Hawk**, **Volley**, **Immolation Trap**, **Explosive Trap**, and **Frost Trap** for Hunters, **Overpower**, **Victory Rush**, and **Spearing Strike** for Warriors, **Holy Strike** and **Holy Shock** for Paladins, **Shank** for Rogues, **Primal Bite** (`407995`, Forever) vs **Skull Bash** (`407995`, non-Forever) for Druids, plus Forever **Fire Nova** (`408341`) for Shamans. Reactive procs (such as **Expose Prey → Mongoose Bite**, **Overpower**, and **Victory Rush**) now light up immediately via secret-safe `C_SpellActivationOverlay`.
+- **Tighter Forever Swing Sync & Raptor Strike Fix.** `UNIT_COMBAT` swing resolution now filters non-physical `schoolMask` and `RESIST`, uses a latency-adjusted due window, resolves only the single closest due melee slot, and flushes un-fired prior landings on the next `PLAYER_SWING`. Also fixed Hunter **Raptor Strike** yellow tint sticking after ranged→melee transitions and eliminated the 20 Hz `ApplyVisibility` thrash.
+- **Fire Trap IDs, Forever Continuous Energy & HUD Idle Sleep.** Separated Immolation Trap (ranks 1–5 + DoT effect IDs) from Explosive Trap (ranks 1–3 + DoT effect IDs), gated off the 2-second Rogue/Druid energy tick bar on WoW Forever (which uses continuous energy regeneration), and fixed the Cooldown HUD 20 Hz ticker staying awake when idle on Forever. Suite count is **245/245**.
 
 ---
 
@@ -140,7 +150,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.3.8          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.3.9          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -181,6 +191,12 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#00ccff">v0.3.9</span> (2026-12-08)
+
+- **<span style="color:#2ecc71">Hunter Raid & Trap Weaving Suite</span>**: Added the 2-slot **Armed Trap Bar** (Fire + Frost 60s countdowns), optional **Deadzone Audio Alert** (`5–8 yd`), **Aspect of the Pack** daze-warning glow, fixed Immolation/Explosive Trap cast + DoT effect IDs, and added Forever Hunter/Shaman abilities + `C_SpellActivationOverlay` reactive proc glow to the Cooldown HUD.
+- **<span style="color:#2ecc71">Forever Swing & Raptor Tint Hardening</span>**: Tightened `UNIT_COMBAT` + `PLAYER_SWING` synchronization (physical-school filter, closest-slot resolution, prior-landing flush) and eliminated the stuck **Raptor Strike** yellow tint and 20 Hz `ApplyVisibility` thrash.
+- **<span style="color:#2ecc71">Performance & Schema</span>**: Gated off Classic 2s Rogue/Druid energy ticks on WoW Forever, fixed Cooldown HUD 20 Hz idle sleep on Forever, bumped DB schema to `v71`, and expanded the headless suite to **245/245**.
 
 ### <span style="color:#00ccff">v0.3.8</span> (2026-11-27)
 

@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.3.8", 1, true) ~= nil, "TOC Version must be v0.3.8")
+        IsTrue(content:find("## Version: v0.3.9", 1, true) ~= nil, "TOC Version must be v0.3.9")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -635,8 +635,10 @@ local function RegisterSSTTests()
     function Hunter:SerpentSting_FiltersOtherCaster()
         if not T or not T.GetTargetSerpentStingData then return end
         Replace('UnitAura', function(u, i, f)
-            if i == 1 then return 'Serpent Sting', 132181, 1, 'Nature', 15, 12345.0, 'OtherGuy', false, false, 27019,
-                    false end
+            if i == 1 then
+                return 'Serpent Sting', 132181, 1, 'Nature', 15, 12345.0, 'OtherGuy', false, false, 27019,
+                    false
+            end
         end)
         Replace('UnitExists', function() return true end)
         Replace('UnitCanAttack', function() return true end)
@@ -737,7 +739,8 @@ local function RegisterSSTTests()
 
         -- Auto Shot fires and begins new cycle
         ns.StartRangedSwing(102.8)
-        IsFalse(ns.hunterSteadyShotEndedInRedZone ~= nil, "hunterSteadyShotEndedInRedZone must be cleared upon StartRangedSwing")
+        IsFalse(ns.hunterSteadyShotEndedInRedZone ~= nil,
+            "hunterSteadyShotEndedInRedZone must be cleared upon StartRangedSwing")
 
         ClearReplaces()
         ns.GetAlignedTime = savedGetAlignedTime
@@ -748,7 +751,8 @@ local function RegisterSSTTests()
 
     function Hunter:IsAutoShotSpell_AcceptsIdAndAliases()
         IsTrue(ns.IsAutoShotSpell(ns.AUTO_SHOT_ID), "Auto Shot must match by numeric ID")
-        IsTrue(ns.IsAutoShotSpell(tostring(ns.AUTO_SHOT_ID)), "Auto Shot must match a numeric string (name-shaped CLEU payloads)")
+        IsTrue(ns.IsAutoShotSpell(tostring(ns.AUTO_SHOT_ID)),
+            "Auto Shot must match a numeric string (name-shaped CLEU payloads)")
         IsTrue(ns.IsAutoShotSpell("Auto Shot"), "Auto Shot must match the canonical English name")
         IsTrue(ns.IsAutoShotSpell("Shoot"), "Auto Shot must match the Classic Era 'Shoot' alias")
         IsTrue(ns.IsAutoShotSpell(ns.AUTO_SHOT_NAME), "Auto Shot must match the client-resolved localized name")
@@ -966,7 +970,8 @@ local function RegisterSSTTests()
         ns.playerInCombat = true
         ns.UpdateHunterAspect(1.0)
         AreEqual(icon:GetAlpha(), 1, "In combat with no aspect: icon must be shown as warning alert")
-        AreEqual(icon.texture:GetTexture(), "Interface\\Icons\\INV_Misc_QuestionMark", "Warning alert should use question mark texture")
+        AreEqual(icon.texture:GetTexture(), "Interface\\Icons\\INV_Misc_QuestionMark",
+            "Warning alert should use question mark texture")
         if icon.border and icon.border.GetColorTexture then
             local r, g, b = icon.border:GetColorTexture()
             IsTrue(r > 0.8 and g < 0.2 and b < 0.2, "Warning alert border should be red")
@@ -986,6 +991,224 @@ local function RegisterSSTTests()
         ClearReplaces()
         ns.playerInCombat = false
         ns.rangedBar:SetAlpha(savedAlpha)
+    end
+
+    function Hunter:RaptorStrikeTint_RestoresAfterVisibilityClear()
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevApplyVis = ns.ApplyVisibility
+        local prevIsCurrent = rawget(_G, "IsCurrentSpell")
+        local prevBaseColor = ns.mhBarBaseColor
+        local prevMhBar = ns.mhBar
+        local prevUpdateQueue = ns.UpdateHunterQueueTint
+        local prevOnMelee = ns.OnMeleeSwing
+        local prevClearQueue = ns.ClearHunterQueueTint
+        local prevQueued = ns.hunterQueuedMeleeSpell
+        local prevApplied = ns.hunterQueueTintApplied
+
+        ns.playerClass = "HUNTER"
+        ns.classConfig = ns.CLASS_CONFIG.HUNTER
+        ns.mhBarBaseColor = { r = 0.2, g = 0.6, b = 1.0, a = 1 }
+
+        local lastR, lastG, lastB = 0.2, 0.6, 1.0
+        local mockMh = {
+            SetStatusBarColor = function(_, r, g, b)
+                lastR, lastG, lastB = r, g, b
+            end,
+            GetStatusBarColor = function() return lastR, lastG, lastB, 1 end,
+        }
+        ns.mhBar = mockMh
+
+        local queued = true
+        _G.IsCurrentSpell = function(spell)
+            if queued and (spell == 2973 or spell == "Raptor Strike") then
+                return true
+            end
+            return false
+        end
+
+        if ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+
+        local visCalls = 0
+        ns.ApplyVisibility = function()
+            visCalls = visCalls + 1
+            -- Simulate ApplyVisibility clearing hunterQueuedMeleeSpell during ranged-only mode
+            ns.hunterQueuedMeleeSpell = nil
+        end
+
+        ns.hunterQueuedMeleeSpell = nil
+        ns.hunterQueueTintApplied = false
+        ns.UpdateHunterQueueTint(true)
+        local appliedAfterQueue = ns.hunterQueueTintApplied
+        local rAfterQueue, gAfterQueue, bAfterQueue = lastR, lastG, lastB
+        local visAfterFirst = visCalls
+
+        -- Subsequent polls while still queued must not re-trigger ApplyVisibility every tick
+        ns.UpdateHunterQueueTint(true)
+        ns.UpdateHunterQueueTint(true)
+        local visAfterPolls = visCalls
+
+        -- Once unqueued, even though ApplyVisibility cleared hunterQueuedMeleeSpell, tint still restores
+        queued = false
+        ns.UpdateHunterQueueTint(true)
+        local appliedAfterClear = ns.hunterQueueTintApplied
+        local rAfterClear, bAfterClear = lastR, lastB
+
+        -- Restore all state before asserting so no failure can leak mocks downstream
+        ns.mhBar = prevMhBar
+        ns.mhBarBaseColor = prevBaseColor
+        ns.ApplyVisibility = prevApplyVis
+        rawset(_G, "IsCurrentSpell", prevIsCurrent)
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+        ns.UpdateHunterQueueTint = prevUpdateQueue
+        ns.OnMeleeSwing = prevOnMelee
+        ns.ClearHunterQueueTint = prevClearQueue
+        ns.hunterQueuedMeleeSpell = prevQueued
+        ns.hunterQueueTintApplied = prevApplied
+        if ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+
+        IsTrue(appliedAfterQueue == true, "Queuing Raptor Strike must mark hunterQueueTintApplied")
+        IsTrue(rAfterQueue > 0.9 and gAfterQueue > 0.8 and bAfterQueue < 0.3,
+            "MH bar must be tinted Raptor yellow")
+        AreEqual(visAfterFirst, 1, "Initial queue transition refreshes visibility once")
+        AreEqual(visAfterPolls, 1, "Repeated queue polls must not thrash ApplyVisibility")
+        IsFalse(appliedAfterClear == true, "Unqueuing must clear hunterQueueTintApplied")
+        IsTrue(math.abs(rAfterClear - 0.2) < 0.01 and math.abs(bAfterClear - 1.0) < 0.01,
+            "MH bar color must restore to base color after ApplyVisibility cleared token")
+    end
+
+    function Hunter:FireTrapIDs_IncludeAllRanksAndDotEffects()
+        local immolationIDs = { 13795, 14302, 14303, 14304, 14305, 13797, 14298, 14299, 14300, 14301 }
+        local explosiveIDs = { 13813, 14316, 14317, 13812, 14314, 14315 }
+        local foreverHunterSet = {}
+        for _, id in ipairs(ns.FOREVER_DEBUFF_SPELLS.HUNTER) do
+            foreverHunterSet[id] = true
+        end
+        for _, id in ipairs(immolationIDs) do
+            IsTrue(ns.HUNTER_IMMOLATION_TRAP_IDS[id] == true, "Immolation Trap IDs must include " .. id)
+            IsTrue(foreverHunterSet[id] == true, "FOREVER_DEBUFF_SPELLS.HUNTER must include Immolation ID " .. id)
+        end
+        for _, id in ipairs(explosiveIDs) do
+            IsTrue(ns.HUNTER_EXPLOSIVE_TRAP_IDS[id] == true, "Explosive Trap IDs must include " .. id)
+            IsTrue(foreverHunterSet[id] == true, "FOREVER_DEBUFF_SPELLS.HUNTER must include Explosive ID " .. id)
+        end
+        IsFalse(ns.HUNTER_EXPLOSIVE_TRAP_IDS[14303] == true, "Immolation r3 (14303) must not be in Explosive Trap IDs")
+    end
+
+    function Hunter:ArmedTrapBar_TracksFireAndFrostIndependently()
+        local db = SuperSwingTimerDB
+        Exists(db, "SuperSwingTimerDB must be initialized")
+        if not db then return end
+
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevTime = ns.GetAlignedTime
+        local prevShowTrap = db.showHunterTrapBar
+        local prevArmed = ns.hunterArmedTraps
+        local prevIsSecret = _G.issecretvalue
+
+        ns.playerClass, ns.classConfig = "HUNTER", ns.CLASS_CONFIG.HUNTER
+        db.showHunterTrapBar = true
+        if not ns.HandleHunterTrapSpellcast and ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+
+        local tNow = 1000.0
+        ns.GetAlignedTime = function() return tNow end
+        ns.ClearHunterArmedTrap()
+
+        local okFire = ns.HandleHunterTrapSpellcast("player", "Cast-1", 14305) -- Immolation Trap r5
+        local okFrost = ns.HandleHunterTrapSpellcast("player", "Cast-2", 14311) -- Freezing Trap r3
+        local bothActive = ns.HasActiveHunterArmedTrap(tNow + 10)
+        local fireRem = ns.hunterArmedTraps and ns.hunterArmedTraps.fire and (ns.hunterArmedTraps.fire.expiresAt - tNow)
+        local frostRem = ns.hunterArmedTraps and ns.hunterArmedTraps.frost and (ns.hunterArmedTraps.frost.expiresAt - tNow)
+
+        -- Secret spellID payload must safely no-op without throwing
+        local secretID = {}
+        _G.issecretvalue = function(v) return v == secretID end
+        local secretOk, secretArmed = pcall(ns.HandleHunterTrapSpellcast, "player", "Cast-3", secretID)
+
+        -- Advancing past 60s expires both slots cleanly
+        tNow = 1061.0
+        local afterExpire = ns.HasActiveHunterArmedTrap(tNow)
+
+        ns.ClearHunterArmedTrap()
+        _G.issecretvalue = prevIsSecret
+        ns.GetAlignedTime = prevTime
+        db.showHunterTrapBar = prevShowTrap
+        ns.hunterArmedTraps = prevArmed
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+
+        IsTrue(okFire == true, "Immolation Trap cast arms Fire slot")
+        IsTrue(okFrost == true, "Freezing Trap cast arms Frost slot")
+        IsTrue(bothActive == true, "Fire and Frost traps stay active simultaneously")
+        AreEqual(fireRem, 60, "Fire trap armed duration is 60s")
+        AreEqual(frostRem, 60, "Frost trap armed duration is 60s")
+        IsTrue(secretOk == true and secretArmed == false, "Secret spellID cast safely no-ops")
+        IsFalse(afterExpire == true, "Armed traps prune cleanly after 60s expiry")
+    end
+
+    function Hunter:DeadzoneAudioCue_FiresOnEdgeTransitionWithCooldown()
+        local db = SuperSwingTimerDB
+        Exists(db, "SuperSwingTimerDB must be initialized")
+        if not db then return end
+
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevSound = db.hunterDeadzoneSound
+        local prevHelperOpt = db.showHunterRangeHelper
+        local prevCombat = ns.playerInCombat
+        local prevPlaySound = rawget(_G, "PlaySound")
+        local prevRangedBar = ns.rangedBar
+        local prevHelperBar = ns.hunterRangeHelperBar
+        local prevTime = ns.GetAlignedTime
+
+        ns.playerClass, ns.classConfig = "HUNTER", ns.CLASS_CONFIG.HUNTER
+        db.showHunterRangeHelper = true
+        db.hunterDeadzoneSound = true
+        ns.playerInCombat = true
+
+        local tNow = 2000.0
+        ns.GetAlignedTime = function() return tNow end
+        local playCount = 0
+        _G.PlaySound = function() playCount = playCount + 1 end
+
+        if ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+        if ns.rangedBar then ns.rangedBar:SetAlpha(1) end
+        if ns.OnBarsCreated then ns.OnBarsCreated() end
+
+        ns.UpdateHunterRangeHelperVisual("ranged")
+        local countAtRanged = playCount
+        ns.UpdateHunterRangeHelperVisual("sweetSpot")
+        local countAtEnter = playCount
+        -- Staying in sweetSpot must not spam
+        ns.UpdateHunterRangeHelperVisual("sweetSpot")
+        local countWhileIn = playCount
+        -- Re-entering after cooldown expires plays again
+        tNow = 2005.0
+        ns.UpdateHunterRangeHelperVisual("ranged")
+        ns.UpdateHunterRangeHelperVisual("sweetSpot")
+        local countAfterCd = playCount
+
+        db.hunterDeadzoneSound = prevSound
+        db.showHunterRangeHelper = prevHelperOpt
+        ns.playerInCombat = prevCombat
+        rawset(_G, "PlaySound", prevPlaySound)
+        ns.GetAlignedTime = prevTime
+        ns.rangedBar = prevRangedBar
+        ns.hunterRangeHelperBar = prevHelperBar
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+        if ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+
+        AreEqual(countAtRanged, 0, "Ranged band does not trigger deadzone audio")
+        AreEqual(countAtEnter, 1, "Entering 5-8 yd deadzone in combat plays alert once")
+        AreEqual(countWhileIn, 1, "Remaining in deadzone does not repeat sound")
+        AreEqual(countAfterCd, 2, "Re-entering deadzone after cooldown triggers sound again")
     end
 
     -- ============================================================
@@ -1608,7 +1831,8 @@ local function RegisterSSTTests()
         -- gap=2, bar2 top = gap(2) + height(8) = 10
         -- icon bottom sits 8px above highest bar top: 10 + 8 = 18
         local offset = TT.ComputeBuffIconOffset({ nil, bar2 }, reference)
-        AreEqual(offset, 18, 'ComputeBuffIconOffset must skip nil slot and position 8px above bar2 (got ' .. tostring(offset) .. ')')
+        AreEqual(offset, 18,
+            'ComputeBuffIconOffset must skip nil slot and position 8px above bar2 (got ' .. tostring(offset) .. ')')
 
         -- When no bars are visible, falls back to base offset (14)
         local emptyOffset = TT.ComputeBuffIconOffset({ nil, nil }, reference)
@@ -1904,7 +2128,8 @@ local function RegisterSSTTests()
         IsFalse(ns.isMoveModeActive, "Move mode must be inactive")
         IsFalse(ns.rangedBar._dragOverlay:IsShown(), "Ranged drag overlay must be hidden after locking when ohBar is nil")
         if ns.enemyBar and ns.enemyBar._dragOverlay then
-            IsFalse(ns.enemyBar._dragOverlay:IsShown(), "Enemy drag overlay must be hidden after locking when ohBar is nil")
+            IsFalse(ns.enemyBar._dragOverlay:IsShown(),
+                "Enemy drag overlay must be hidden after locking when ohBar is nil")
         end
 
         ns.StartMoveMode()
@@ -3088,14 +3313,14 @@ local function RegisterSSTTests()
         AreEqual(expectedAt, ns.timers.mh.lastSwing + 2.6,
             'the landing is scheduled one swing duration out')
 
-        ns.UpdatePendingSwingLandings(expectedAt - 0.5)
+        ns.UpdatePendingSwingLandings((expectedAt or 0) - 0.5)
         AreEqual(meleeCalls, 0, 'the landing must not fire before the swing lands')
 
-        ns.UpdatePendingSwingLandings(expectedAt + 0.01)
+        ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.01)
         AreEqual(meleeCalls, 1, 'the landing callback runs when the swing lands')
         AreEqual(flashCalls, 1, 'the landing flash runs when the swing lands')
 
-        ns.UpdatePendingSwingLandings(expectedAt + 0.5)
+        ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.5)
         AreEqual(meleeCalls, 1, 'the landing callbacks must fire exactly once per swing')
 
         -- The combat-log path and the fallback describe the same landing.
@@ -3120,7 +3345,7 @@ local function RegisterSSTTests()
 
         -- A reset slot must not keep a stale landing alive.
         ns.ResetTimer('mh')
-        ns.UpdatePendingSwingLandings(expectedAt + 10.0)
+        ns.UpdatePendingSwingLandings((expectedAt or 0) + 10.0)
         AreEqual(meleeCalls, 2, 'a reset timer must never fire a stale landing')
 
         ns.OnMeleeSwing = prevOnMeleeSwing
@@ -3181,6 +3406,92 @@ local function RegisterSSTTests()
         ns.timers.mh.landingExpectedAt = nil
         ns.ResetTimer('mh')
         ns.FireSwingLanding = prevFire
+        ns.playerClass, ns.classConfig = previousClass, previousConfig
+    end
+
+    function Release028:ForeverGate_UnitCombat_SchoolAndClosestSlot()
+        local previousClass, previousConfig = ns.playerClass, ns.classConfig
+        local prevFire = ns.FireSwingLanding
+        ns.playerClass, ns.classConfig = 'WARRIOR', ns.CLASS_CONFIG.WARRIOR
+
+        local fired = {}
+        ns.FireSwingLanding = function(slot) fired[#fired + 1] = slot end
+
+        local now = ns.GetAlignedTime()
+        ns.ResetTimer('mh')
+        ns.ResetTimer('oh')
+        ns.timers.mh.state = 'swinging'
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = now + 0.10
+
+        ns.timers.oh.state = 'swinging'
+        ns.timers.oh.landingPending = true
+        ns.timers.oh.landingFired = false
+        ns.timers.oh.landingExpectedAt = now + 0.01
+
+        -- Non-physical schoolMask (e.g. Fire=4, Nature=8) and RESIST must be ignored
+        ns.HandleUnitCombat('target', 'WOUND', nil, 4)
+        ns.HandleUnitCombat('target', 'WOUND', nil, 8)
+        ns.HandleUnitCombat('target', 'RESIST', nil, 1)
+        AreEqual(#fired, 0, 'non-physical damage and RESIST must not resolve a melee swing')
+
+        -- Physical schoolMask=1 resolves only the closest due slot (oh, delta 0.01 < mh 0.10)
+        ns.HandleUnitCombat('target', 'WOUND', nil, 1)
+        AreEqual(#fired, 1, 'one physical UNIT_COMBAT event resolves only one closest slot')
+        AreEqual(fired[1], 'oh', 'the closer due off-hand slot resolves before main-hand')
+
+        ns.ResetTimer('mh')
+        ns.ResetTimer('oh')
+        ns.FireSwingLanding = prevFire
+        ns.playerClass, ns.classConfig = previousClass, previousConfig
+    end
+
+    function Release028:ForeverGate_PlayerSwing_FlushesPriorLanding()
+        local previousClass, previousConfig = ns.playerClass, ns.classConfig
+        local prevOnMelee = ns.OnMeleeSwing
+        local prevFlash = ns.TriggerSwingLandingFlash
+        local prevSwingTimer = rawget(_G, 'C_SwingTimer')
+        local prevEnum = rawget(_G, 'Enum')
+        local prevTime = ns.GetAlignedTime
+
+        ns.playerClass, ns.classConfig = 'HUNTER', ns.CLASS_CONFIG.HUNTER
+        rawset(_G, 'C_SwingTimer', {
+            EnableRangeCheck = function() end,
+            IsTargetWithinSwingRange = function() return true end,
+        })
+        rawset(_G, 'Enum', {
+            PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 },
+        })
+
+        local tNow = 500.0
+        ns.GetAlignedTime = function() return tNow end
+        local meleeCalls = 0
+        ns.OnMeleeSwing = function(slot) if slot == 'mh' then meleeCalls = meleeCalls + 1 end end
+        ns.TriggerSwingLandingFlash = function() end
+
+        ns.ResetTimer('mh')
+        ns.HandlePlayerSwing(2.5, 0)
+        AreEqual(meleeCalls, 0, 'first swing start must not fire landing')
+
+        -- Next PLAYER_SWING arrives before UNIT_COMBAT resolved the previous cycle
+        tNow = 502.5
+        ns.HandlePlayerSwing(2.5, 0)
+        AreEqual(meleeCalls, 1, 'new PLAYER_SWING must flush un-fired prior landing once')
+
+        -- Already-resolved swing must not double-fire on next PLAYER_SWING
+        ns.FireSwingLanding('mh')
+        AreEqual(meleeCalls, 2, 'manual landing fires once')
+        tNow = 505.0
+        ns.HandlePlayerSwing(2.5, 0)
+        AreEqual(meleeCalls, 2, 'already-resolved swing must not double-fire on next PLAYER_SWING')
+
+        ns.ResetTimer('mh')
+        ns.GetAlignedTime = prevTime
+        ns.OnMeleeSwing = prevOnMelee
+        ns.TriggerSwingLandingFlash = prevFlash
+        rawset(_G, 'C_SwingTimer', prevSwingTimer)
+        rawset(_G, 'Enum', prevEnum)
         ns.playerClass, ns.classConfig = previousClass, previousConfig
     end
 
@@ -3522,11 +3833,11 @@ local function RegisterSSTTests()
             return false
         end
         local required = {
-            402927, 1310222, 1329555, 1240193, -- Warrior
-            1329283, 1329328, 399956, 1328825, -- Rogue
-            1328617, 407995, 1223246, 417051, -- Druid
-            408498, 425336, 408341, 1223031,  -- Shaman
-            679, 1311649, 20183, 1310735,      -- Paladin
+            402927, 1310222, 1329555, 1240193,              -- Warrior
+            1329283, 1329328, 399956, 1328825,              -- Rogue
+            1328617, 407995, 1223246, 417051,               -- Druid
+            408498, 425336, 408341, 1223031,                -- Shaman
+            679, 1311649, 20183, 1310735,                   -- Paladin
             1317257, 1310533, 19306, 19552, 13161, 1265831, -- Hunter
         }
         for _, id in ipairs(required) do
@@ -4178,7 +4489,10 @@ local function RegisterSSTTests()
             return frame
         end
         ns._TestForeverStyleAuraButton(button, {
-            width = 30, height = 25, withBar = true, withGlow = true,
+            width = 30,
+            height = 25,
+            withBar = true,
+            withGlow = true,
             glowGroupKey = "forever_debuffs",
         })
         _G.CreateFrame = prevCreateFrame
@@ -4232,7 +4546,10 @@ local function RegisterSSTTests()
             return frame
         end
         ns._TestForeverStyleAuraButton(button, {
-            width = 30, height = 25, withBar = false, withGlow = true,
+            width = 30,
+            height = 25,
+            withBar = false,
+            withGlow = true,
             glowGroupKey = "forever_buffs",
         })
         _G.CreateFrame = prevCreateFrame
@@ -4282,11 +4599,17 @@ local function RegisterSSTTests()
         end
         -- Registration order: first button's entry, then the second's.
         ns._TestForeverStyleAuraButton(raisingButton, {
-            width = 30, height = 25, withBar = true, withGlow = true,
+            width = 30,
+            height = 25,
+            withBar = true,
+            withGlow = true,
             glowGroupKey = "forever_buffs",
         })
         ns._TestForeverStyleAuraButton(workingButton, {
-            width = 30, height = 25, withBar = true, withGlow = true,
+            width = 30,
+            height = 25,
+            withBar = true,
+            withGlow = true,
             glowGroupKey = "forever_debuffs",
         })
         _G.CreateFrame = prevCreateFrame
@@ -4321,12 +4644,113 @@ local function RegisterSSTTests()
         local secretVal = {}
         ns.IsSecretValue = function(v) return v == secretVal end
         onEvent(ns.eventFrame, "PLAYER_SWING_RANGE_UPDATE", 2, secretVal, true)
-        AreEqual(ns.swingRangeCache and ns.swingRangeCache[2], nil, "secret swing range clears plain cache instead of storing secret")
+        AreEqual(ns.swingRangeCache and ns.swingRangeCache[2], nil,
+            "secret swing range clears plain cache instead of storing secret")
 
         ns.IsSecretValue = prevIsSecret
         ns.playerClass = prevClass
         ns.swingRangeCache = prevCache
         ns.UpdateHunterRangeHelperVisual = prevRefresh
+    end
+
+    function ForeverAura:StanceIcon_AspectOfThePackTriggersWarningGlow()
+        local state = ns.foreverAura
+        local prevClass = ns.playerClass
+        local prevNumForms = rawget(_G, "GetNumShapeshiftForms")
+        local prevFormInfo = rawget(_G, "GetShapeshiftFormInfo")
+        local prevStanceSlot = state.stanceSlot
+        local prevCheetahGlow = state.cheetahGlow
+        local prevCheetahGlowAnchor = state.cheetahGlowAnchor
+        local prevCache = {
+            bar = state.stanceIconBar,
+            size = state.stanceIconSize,
+            slotShown = state.stanceIconSlotShown,
+            texture = state.stanceIconTexture,
+            spellID = state.stanceIconSpellID,
+        }
+
+        ns.playerClass = "HUNTER"
+        local bar = { GetHeight = function() return 15 end }
+        state.stanceSlot = { IsShown = function() return true end }
+        _G.GetNumShapeshiftForms = function() return 1 end
+        _G.GetShapeshiftFormInfo = function()
+            return 136076, true, true, 13159 -- Aspect of the Pack
+        end
+        state.stanceIconBar = nil
+        ns.UpdateLeftStanceIcon(bar)
+        local packShown = state.cheetahGlow and state.cheetahGlow:IsShown() == true
+
+        _G.GetShapeshiftFormInfo = function()
+            return 136076, true, true, 13165 -- Aspect of the Hawk
+        end
+        ns.UpdateLeftStanceIcon(bar)
+        local hawkShown = state.cheetahGlow and state.cheetahGlow:IsShown() == true
+
+        if state.cheetahGlow and state.cheetahGlow.Hide then state.cheetahGlow:Hide() end
+        state.cheetahGlow = prevCheetahGlow
+        state.cheetahGlowAnchor = prevCheetahGlowAnchor
+        state.stanceSlot = prevStanceSlot
+        state.stanceIconBar = prevCache.bar
+        state.stanceIconSize = prevCache.size
+        state.stanceIconSlotShown = prevCache.slotShown
+        state.stanceIconTexture = prevCache.texture
+        state.stanceIconSpellID = prevCache.spellID
+        rawset(_G, "GetNumShapeshiftForms", prevNumForms)
+        rawset(_G, "GetShapeshiftFormInfo", prevFormInfo)
+        ns.playerClass = prevClass
+
+        IsTrue(packShown, "Aspect of the Pack (13159) must trigger warning glow")
+        IsFalse(hawkShown, "Aspect of the Hawk (13165) must clear warning glow")
+    end
+
+    function ForeverAura:EnergyTickBar_HiddenOnForever()
+        local db = SuperSwingTimerDB
+        Exists(db, "SuperSwingTimerDB must be initialized")
+        if not db then return end
+
+        local prevForever = ns.isForever
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevCombat = ns.playerInCombat
+        local prevShowRogueTick = db.showRogueEnergyTick
+        local prevShowSnD = db.showRogueSliceAndDice
+        local prevShowPower = db.showPowerBar
+        local prevShowBuffIcons = db.showRogueBuffIcons
+        local prevBuffCount = ns.activeBuffIconCount
+
+        ns.isForever = true
+        ns.playerClass, ns.classConfig = "ROGUE", ns.CLASS_CONFIG.ROGUE
+        ns.playerInCombat = true
+        db.showRogueEnergyTick = true
+        db.showRogueSliceAndDice = false
+        db.showPowerBar = false
+        db.showRogueBuffIcons = false
+        ns.activeBuffIconCount = 0
+        ns.casting = false
+        ns.channeling = false
+        ns.gcdActive = false
+        if ns.timers then
+            for _, slot in ipairs({ "mh", "oh", "ranged", "enemy" }) do
+                if ns.timers[slot] then ns.timers[slot].state = "idle" end
+            end
+        end
+
+        local activeOnForever = ns.HasActiveTimers()
+        if ns._Test and ns._Test.SetupRogue then ns._Test.SetupRogue() end
+        if ns.rogueEnergyTickBar then ns.rogueEnergyTickBar:SetAlpha(1) end
+        if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end
+        local rogueAlpha = ns.rogueEnergyTickBar and ns.rogueEnergyTickBar:GetAlpha() or 0
+
+        ns.isForever = prevForever
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+        ns.playerInCombat = prevCombat
+        db.showRogueEnergyTick = prevShowRogueTick
+        db.showRogueSliceAndDice = prevShowSnD
+        db.showPowerBar = prevShowPower
+        db.showRogueBuffIcons = prevShowBuffIcons
+        ns.activeBuffIconCount = prevBuffCount
+
+        IsFalse(activeOnForever == true, "Forever continuous energy must not pin update loop for 2s Rogue tick")
+        AreEqual(rogueAlpha, 0, "Rogue 2s energy tick bar must stay hidden on WoW Forever")
     end
 
     function Core:SetUpdateEnabled_DebouncesOnUpdateScript()
@@ -4395,9 +4819,13 @@ local function RegisterSSTTests()
         local mockBar = CreateFrame("StatusBar")
         local origShow = mockBar.Show
         mockBar.SetMinMaxValues = function() counts.minMax = counts.minMax + 1 end
-        mockBar.SetValue = function(_, v) counts.val = counts.val + 1; mockBar._lastPassedVal = v end
+        mockBar.SetValue = function(_, v)
+            counts.val = counts.val + 1; mockBar._lastPassedVal = v
+        end
         mockBar.SetStatusBarColor = function() counts.color = counts.color + 1 end
-        mockBar.Show = function(s) counts.show = counts.show + 1; return origShow(s) end
+        mockBar.Show = function(s)
+            counts.show = counts.show + 1; return origShow(s)
+        end
         local mockLabel = mockBar:CreateFontString(nil, "OVERLAY")
         mockLabel.SetText = function() counts.text = counts.text + 1 end
         mockLabel.SetFormattedText = function() counts.fmt = counts.fmt + 1 end
@@ -4499,7 +4927,8 @@ local function RegisterSSTTests()
         AreEqual(db.cooldownHudIconSize, 40, "v69 preserves custom cooldownHudIconSize")
         AreEqual(db.cooldownHudIconSpacing, 4, "v69 preserves custom cooldownHudIconSpacing")
         AreEqual(db.cooldownHudGap, 4, "v70 aligns untouched cooldownHudGap to 4px")
-        IsTrue(type(db.positions) == "table" and type(db.positions.cooldownHud) == "table", "v68 adds detached cooldownHud position")
+        IsTrue(type(db.positions) == "table" and type(db.positions.cooldownHud) == "table",
+            "v68 adds detached cooldownHud position")
 
         local v68Defaults = { version = 68, cooldownHudIconSize = 32, cooldownHudIconSpacing = 6, cooldownHudGap = 10 }
         ns.MigrateDB(v68Defaults)
@@ -4510,6 +4939,20 @@ local function RegisterSSTTests()
         local customGap = { version = 69, cooldownHudGap = 18 }
         ns.MigrateDB(customGap)
         AreEqual(customGap.cooldownHudGap, 18, "v70 preserves custom cooldownHudGap")
+    end
+
+    function Core:MigrateDB_V71_SeedsHunterTrapAndDeadzoneDefaults()
+        IsTrue(ns.DB_CURRENT_VERSION >= 71, "DB_CURRENT_VERSION bumped to >= 71")
+        local db = { version = 70 }
+        ns.MigrateDB(db)
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, "v70 migrates cleanly to v71")
+        AreEqual(db.showHunterTrapBar, true, "v71 seeds showHunterTrapBar = true")
+        AreEqual(db.hunterDeadzoneSound, false, "v71 seeds hunterDeadzoneSound = false")
+
+        local custom = { version = 70, showHunterTrapBar = false, hunterDeadzoneSound = true }
+        ns.MigrateDB(custom)
+        AreEqual(custom.showHunterTrapBar, false, "v71 preserves custom showHunterTrapBar")
+        AreEqual(custom.hunterDeadzoneSound, true, "v71 preserves custom hunterDeadzoneSound")
     end
 
     function CooldownHUD:HunterArcaneShotAndFlushSpacing()
@@ -4830,9 +5273,11 @@ local function RegisterSSTTests()
         local btn = st.buttons[1]
         AreEqual(ignoreGcdSeen, true, "Forever path queries GetSpellCooldownDuration with ignoreGCD=true")
         AreEqual(btn.cooldown:GetReverse(), false, "Forever Cooldown HUD preserves inverted swipe SetReverse(false)")
-        AreEqual(btn.cooldown._cdDurationObj, mockDurationObj, "passes DurationObject straight to SetCooldownFromDurationObject")
+        AreEqual(btn.cooldown._cdDurationObj, mockDurationObj,
+            "passes DurationObject straight to SetCooldownFromDurationObject")
         AreEqual(evalCurveArg, mockCurve, "evaluates curve directly on DurationObject")
-        AreEqual(btn.glowOverlay:GetAlpha(), secretAlpha, "secret curve alpha passed directly to SetAlpha without branching")
+        AreEqual(btn.glowOverlay:GetAlpha(), secretAlpha,
+            "secret curve alpha passed directly to SetAlpha without branching")
         IsTrue(#recordedPoints == 3 and recordedPoints[3].x > 5.0 and recordedPoints[2].y == 1,
             "step curve enables glow exclusively during (0, 5.01] seconds")
 
@@ -4859,8 +5304,12 @@ local function RegisterSSTTests()
         local bar = CreateFrame("StatusBar")
         local origClear = bar.ClearAllPoints
         local origPoint = bar.SetPoint
-        bar.ClearAllPoints = function(barSelf) calls.clear = calls.clear + 1; return origClear(barSelf) end
-        bar.SetPoint = function(barSelf, ...) calls.point = calls.point + 1; return origPoint(barSelf, ...) end
+        bar.ClearAllPoints = function(barSelf)
+            calls.clear = calls.clear + 1; return origClear(barSelf)
+        end
+        bar.SetPoint = function(barSelf, ...)
+            calls.point = calls.point + 1; return origPoint(barSelf, ...)
+        end
         ns.playerPowerBar = bar
 
         ns.UpdatePowerBarAnchor()
@@ -4937,7 +5386,8 @@ local function RegisterSSTTests()
         SetMockTime(1000.0)
         ns.UpdateCooldownHUD(true)
         st = ns.GetCooldownHUDState()
-        IsTrue(st.visibleCount >= 3, "preview mode populates representative class cooldown icons even before spells are learned")
+        IsTrue(st.visibleCount >= 3,
+            "preview mode populates representative class cooldown icons even before spells are learned")
 
         ns.barTestActive = prevTest
         ns.playerClass = prevClass
@@ -4948,6 +5398,143 @@ local function RegisterSSTTests()
         SuperSwingTimerDB.cooldownHudShowCategories = prevCats
         SuperSwingTimerDB.cooldownHudDisabledSpells = prevDis
         ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:ForeverSpells_IdleTickerSleep_And_ProcOverlay()
+        local db = SuperSwingTimerDB
+        Exists(db, "SuperSwingTimerDB must be initialized")
+        if not db then return end
+
+        local prevForever = ns.isForever
+        local prevTBC = ns.isTBC
+        local prevClass = ns.playerClass
+        local prevCSecrets = rawget(_G, "C_Secrets")
+        local prevCanSecrets = rawget(_G, "canaccesssecrets")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevSAO = rawget(_G, "C_SpellActivationOverlay")
+        local prevInCombat = ns.playerInCombat
+        local prevShowReady = db.cooldownHudShowReady
+
+        -- 1. Verify Forever Hunter & Shaman catalog additions
+        local hunterCat = ns._CooldownHUDTest.BuildClassCatalog("HUNTER")
+        local keys = {}
+        for _, entry in ipairs(hunterCat) do
+            keys[entry.key] = entry.spellIDs
+        end
+        for _, k in ipairs({ "strider_kick", "mongoose_bite", "counterattack", "summon_hawk", "volley", "immolation_trap", "explosive_trap", "frost_trap" }) do
+            Exists(keys[k], "Hunter CooldownHUD catalog must include " .. k)
+        end
+        local shamanCat = ns._CooldownHUDTest.BuildClassCatalog("SHAMAN")
+        local hasForeverFireNova = false
+        for _, entry in ipairs(shamanCat) do
+            if entry.key == "fire_nova" then
+                for _, id in ipairs(entry.spellIDs) do
+                    if id == 408341 then hasForeverFireNova = true end
+                end
+            end
+        end
+        IsTrue(hasForeverFireNova, "Shaman Fire Nova catalog must include Forever ID 408341")
+
+        -- 2. Secret mode with knownRealCd == nil and durObj == nil must not pin 20Hz ticker
+        ns.isForever = true
+        ns.isTBC = false
+        ns.playerClass = "HUNTER"
+        ns.playerInCombat = false
+        db.cooldownHudShowReady = true
+        _G.C_Secrets = {
+            ShouldCooldownsBeSecret = function() return true end,
+            ShouldSpellCooldownBeSecret = function() return true end,
+        }
+        _G.canaccesssecrets = function() return false end
+        _G.IsPlayerSpell = function(id) return id == 1495 end
+        _G.C_SpellBook = { IsSpellKnown = function(id) return id == 1495 end }
+        _G.C_Spell = {
+            GetSpellCooldownDuration = function() return nil end,
+            GetSpellCooldown = function() return nil end,
+            GetSpellCharges = function() return nil end,
+        }
+        local overlayed = false
+        _G.C_SpellActivationOverlay = {
+            IsSpellOverlayed = function(id) return overlayed and id == 1495 end,
+        }
+
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        IsFalse(st.tickerActive == true, "Forever secret mode with nil cdInfo and nil durObj must let 20Hz ticker sleep")
+
+        -- 3. Reactive proc overlay (e.g. Expose Prey -> Mongoose Bite) lights up glowOverlay
+        overlayed = true
+        ns.OnCooldownHUDEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+        st = ns.GetCooldownHUDState()
+        local btn = st.buttons[1]
+        Exists(btn, "Mongoose Bite HUD button must be visible")
+        AreEqual(btn.glowOverlay:GetAlpha(), 1, "Proc overlay must activate gold glow even when ready/nil durObj")
+
+        overlayed = false
+        ns.OnCooldownHUDEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+        AreEqual(btn.glowOverlay:GetAlpha(), 0, "Proc overlay hide must clear gold glow")
+
+        ns.isForever = prevForever
+        ns.isTBC = prevTBC
+        ns.playerClass = prevClass
+        ns.playerInCombat = prevInCombat
+        db.cooldownHudShowReady = prevShowReady
+        _G.C_Secrets = prevCSecrets
+        _G.canaccesssecrets = prevCanSecrets
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.C_Spell = prevCSpell
+        _G.C_SpellActivationOverlay = prevSAO
+        ns.RefreshCooldownHUD()
+    end
+
+    function CooldownHUD:ForeverClassCatalog_WarriorPaladinDruidRogue()
+        local prevForever = ns.isForever
+        local prevHasNative = ns.HasNativeSwingTimer
+        local prevCSwing = rawget(_G, "C_SwingTimer")
+        local prevEnum = rawget(_G, "Enum")
+
+        local function indexKeys(classToken)
+            local map = {}
+            for _, entry in ipairs(ns._CooldownHUDTest.BuildClassCatalog(classToken)) do
+                map[entry.key] = entry
+            end
+            return map
+        end
+
+        -- Forever flavor: Primal Bite (407995) replaces Skull Bash, plus Forever melee entries
+        ns.isForever = true
+        _G.C_SwingTimer = {}
+        _G.Enum = { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+        local war = indexKeys("WARRIOR")
+        local pal = indexKeys("PALADIN")
+        local rog = indexKeys("ROGUE")
+        local druForever = indexKeys("DRUID")
+
+        -- Non-Forever flavor: Skull Bash (407995) stays under utility, Primal Bite excluded
+        ns.isForever = false
+        _G.C_SwingTimer = nil
+        _G.Enum = nil
+        local druClassic = indexKeys("DRUID")
+
+        ns.isForever = prevForever
+        ns.HasNativeSwingTimer = prevHasNative
+        _G.C_SwingTimer = prevCSwing
+        _G.Enum = prevEnum
+
+        for _, k in ipairs({ "overpower", "victory_rush", "spearing_strike" }) do
+            Exists(war[k], "Warrior CooldownHUD catalog must include " .. k)
+        end
+        for _, k in ipairs({ "holy_strike", "holy_shock" }) do
+            Exists(pal[k], "Paladin CooldownHUD catalog must include " .. k)
+        end
+        Exists(rog["shank"], "Rogue CooldownHUD catalog must include shank")
+        Exists(druForever["primal_bite"], "Forever Druid catalog must include primal_bite (407995)")
+        IsFalse(druForever["skull_bash"] ~= nil, "Forever Druid catalog must exclude skull_bash")
+        Exists(druClassic["skull_bash"], "Non-Forever Druid catalog must keep skull_bash")
+        IsFalse(druClassic["primal_bite"] ~= nil, "Non-Forever Druid catalog must exclude primal_bite")
     end
 
     -- ========================================================
@@ -5108,7 +5695,9 @@ local function RegisterSSTTests()
         _G.IsPlayerSpell = function(id) return id == 31884 end
         _G.GetSpellCooldown = nil
         _G.C_Spell = {
-            GetSpellCooldownDuration = function() durationQueried = durationQueried + 1; return {} end,
+            GetSpellCooldownDuration = function()
+                durationQueried = durationQueried + 1; return {}
+            end,
             GetSpellCooldown = function() return { startTime = 990, duration = 20, isEnabled = true } end,
         }
         SetMockTime(1000.0)
@@ -5136,8 +5725,12 @@ local function RegisterSSTTests()
         }
         _G.canaccesssecrets = function() return false end
         _G.C_Spell = {
-            GetSpellCooldownDuration = function() durationQueried = durationQueried + 1; return {} end,
-            GetSpellChargeDuration = function() chargeDurQueried = chargeDurQueried + 1; return {} end,
+            GetSpellCooldownDuration = function()
+                durationQueried = durationQueried + 1; return {}
+            end,
+            GetSpellChargeDuration = function()
+                chargeDurQueried = chargeDurQueried + 1; return {}
+            end,
             GetSpellCooldown = function()
                 return { startTime = { secret = 1 }, duration = { secret = 2 }, isActive = singleIsActive, isOnGCD = false }
             end,
@@ -5190,9 +5783,11 @@ SlashCmdList["SSTTEST"] = function()
     if not WoWUnit then
         print("|cffff4444[SST] WoWUnit not installed.|r"); return
     end
-    local n = 0; for _, g in ipairs(WoWUnit.children) do if g.name and g.name:match("^SST%-") then
+    local n = 0; for _, g in ipairs(WoWUnit.children) do
+        if g.name and g.name:match("^SST%-") then
             g(); n = n + 1
-        end end
+        end
+    end
     print("|cff44ff44[SST] Ran " .. n .. " groups.|r")
 end
 

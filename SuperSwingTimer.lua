@@ -1262,6 +1262,17 @@ local function MigrateDB(targetDb)
                     db.cooldownHudGap = 4
                 end
             end
+        },
+        {
+            version = 71,
+            apply = function (db)
+                if db.showHunterTrapBar == nil then
+                    db.showHunterTrapBar = true
+                end
+                if db.hunterDeadzoneSound == nil then
+                    db.hunterDeadzoneSound = false
+                end
+            end
         }
     }
 
@@ -1282,7 +1293,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 70
+ns.DB_CURRENT_VERSION = 71
 
 -- ============================================================
 -- Initialization
@@ -1519,6 +1530,8 @@ local function RegisterEvents()
     RegisterOptionalEvent(frame, "PLAYER_TALENT_UPDATE")
     RegisterOptionalEvent(frame, "ACTIVE_TALENT_GROUP_CHANGED")
     RegisterOptionalEvent(frame, "RUNE_UPDATED")
+    RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+    RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 
     if cfg.melee then
         RegisterUnitEventSafe(frame, "UNIT_AURA", "player", "target")
@@ -1648,11 +1661,10 @@ frame:SetScript("OnEvent", function (_, event, ...)
         -- WoW Forever only (registered in RegisterEvents when ns.isForever):
         -- the restricted combat log is replaced by UNIT_COMBAT for swing
         -- resolution. The payload is (unitTarget, event, flagText, amount,
-        -- schoolMask) and `amount` is a secret value, so only the unit token
-        -- and the event tag are forwarded.
-        local unitTarget, combatEvent = ...
+        -- schoolMask) and `amount` is a secret value, so `amount` is skipped.
+        local unitTarget, combatEvent, flagText, _, schoolMask = ...
         if ns.HandleUnitCombat then
-            ns.HandleUnitCombat(unitTarget, combatEvent)
+            ns.HandleUnitCombat(unitTarget, combatEvent, flagText, schoolMask)
         end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         ns.HandleSpellcastSucceeded(...)
@@ -1880,6 +1892,10 @@ frame:SetScript("OnEvent", function (_, event, ...)
         local unit = ...
         if unit == "player" then
             ns.SyncRangedTimerSpeed(nil, true)
+        end
+    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if ns.OnCooldownHUDEvent then

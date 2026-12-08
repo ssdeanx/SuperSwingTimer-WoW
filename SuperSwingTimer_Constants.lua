@@ -56,7 +56,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.3.8"
+    return "v0.3.9"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -955,11 +955,17 @@ ns.HUNTER_MISDIRECTION_ID = 34477
 ns.HUNTER_MISDIRECTION_NAME = ns.GetSpellInfo(34477) or "Misdirection"
 -- Wing Clip (Hunter melee snare) — spell ID 2974 already defined for cast tracking
 ns.HUNTER_WING_CLIP_NAME = ns.GetSpellInfo(2974) or "Wing Clip"
--- Immolation Trap (Hunter fire trap debuff on target)
-ns.HUNTER_IMMOLATION_TRAP_IDS = { [13795] = true, [14302] = true }
+-- Immolation Trap (Hunter fire trap cast ranks 1-5 + DoT effect IDs)
+ns.HUNTER_IMMOLATION_TRAP_IDS = {
+    [13795] = true, [14302] = true, [14303] = true, [14304] = true, [14305] = true,
+    [13797] = true, [14298] = true, [14299] = true, [14300] = true, [14301] = true,
+}
 ns.HUNTER_IMMOLATION_TRAP_NAME = ns.GetSpellInfo(13795) or "Immolation Trap"
--- Explosive Trap (Hunter fire trap debuff on target)
-ns.HUNTER_EXPLOSIVE_TRAP_IDS = { [13813] = true, [14303] = true, [14304] = true, [14305] = true }
+-- Explosive Trap (Hunter fire trap cast ranks 1-3 + TBC rank 4 + DoT effect IDs)
+ns.HUNTER_EXPLOSIVE_TRAP_IDS = {
+    [13813] = true, [14316] = true, [14317] = true, [27025] = true,
+    [13812] = true, [14314] = true, [14315] = true, [27026] = true,
+}
 ns.HUNTER_EXPLOSIVE_TRAP_NAME = ns.GetSpellInfo(13813) or "Explosive Trap"
 -- Freezing Trap (Hunter CC trap debuff on target - Freezing Trap Effect)
 ns.HUNTER_FREEZING_TRAP_IDS = { [1499] = true, [14310] = true, [14311] = true, [3355] = true, [14308] = true, [14309] = true }
@@ -967,6 +973,14 @@ ns.HUNTER_FREEZING_TRAP_NAME = ns.GetSpellInfo(1499) or "Freezing Trap"
 -- Frost Trap (Hunter slow trap debuff on target)
 ns.HUNTER_FROST_TRAP_IDS = { [13809] = true, [13810] = true }
 ns.HUNTER_FROST_TRAP_NAME = ns.GetSpellInfo(13809) or "Frost Trap"
+-- Cast spell IDs for Hunter armed-trap classification (1 Fire + 1 Frost slot)
+ns.HUNTER_FIRE_TRAP_CAST_IDS = {
+    [13795] = true, [14302] = true, [14303] = true, [14304] = true, [14305] = true,
+    [13813] = true, [14316] = true, [14317] = true, [27025] = true,
+}
+ns.HUNTER_FROST_TRAP_CAST_IDS = {
+    [1499] = true, [14310] = true, [14311] = true, [13809] = true,
+}
 -- Sunder Armor (Warrior armor reduction debuff, stacks 1-5)
 ns.WARRIOR_SUNDER_ARMOR_IDS = { [7386] = true, [7405] = true, [8380] = true, [11596] = true, [11597] = true, [25225] = true }
 ns.WARRIOR_SUNDER_ARMOR_NAME = ns.GetSpellInfo(7386) or "Sunder Armor"
@@ -1569,6 +1583,8 @@ ns.DB_DEFAULTS = {
     showHunterExplosiveTrapBar = true,
     showHunterFreezingTrapBar = true,
     showHunterFrostTrapBar = true,
+    showHunterTrapBar = true,
+    hunterDeadzoneSound = false,
     showWarriorSunderArmorBar = true,
     showRogueExposeArmorBar = true,
     useClassColors = true,

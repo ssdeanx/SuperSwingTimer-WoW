@@ -325,16 +325,17 @@ function ns.HasActiveTimers()
         if ns.playerClass == "WARRIOR" and db and db.showWarriorShieldBlockBar ~= false then
             return true
         end
-        if ns.playerClass == "DRUID" and ns.IsDruidCatFormActive and ns.IsDruidCatFormActive() then
+        if ns.playerClass == "DRUID" and not ns.isForever and ns.IsDruidCatFormActive and ns.IsDruidCatFormActive() then
             if db and db.showDruidEnergyTickBar ~= false then
                 return true
             end
         end
         -- Rogue energy tick sweeps on a continuous 2.0s cycle and Slice and Dice
         -- on aura expiry, so both need the update loop alive even when no swing
-        -- timer, cast, or buff icon is running.
+        -- timer, cast, or buff icon is running. Forever uses continuous regen,
+        -- so the 2s energy tick does not pin the loop there.
         if ns.playerClass == "ROGUE" then
-            if db and db.showRogueEnergyTick ~= false then
+            if not ns.isForever and db and db.showRogueEnergyTick ~= false then
                 return true
             end
             if db and db.showRogueSliceAndDice ~= false then
@@ -369,6 +370,10 @@ function ns.HasActiveTimers()
                 return true
             end
         end
+    end
+
+    if ns.playerClass == "HUNTER" and ns.HasActiveHunterArmedTrap and ns.HasActiveHunterArmedTrap() then
+        return true
     end
 
     if ns.playerClass == "HUNTER" and ns.hunterCastActive and ns.hunterCastSpellId and ns.IsHunterCastSpell
@@ -1047,6 +1052,15 @@ end
 --  @param swingDuration (number) Weapon swing duration in seconds from the event
 --  @param swingType (number) Enum.PlayerSwingType value (0, 1, or 2)
 --  @return (nil)
+local function FlushPriorPendingLanding(slot, now)
+    local t = ns.timers and ns.timers[slot]
+    if t and t.landingPending and not t.landingFired
+        and t.lastSwing and (now - t.lastSwing) >= 0.15
+        and ns.FireSwingLanding then
+        ns.FireSwingLanding(slot)
+    end
+end
+
 function ns.HandlePlayerSwing(swingDuration, swingType)
     local duration = ns.SafeNumber(swingDuration)
     local sType = ns.SafeNumber(swingType)
@@ -1060,12 +1074,15 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
     local now = ns.GetAlignedTime()
 
     if sType == mhType then
+        FlushPriorPendingLanding("mh", now)
         ns.StartSwing("mh", nil, now, duration)
         ns.ScheduleSwingLanding("mh", now, duration)
     elseif sType == ohType then
+        FlushPriorPendingLanding("oh", now)
         ns.StartSwing("oh", nil, now, duration)
         ns.ScheduleSwingLanding("oh", now, duration)
     elseif sType == rangedType then
+        FlushPriorPendingLanding("ranged", now)
         if ns.StartRangedSwing(now, duration) then
             local rangedTimer = ns.timers and ns.timers.ranged
             if rangedTimer then
@@ -1545,7 +1562,6 @@ ns.UNIT_COMBAT_MELEE_EVENTS = {
     DODGE = true,
     PARRY = true,
     BLOCK = true,
-    RESIST = true,
     IMMUNE = true,
     ABSORB = true,
 }
@@ -1553,41 +1569,61 @@ ns.UNIT_COMBAT_MELEE_EVENTS = {
 -- How far ahead of its scheduled instant a pending landing may be resolved by a
 -- UNIT_COMBAT result. Keeps a spell hit on the target (which also arrives as
 -- WOUND combat text) from resolving a swing that only just started.
-local UNIT_COMBAT_LANDING_WINDOW = 0.35
+local UNIT_COMBAT_BASE_WINDOW = 0.15
+local UNIT_COMBAT_MAX_WINDOW = 0.35
 
 --- Resolve a melee swing from WoW Forever's UNIT_COMBAT event.
---  A "target" combat-text result means the player's own swing resolved, so the
---  landing already pending for that swing fires now. Resolving is idempotent
+--  A "target" physical combat-text result means the player's own swing resolved,
+--  so the closest due pending melee landing fires now. Resolving is idempotent
 --  (FireSwingLanding refuses a landing that already fired), so CLEU, this event
 --  and the timed fallback can never double-fire the same swing.
 --  Incoming damage ("player") is deliberately ignored: Forever suppresses live
 --  enemy-swing target tracking while the combat log is restricted.
 --  @param unitTarget (string) unit the combat text belongs to
 --  @param combatEvent (string) outcome tag, for example WOUND or PARRY
+--  @param _flagText (string|nil) optional combat flag text (unused)
+--  @param schoolMask (number|nil) optional combat school mask (1 or 0 for physical)
 --  @return (nil)
 --  @see ns.FireSwingLanding, ns.UpdatePendingSwingLandings
-function ns.HandleUnitCombat(unitTarget, combatEvent)
-    local unit, tag = ns.Scrub(unitTarget, combatEvent)
+function ns.HandleUnitCombat(unitTarget, combatEvent, _flagText, schoolMask)
+    local unit, tag, rawMask = ns.Scrub(unitTarget, combatEvent, schoolMask)
     if unit ~= "target" or type(tag) ~= "string" then
         return
     end
     if not ns.UNIT_COMBAT_MELEE_EVENTS[tag] then
         return
     end
+    if rawMask ~= nil then
+        local mask = ns.SafeNumber(rawMask)
+        if mask ~= nil and mask ~= 0 and mask ~= 1 then
+            return
+        end
+    end
     if not (ns.FireSwingLanding and ns.timers) then
         return
     end
     local now = ns.GetAlignedTime()
+    local latency = ns.SafeNumber(ns.cachedLatency) or 0
+    local window = math.min(UNIT_COMBAT_MAX_WINDOW, UNIT_COMBAT_BASE_WINDOW + math.max(0, latency))
+    local bestSlot = nil
+    local bestDelta = nil
     for i = 1, #SWING_LANDING_SLOTS do
         local slot = SWING_LANDING_SLOTS[i]
         if slot ~= "ranged" then
             local t = ns.timers[slot]
             if t and t.landingPending and not t.landingFired
                 and t.landingExpectedAt
-                and now + UNIT_COMBAT_LANDING_WINDOW >= t.landingExpectedAt then
-                ns.FireSwingLanding(slot)
+                and now + window >= t.landingExpectedAt then
+                local delta = math.abs(now - t.landingExpectedAt)
+                if not bestDelta or delta < bestDelta then
+                    bestDelta = delta
+                    bestSlot = slot
+                end
             end
         end
+    end
+    if bestSlot then
+        ns.FireSwingLanding(bestSlot)
     end
 end
 

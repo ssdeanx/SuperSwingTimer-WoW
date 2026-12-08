@@ -549,8 +549,10 @@ ns.FOREVER_DEBUFF_SPELLS = {
         -- Wing Clip: Forever ranks 2/3 are 14267/14268.
         2974, 14267, 14268,
         5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068,         -- Concussion Shot
-        13795, 14302,                                                  -- Immolation Trap
-        13813, 14303, 14304, 14305,                                    -- Explosive Trap
+        13795, 14302, 14303, 14304, 14305,                            -- Immolation Trap cast r1-r5
+        13797, 14298, 14299, 14300, 14301,                            -- Immolation Trap Effect r1-r5
+        13813, 14316, 14317,                                          -- Explosive Trap cast r1-r3
+        13812, 14314, 14315,                                          -- Explosive Trap Effect r1-r3
         1499, 14310, 14311, 3355, 14308, 14309,                        -- Freezing Trap
         13809, 13810,                                                  -- Frost Trap
         -- Hunter's Mark: Forever ranks 1-4 are 1130/14323/14324/14325 (120 s).
@@ -2000,10 +2002,10 @@ local function EnsureCheetahGlow()
     return glow
 end
 
---- Show or hide the cheetah glow for the active stance spell ID.
+--- Show or hide the cheetah/pack daze-warning glow for the active stance spell ID.
 --  @param spellID (number|nil) resolved active stance spell ID, or nil
 local function UpdateCheetahGlow(spellID)
-    if spellID ~= 5118 then -- Aspect of the Cheetah
+    if spellID ~= 5118 and spellID ~= 13159 then -- Aspect of the Cheetah / Pack
         local glow = ns.foreverAura.cheetahGlow
         if glow and glow.Hide then
             glow:Hide()
