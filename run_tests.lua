@@ -36,13 +36,17 @@ _G.GetTime = function() return nowSec end
 _G.GetTimePreciseSec = function() return nowSec end
 -- Deterministic clock control for tests: SetMockTime / AdvanceMockTime move the
 -- same nowSec the WoW API mocks read. No sleeps, no os.clock in test bodies.
-_G.SetMockTime = function(t) nowSec = t end
-_G.AdvanceMockTime = function(dt) nowSec = nowSec + dt return nowSec end
-_G.GetMockTime = function() return nowSec end
+local function SetMockTime(t) nowSec = t end
+local function AdvanceMockTime(dt) nowSec = nowSec + dt return nowSec end
+local function GetMockTime() return nowSec end
+_G.SetMockTime = SetMockTime
+_G.AdvanceMockTime = AdvanceMockTime
+_G.GetMockTime = GetMockTime
 _G.UnitClass = function(u) return "Hunter", "HUNTER" end
 _G.UnitName = function(u) return "Player" end
 _G.UnitGUID = function(u) return "Player-001" end
-_G.GetPlayerGUID = function() return "Player-001" end
+local function GetPlayerGUID() return "Player-001" end
+_G.GetPlayerGUID = GetPlayerGUID
 _G.UnitExists = function(u) return true end
 _G.UnitIsDead = function(u) return false end
 _G.UnitCanAttack = function(u1, u2) return false end
@@ -56,9 +60,12 @@ _G.InCombatLockdown = function() return false end
 _G.UnitAffectingCombat = function(u) return false end
 _G.GetNetStats = function() return 0, 0, 45, 45 end
 _G.GetSpellInfo = function(id)
+    -- Real legacy tuple: (name, rank, icon, powerCost, isFunnel, powerType,
+    -- castTimeMS, minRange, maxRange, spellID). The previous mock put
+    -- castTimeMs at slot 4 (powerCost), encoding a production bug as truth.
     local castTimeMs = 1500
     if id == 403 then castTimeMs = 2000 end
-    return "Spell-" .. tostring(id), "", "Interface\\Icons\\INV_Misc_QuestionMark", castTimeMs, 0, 30, id
+    return "Spell-" .. tostring(id), "", "Interface\\Icons\\INV_Misc_QuestionMark", 0, 0, 30, castTimeMs, 0, 0, id
 end
 _G.GetItemInfo = function(id) return "Item-" .. tostring(id) end
 _G.GetInventoryItemLink = function(u, slot) return nil end
@@ -107,7 +114,7 @@ _G.WOW_PROJECT_MISTS_CLASSIC = 19
 _G.WOW_PROJECT_ID = _G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
-        if field == "Version" then return "v0.3.9" end
+        if field == "Version" then return "v0.4.0" end
         if field == "Title" then return "Super Swing Timer" end
         return nil
     end,

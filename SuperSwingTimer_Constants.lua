@@ -26,13 +26,14 @@ end
 --  @return (number) Current time in seconds, aligned to the GetTime() domain
 --  @usage local now = ns.GetAlignedTime()
 --  @see ns.RefreshLatencyCache
-function ns.GetAlignedTime()
+local function GetAlignedTime()
     if GetTimePreciseSec and GetTime then
         return GetTimePreciseSec() + EnsurePreciseClockOffset()
     end
 
     return GetTime and GetTime() or 0
 end
+ns.GetAlignedTime = GetAlignedTime
 
 --- Return the addon version from TOC metadata, with a static fallback.
 --  Using the TOC as the single source prevents the settings panel from
@@ -56,7 +57,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.3.9"
+    return "v0.4.0"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -1517,6 +1518,90 @@ ns.CLASS_CONFIG = {
 }
 
 -- ============================================================
+-- Class Utility spells (long buffs: shouts, blessings, party buffs)
+-- ============================================================
+-- ONE list drives both surfaces: the Classic scan row (ClassMods generic
+-- utility context) and the Forever native utility container (7200s cap).
+-- These are long/timed class buffs that must NEVER sit in the short proc
+-- rows: Battle/Commanding Shout, blessings, Mark of the Wild, Thorns,
+-- caster self-buffs. Entries the Forever stance slot already owns
+-- (Hunter Aspects, Shaman Shields) are flagged foreverExclude so the
+-- native container does not double-show them; the Classic row has no
+-- stance slot, so it still paints them there.
+-- Entry shape matches the tracked-icon engine:
+--   { spellId = <base>, name = <localized name>, label = <short>,
+--     altSpellIds = { [rankId] = true, ... }, foreverExclude = <bool?> }
+-- Forever-only rank IDs are harmless no-ops on Classic scans (and vice
+-- versa); caster ladder IDs are best-effort pending in-client verification.
+ns.CLASS_UTILITY_SPELLS = {
+    WARRIOR = {
+        { spellId = 6673, name = "Battle Shout", label = "BS",
+          altSpellIds = { [5242] = true, [6192] = true, [6193] = true, [11549] = true, [11550] = true, [11551] = true, [25289] = true, [30357] = true } },
+        { spellId = 469, name = "Commanding Shout", label = "CS",
+          altSpellIds = { [470] = true, [474] = true, [475] = true, [676] = true, [3411] = true, [11752] = true, [12964] = true, [12965] = true, [20480] = true, [20481] = true, [25261] = true, [25264] = true, [47440] = true, [403215] = true } },
+        { spellId = 1328548, name = "Oath of Light", label = "OATH" },
+    },
+    PALADIN = {
+        { spellId = 19740, name = "Blessing of Might", label = "BOM",
+          altSpellIds = { [19834] = true, [19835] = true, [19836] = true, [19837] = true, [19838] = true, [25291] = true, [25782] = true, [25916] = true } },
+        { spellId = 19742, name = "Blessing of Wisdom", label = "BOW",
+          altSpellIds = { [19850] = true, [19853] = true, [19854] = true, [25290] = true, [25894] = true, [25918] = true } },
+        { spellId = 20217, name = "Blessing of Kings", label = "BOK",
+          altSpellIds = { [25898] = true } },
+        { spellId = 25780, name = "Righteous Fury", label = "RF",
+          altSpellIds = { [407627] = true } },
+        { spellId = 7294, name = "Retribution Aura", label = "RET",
+          altSpellIds = { [8990] = true, [10298] = true, [10299] = true, [10300] = true, [10301] = true, [13008] = true } },
+        { spellId = 1328548, name = "Oath of Light", label = "OATH" },
+    },
+    DRUID = {
+        { spellId = 1126, name = "Mark of the Wild", label = "MOTW",
+          altSpellIds = { [5232] = true, [5234] = true, [6756] = true, [8907] = true, [9884] = true, [9885] = true, [21849] = true, [21850] = true } },
+        { spellId = 467, name = "Thorns", label = "THORNS",
+          altSpellIds = { [782] = true, [1075] = true, [8914] = true, [9756] = true, [9910] = true } },
+    },
+    HUNTER = {
+        { spellId = 13165, name = "Aspect of the Hawk", label = "HAWK", foreverExclude = true,
+          altSpellIds = { [14318] = true, [14319] = true, [14320] = true, [14321] = true, [14322] = true, [25296] = true, [27044] = true } },
+        { spellId = 19506, name = "Trueshot Aura", label = "TS" },
+    },
+    SHAMAN = {
+        { spellId = 324, name = "Lightning Shield", label = "LS", foreverExclude = true,
+          altSpellIds = { [325] = true, [905] = true, [945] = true, [8134] = true, [10431] = true, [10432] = true } },
+        { spellId = 52127, name = "Water Shield", label = "WS", foreverExclude = true },
+    },
+    PRIEST = {
+        { spellId = 588, name = "Inner Fire", label = "IF",
+          altSpellIds = { [34430] = true, [34433] = true, [1006] = true, [10952] = true, [10953] = true, [10954] = true, [10955] = true, [10956] = true, [10957] = true, [10958] = true, [10959] = true } },
+        { spellId = 1243, name = "Power Word: Fortitude", label = "FORT",
+          altSpellIds = { [1244] = true, [9750] = true, [10707] = true, [10708] = true, [10709] = true, [10710] = true, [10711] = true, [10712] = true, [10713] = true, [10714] = true, [10715] = true, [10716] = true, [10717] = true, [10718] = true, [10719] = true, [10938] = true, [25389] = true, [25390] = true, [25391] = true, [25392] = true, [25393] = true, [25394] = true, [25395] = true } },
+    },
+    MAGE = {
+        { spellId = 168, name = "Frost Armor", label = "FROST",
+          altSpellIds = { [7302] = true, [7320] = true, [10219] = true, [10220] = true, [27124] = true, [27125] = true } },
+        { spellId = 7307, name = "Ice Armor", label = "ICE",
+          altSpellIds = { [10219] = true, [10220] = true, [27124] = true, [27125] = true } },
+        { spellId = 6117, name = "Mage Armor", label = "MAGE",
+          altSpellIds = { [22782] = true, [22783] = true, [22784] = true } },
+        { spellId = 30482, name = "Molten Armor", label = "MOLTEN",
+          altSpellIds = { [30483] = true, [30484] = true, [30485] = true } },
+    },
+    WARLOCK = {
+        { spellId = 696, name = "Demon Skin", label = "DSKIN",
+          altSpellIds = { [699] = true, [702] = true, [705] = true, [10843] = true, [10844] = true, [10845] = true, [10846] = true, [10847] = true, [10848] = true, [10849] = true, [10850] = true, [10851] = true, [10852] = true, [10853] = true, [10854] = true, [10855] = true, [10856] = true, [25328] = true, [25329] = true } },
+        { spellId = 687, name = "Demon Armor", label = "DARMOR",
+          altSpellIds = { [7060] = true, [7644] = true, [7980] = true, [10860] = true, [10861] = true, [10862] = true, [10863] = true, [10864] = true, [11735] = true, [11736] = true, [11737] = true, [11738] = true, [18660] = true, [18661] = true, [18662] = true, [18663] = true, [25227] = true, [25228] = true, [25229] = true, [25230] = true, [25231] = true } },
+        { spellId = 9782, name = "Fel Armor", label = "FEL",
+          altSpellIds = { [18501] = true, [18502] = true, [18503] = true, [18504] = true, [18505] = true, [18506] = true, [25234] = true, [25235] = true, [25236] = true, [25237] = true, [25238] = true, [25239] = true, [25240] = true } },
+    },
+    DEATHKNIGHT = {
+        { spellId = 48263, name = "Frost Presence", label = "FROST" },
+        { spellId = 48266, name = "Blood Presence", label = "BLOOD" },
+        { spellId = 48265, name = "Unholy Presence", label = "UNHOLY" },
+    },
+}
+
+-- ============================================================
 -- SavedVariables defaults
 -- ============================================================
 ns.DB_DEFAULTS = {
@@ -1530,6 +1615,19 @@ ns.DB_DEFAULTS = {
     showRogueSinisterAssist = true,
     showRogueEnergyTick = true,
     showRogueComboPoints = true,
+    showDruidComboPoints = true,
+    comboPointStyle = "segments",
+    showUtilityIcons = true,
+    utilityIconSize = 25,
+    showEnchantIcons = true,
+    showProcAlerts = true,
+    showTotemIcons = true,
+    showRoguePoolTint = true,
+    showDruidShredCountdown = true,
+    showBarEntryFade = true,
+    showGenericCastBar = false,
+    procAlertScale = 1,
+    showDKRunes = true,
     showRogueSliceAndDice = true,
     showWeaveAssist = true,
     showPaladinSealColor = true,
@@ -1549,6 +1647,7 @@ ns.DB_DEFAULTS = {
     showWarriorRageProtection = true,
     showWarriorShieldBlockBar = true,
     showSwingFlash = true,
+    swingFlashDuration = 0.15,
     hideBlizzardSwingBars = true,
     showForeverDebuffIcons = true,
     showForeverStanceIcon = true,
@@ -1584,6 +1683,7 @@ ns.DB_DEFAULTS = {
     showHunterFreezingTrapBar = true,
     showHunterFrostTrapBar = true,
     showHunterTrapBar = true,
+    showTrapUtilityIcons = true,
     hunterDeadzoneSound = false,
     showWarriorSunderArmorBar = true,
     showRogueExposeArmorBar = true,
@@ -1650,6 +1750,13 @@ ns.DB_DEFAULTS = {
     cooldownHudIconSpacing = 0,
     cooldownHudGap = 4,
     cooldownHudMaxPerRow = 8,
+    cooldownHudSplitUtility = false,
+    cooldownHudVisibility = "always",
+    cooldownHudFontScale = 1,
+    cooldownHudManaTint = true,
+    cooldownHudRangeTint = true,
+    showGCDMarkers = true,
+    showPowerCostSeg = false,
     cooldownHudShowReady = true,
     cooldownHudShowGlow = true,
     cooldownHudGlowSeconds = 5,
@@ -1683,6 +1790,7 @@ ns.DB_DEFAULTS = {
         druidEnergyTick = { r = 1.0, g = 0.82, b = 0.18, a = 1 },
         rogueEnergyTotal = { r = 0.98, g = 0.90, b = 0.24, a = 0.9 },
         rogueComboPoints = { r = 1.0, g = 0.18, b = 0.12, a = 0.95 },
+    druidComboPoints = { r = 1.0, g = 0.82, b = 0.18, a = 0.95 },
         rogueSliceAndDice = { r = 0.95, g = 0.82, b = 0.22, a = 0.95 },
         sealTwist = { r = 1, g = 0, b = 0, a = 0.35 },
         -- Per-seal colors for seal-based MH bar tinting.

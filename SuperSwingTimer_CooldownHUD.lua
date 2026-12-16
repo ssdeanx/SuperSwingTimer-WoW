@@ -33,15 +33,61 @@ local DEFAULT_FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- Ordered by combat/rotational importance. Only spells actually
 -- known by the player (rank & override deduplicated) are shown.
 -- ============================================================
+-- Ported from SwedgeTimer utility_hud RACIAL_SLOTS (DB2-verified Forever
+-- ids; CLASSIC buckets byte-identical). Race gating is by spell-known
+-- resolution (unlearned racials never paint), matching Swedge's outcome
+-- without an explicit race-token merge. Forever-only actives carry
+-- foreverOnly so they can never resolve on Classic clients; the Eureka!
+-- variants are class-locked exactly as Swedge ships them (Warrior/Rogue
+-- Forever primaries; no Classic Eureka exists).
 local SHARED_RACIAL_CATALOG = {
-    { key = "blood_fury",       name = "Blood Fury",          category = "offensive", spellIDs = { 20572, 33697, 33702 } },
-    { key = "berserking",       name = "Berserking",          category = "offensive", spellIDs = { 26297, 20554 } },
+    { key = "blood_fury",       name = "Blood Fury",          category = "offensive", spellIDs = { 20572, 33697, 33702, 23234 } },
+    { key = "berserking",       name = "Berserking",          category = "offensive", spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
     { key = "arcane_torrent",   name = "Arcane Torrent",      category = "utility",   spellIDs = { 28730, 25046, 50613 } },
     { key = "war_stomp",        name = "War Stomp",           category = "utility",   spellIDs = { 20549 } },
     { key = "stoneform",        name = "Stoneform",           category = "defensive", spellIDs = { 20594 } },
     { key = "will_of_forsaken", name = "Will of the Forsaken", category = "defensive", spellIDs = { 7744 } },
     { key = "escape_artist",    name = "Escape Artist",       category = "utility",   spellIDs = { 20589 } },
     { key = "gift_of_naaru",    name = "Gift of the Naaru",   category = "defensive", spellIDs = { 28880 } },
+    { key = "perception",         name = "Perception",          category = "utility",   spellIDs = { 20600 } },
+    { key = "shadowmeld",         name = "Shadowmeld",          category = "defensive", spellIDs = { 20580, 58984 } },
+    { key = "eureka_warrior",     name = "Eureka!",             category = "offensive", foreverOnly = true, classes = { WARRIOR = true }, spellIDs = { 1259813 } },
+    { key = "eureka_rogue",       name = "Eureka!",             category = "offensive", foreverOnly = true, classes = { ROGUE = true }, spellIDs = { 1259812 } },
+    { key = "elunes_light",       name = "Elune's Light",       category = "defensive", foreverOnly = true, spellIDs = { 1259799 } },
+    { key = "will_to_survive",    name = "Will to Survive",     category = "defensive", foreverOnly = true, spellIDs = { 1259718 } },
+    { key = "read_leyline",       name = "Read Leyline",        category = "utility",   foreverOnly = true, spellIDs = { 1259705 } },
+    { key = "skysight",           name = "Skysight",            category = "utility",   foreverOnly = true, spellIDs = { 1259686 } },
+    { key = "walk_on_air",        name = "Walk on Air",         category = "utility",   foreverOnly = true, spellIDs = { 1259416 } },
+}
+
+-- Item slots (trinkets + consumables), ported from SwedgeTimer's shipped
+-- tables (utility_hud CONSUMABLE_SLOTS, DB2/audit-verified per family).
+-- CLASSIC buckets are deliberately EMPTY skeletons: no classic-family item
+-- ID is cited in either addon's research, and a wrong ID must hide the
+-- slot (fail-closed), never show a wrong item. Probe GetItemInfo in-client
+-- on Era before filling CLASSIC. Resolution is live: trinkets show only
+-- when equipped, consumables only when carried (weakest-first ladder).
+local SHARED_ITEM_CATALOG = {
+    { key = "trinket1", name = "Trinket 1", category = "offensive", kind = "item", invSlot = 13 },
+    { key = "trinket2", name = "Trinket 2", category = "offensive", kind = "item", invSlot = 14 },
+    { key = "consumable_healing_potion", name = "Healing Potion", category = "defensive", kind = "item",
+        items = { FOREVER = { 118, 858, 929, 1710, 3928, 13446 }, TBC = { 22797 }, CLASSIC = {} } },
+    { key = "consumable_dps_potion", name = "DPS Potion", category = "offensive", kind = "item",
+        itemsByClass = {
+            WARRIOR = { FOREVER = { 5631, 5633, 13442 }, TBC = { 22838, 22849 }, CLASSIC = {} },
+            ROGUE   = { FOREVER = { 250938, 250939, 250940, 250941, 250942, 250943 }, TBC = { 22838 }, CLASSIC = {} },
+            HUNTER  = { FOREVER = { 250938, 250939, 250940, 250941, 250942, 250943 }, TBC = { 22838 }, CLASSIC = {} },
+            PALADIN = { FOREVER = { 250937 }, TBC = { 22838, 22849 }, CLASSIC = {} },
+            SHAMAN  = { FOREVER = { 250937 }, TBC = { 22838, 22839 }, CLASSIC = {} },
+            DRUID   = { FOREVER = { 5631, 5633, 13442, 250937 }, TBC = { 22838, 22849 }, CLASSIC = {} },
+        } },
+    { key = "consumable_healthstone", name = "Healthstone", category = "defensive", kind = "item",
+        items = { FOREVER = { 9421 }, TBC = { 22105, 22788 }, CLASSIC = {} } },
+    { key = "consumable_thistle_tea", name = "Thistle Tea", category = "utility", kind = "item",
+        classes = { ROGUE = true },
+        itemsByClass = {
+            ROGUE = { FOREVER = { 7676 }, TBC = {}, CLASSIC = {} },
+        } },
 }
 
 local CLASS_COOLDOWN_CATALOG = {
@@ -54,7 +100,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
         { key = "quick_strike",       name = "Quick Strike",         category = "offensive", spellIDs = { 429765 } },
         { key = "overpower",          name = "Overpower",            category = "offensive", spellIDs = { 7384, 7887, 11584, 11585 } },
-        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927, 34428 } },
         { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "offensive", spellIDs = { 12292 } },
         { key = "recklessness",       name = "Recklessness",         category = "offensive", spellIDs = { 1719 } },
@@ -63,6 +109,8 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bloodrage",          name = "Bloodrage",            category = "offensive", spellIDs = { 2687 } },
         { key = "thunder_clap",       name = "Thunder Clap",         category = "utility",   spellIDs = { 6343, 8198, 8204, 8205, 11580, 11581, 25264 } },
         { key = "pummel",             name = "Pummel",               category = "utility",   spellIDs = { 6552, 6554 } },
+        { key = "taunt",              name = "Taunt",                category = "utility",   spellIDs = { 355 } },
+        { key = "challenging_shout",  name = "Challenging Shout",    category = "utility",   spellIDs = { 1161 } },
         { key = "intercept",          name = "Intercept",            category = "utility",   spellIDs = { 20252, 20616, 20617, 25272, 25275 } },
         { key = "berserker_rage",     name = "Berserker Rage",       category = "utility",   spellIDs = { 18499 } },
         { key = "shield_block",       name = "Shield Block",         category = "defensive", spellIDs = { 2565 } },
@@ -92,6 +140,9 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "divine_protection",  name = "Divine Protection",    category = "defensive", spellIDs = { 498, 5573 } },
         { key = "divine_shield",      name = "Divine Shield",        category = "defensive", spellIDs = { 642, 1020 } },
         { key = "lay_on_hands",       name = "Lay on Hands",         category = "defensive", spellIDs = { 633, 2800, 10310, 27154 } },
+        { key = "blessing_sacrifice", name = "Blessing of Sacrifice", category = "defensive", spellIDs = { 6940, 20729 } },
+        { key = "divine_favor",       name = "Divine Favor",          category = "offensive", spellIDs = { 20216 } },
+        { key = "repentance",         name = "Repentance",            category = "utility",   spellIDs = { 20066 } },
     },
     SHAMAN = {
         { key = "stormstrike",        name = "Stormstrike",          category = "offensive", spellIDs = { 17364 } },
@@ -110,6 +161,10 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "grounding_totem",    name = "Grounding Totem",      category = "utility",   spellIDs = { 8177 } },
         { key = "natures_swiftness",  name = "Nature's Swiftness",   category = "defensive", spellIDs = { 16188 } },
         { key = "earth_elemental",    name = "Earth Elemental Totem", category = "defensive", spellIDs = { 2062 } },
+        { key = "tremor_totem",       name = "Tremor Totem",          category = "utility",   spellIDs = { 8143 } },
+        { key = "mana_tide",          name = "Mana Tide Totem",       category = "offensive", spellIDs = { 16190, 17354, 17359 } },
+        { key = "totemic_recall",     name = "Totemic Recall",        category = "utility",   spellIDs = { 36936 } },
+        { key = "earthbind_totem",    name = "Earthbind Totem",       category = "utility",   spellIDs = { 2484 } },
     },
     HUNTER = {
         { key = "kill_command",       name = "Kill Command",         category = "offensive", spellIDs = { 34026 } },
@@ -138,6 +193,9 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "disengage",          name = "Disengage",            category = "defensive", spellIDs = { 781, 14272, 14273, 27015 } },
         { key = "feign_death",        name = "Feign Death",          category = "defensive", spellIDs = { 5384 } },
         { key = "deterrence",         name = "Deterrence",           category = "defensive", spellIDs = { 19263 } },
+        { key = "deadly_aspects",     name = "Deadly Aspects",       category = "offensive", spellIDs = { 19552 } },
+        { key = "tranquilizing_shot", name = "Tranquilizing Shot",   category = "utility",   spellIDs = { 19801 } },
+        { key = "flare",              name = "Flare",                category = "utility",   spellIDs = { 1543 } },
     },
     ROGUE = {
         { key = "adrenaline_rush",    name = "Adrenaline Rush",      category = "offensive", spellIDs = { 13750 } },
@@ -154,6 +212,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "kidney_shot",        name = "Kidney Shot",          category = "utility",   spellIDs = { 408, 8643 } },
         { key = "shadowstep",         name = "Shadowstep",           category = "utility",   spellIDs = { 36554, 400016 } },
         { key = "blind",              name = "Blind",                category = "utility",   spellIDs = { 2094 } },
+        { key = "gouge",              name = "Gouge",                category = "utility",   spellIDs = { 1776 } },
         { key = "sprint",             name = "Sprint",               category = "defensive", spellIDs = { 2983, 8696, 11305 } },
         { key = "evasion",            name = "Evasion",              category = "defensive", spellIDs = { 5277, 26669 } },
         { key = "vanish",             name = "Vanish",               category = "defensive", spellIDs = { 1856, 1857, 26889 } },
@@ -173,8 +232,12 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bash",               name = "Bash",                 category = "utility",   spellIDs = { 5211, 6798, 8983 } },
         { key = "dash",               name = "Dash",                 category = "defensive", spellIDs = { 1850, 9821 } },
         { key = "barkskin",           name = "Barkskin",             category = "defensive", spellIDs = { 22812 } },
-        { key = "frenzied_regen",     name = "Frenzied Regen",       category = "defensive", spellIDs = { 22842 } },
+        { key = "frenzied_regen",     name = "Frenzied Regen",       category = "defensive", spellIDs = { 22842, 22895, 22896 } },
         { key = "survival_instincts", name = "Survival Instincts",   category = "defensive", spellIDs = { 61336, 408005 } },
+        { key = "rebirth",            name = "Rebirth",               category = "defensive", spellIDs = { 20484, 20707, 20708, 20709, 20710, 20711, 25298, 20739, 20742, 20747, 20748 } },
+        { key = "challenging_roar",   name = "Challenging Roar",      category = "utility",   spellIDs = { 5209 } },
+        { key = "growl",              name = "Growl",                 category = "utility",   spellIDs = { 6795 } },
+        { key = "natures_swiftness",  name = "Nature's Swiftness",    category = "offensive", spellIDs = { 17116 } },
     },
     MAGE = {
         { key = "fire_blast",         name = "Fire Blast",           category = "offensive", spellIDs = { 2136, 2137, 2138, 8412, 8413, 10197, 10199, 27078, 27079 } },
@@ -239,6 +302,7 @@ local CLASS_COOLDOWN_CATALOG = {
 
 ---One icon in the class cooldowns HUD.
 ---@class SSTCooldownHUDButton : Frame
+---@field _entryCategory string
 ---@field border table<string, Texture> 1px hairline rim textures.
 ---@field icon Texture Spell icon art with the Blizzard bevel cropped off.
 ---@field cooldown SSTCooldownHUDSwipe Inverted cooldown swipe (dark -> light).
@@ -485,6 +549,7 @@ local function BuildClassCatalog(classToken)
         for _, entry in ipairs(list) do
             local allowed = not (entry.foreverOnly and not isForever)
                 and not (entry.excludeForever and isForever)
+                and (type(entry.classes) ~= "table" or (type(token) == "string" and entry.classes[token] == true))
             if allowed and entry.key and not seenKeys[entry.key] then
                 seenKeys[entry.key] = true
                 out[#out + 1] = entry
@@ -493,6 +558,7 @@ local function BuildClassCatalog(classToken)
     end
     appendList(token and CLASS_COOLDOWN_CATALOG[token])
     appendList(SHARED_RACIAL_CATALOG)
+    appendList(SHARED_ITEM_CATALOG)
     return out
 end
 
@@ -505,6 +571,7 @@ function ns.GetCooldownHUDCatalogForClass(classToken)
             key = entry.key,
             name = (knownId and ResolveSpellName(knownId)) or entry.name,
             category = entry.category or "offensive",
+            kind = entry.kind,
             knownSpellId = knownId,
             previewSpellId = knownId or (entry.spellIDs and entry.spellIDs[1]),
             isKnown = knownId ~= nil,
@@ -866,7 +933,7 @@ end
 
 --- Lay out visible buttons symmetrically centered per row below the container TOP.
 -- E.g. 3 icons -> [-step, 0, +step]; 5 icons with maxPerRow=4 -> row 1 centered (4), row 2 centered (1).
-local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force)
+local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force, splitUtility)
     local f = EnsureHUDContainer()
     local count = #buttons
     local sizePx = Scale(math_max(16, math_min(64, tonumber(iconSize) or 25)))
@@ -887,13 +954,52 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         return
     end
 
-    local rows = math_ceil(count / perRow)
-    local maxCols = math_min(count, perRow)
-    local containerW = maxCols * sizePx + (maxCols - 1) * gapPx
-    local containerH = rows * sizePx + (rows - 1) * gapPx
+    -- Split mode: defensive/utility buttons form their own group to the
+    -- right of the offensive row (SwedgeTimer utility-HUD separation).
+    -- Buttons stay children of hudFrame (frames do not clip), positioned
+    -- with a center offset; the container grows to include the group.
+    local mainButtons = buttons
+    local utilityButtons = nil
+    if splitUtility then
+        local categories = {}
+        for i = 1, count do
+            categories[i] = buttons[i]._entryCategory
+        end
+        local mainIdx, utilIdx = ns.PartitionCooldownButtons(categories, true)
+        mainButtons = {}
+        for _, idx in ipairs(mainIdx) do
+            mainButtons[#mainButtons + 1] = buttons[idx]
+        end
+        if #utilIdx > 0 then
+            utilityButtons = {}
+            for _, idx in ipairs(utilIdx) do
+                utilityButtons[#utilityButtons + 1] = buttons[idx]
+            end
+        end
+    end
+
+    local function groupMetrics(list)
+        local n = #list
+        local rows = math_ceil(n / perRow)
+        local maxCols = math_min(n, perRow)
+        local w = maxCols * sizePx + (maxCols - 1) * gapPx
+        local h = rows * sizePx + (rows - 1) * gapPx
+        return rows, w, h
+    end
+    local _, mainW, mainH = groupMetrics(mainButtons)
+    local utilRows, utilW, utilH = 0, 0, 0
+    if utilityButtons then
+        utilRows, utilW, utilH = groupMetrics(utilityButtons)
+    end
+    local splitGapPx = Scale(72)
+    -- Container stays main-group sized (anchors center the offensive row
+    -- under the bars); the utility group extends beyond the frame's right
+    -- edge (frames do not clip children), i.e. right of the swing bars.
+    local containerW = mainW
+    local containerH = math_max(mainH, utilH)
 
     -- Include ordered spellIDs in layout signature so visible list changes reflow smoothly
-    local parts = { count, perRow, math_floor(sizePx * 10), math_floor(gapPx * 10) }
+    local parts = { count, perRow, math_floor(sizePx * 10), math_floor(gapPx * 10), splitUtility and 1 or 0 }
     for i = 1, count do
         parts[#parts + 1] = buttons[i]._entryKey or buttons[i]._spellID or i
     end
@@ -905,31 +1011,350 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
 
     f:SetSize(containerW, containerH)
     local fontPath = (ns.GetDefaultFont and ns.GetDefaultFont()) or "Fonts\\FRIZQT__.TTF"
-    local numFontSize = math_max(8, math_floor(sizePx * 0.36 + 0.5))
-    local chgFontSize = math_max(8, math_floor(sizePx * 0.28 + 0.5))
+    local fontScale = 1
+    do
+        local layoutDb = GetDB()
+        local scaled = layoutDb and ns.SafeNumber(layoutDb.cooldownHudFontScale) or nil
+        if scaled ~= nil and scaled > 0 then fontScale = scaled end
+    end
+    local numFontSize = math_max(8, math_floor(sizePx * 0.36 * fontScale + 0.5))
+    local chgFontSize = math_max(8, math_floor(sizePx * 0.28 * fontScale + 0.5))
 
-    for rowIdx = 0, rows - 1 do
-        local startIdx = rowIdx * perRow + 1
-        local endIdx = math_min(count, startIdx + perRow - 1)
-        local rowCount = endIdx - startIdx + 1
-        local rowWidth = rowCount * sizePx + (rowCount - 1) * gapPx
-        local startX = -rowWidth / 2 + sizePx / 2
-        local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx)
+    local function layoutGroup(list, centerX)
+        local n = #list
+        local rows = math_ceil(n / perRow)
+        for rowIdx = 0, rows - 1 do
+            local startIdx = rowIdx * perRow + 1
+            local endIdx = math_min(n, startIdx + perRow - 1)
+            local rowCount = endIdx - startIdx + 1
+            local rowWidth = rowCount * sizePx + (rowCount - 1) * gapPx
+            local startX = centerX - rowWidth / 2 + sizePx / 2
+            local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx)
 
-        for colIdx = 0, rowCount - 1 do
-            local btn = buttons[startIdx + colIdx]
-            local xOffset = startX + colIdx * (sizePx + gapPx)
-            btn:SetSize(sizePx, sizePx)
-            btn:ClearAllPoints()
-            btn:SetPoint("CENTER", f, "TOP", xOffset, yOffset)
-            if btn.countText and btn.countText.SetFont then
-                btn.countText:SetFont(fontPath, numFontSize, "OUTLINE")
-            end
-            if btn.chargesText and btn.chargesText.SetFont then
-                btn.chargesText:SetFont(fontPath, chgFontSize, "OUTLINE")
+            for colIdx = 0, rowCount - 1 do
+                local btn = list[startIdx + colIdx]
+                local xOffset = startX + colIdx * (sizePx + gapPx)
+                btn:SetSize(sizePx, sizePx)
+                btn:ClearAllPoints()
+                btn:SetPoint("CENTER", f, "TOP", xOffset, yOffset)
+                if btn.countText and btn.countText.SetFont then
+                    btn.countText:SetFont(fontPath, numFontSize, "OUTLINE")
+                end
+                if btn.chargesText and btn.chargesText.SetFont then
+                    btn.chargesText:SetFont(fontPath, chgFontSize, "OUTLINE")
+                end
             end
         end
     end
+
+    if utilityButtons then
+        -- Main group stays centered on the container; utility group sits
+        -- right of the swing bars, starting one gap past the main width.
+        layoutGroup(mainButtons, 0)
+        layoutGroup(utilityButtons, mainW / 2 + splitGapPx + utilW / 2)
+    else
+        layoutGroup(mainButtons, 0)
+    end
+end
+
+-- ============================================================
+-- Item Entry Resolution (trinkets + consumables)
+-- ============================================================
+-- All era-critical globals below are MCP-verified callable on every SST
+-- client (GetInventoryItemCooldown / GetInventoryItemTexture exist on
+-- Era, Anniversary, Titanforge-lineage and WoW Forever). Every read is
+-- pcall'd and SafeNumber-gated: a secret or missing read fails closed
+-- (slot hidden or ready face), never a guessed cooldown.
+
+--- Pure consumable slot state classification (SwedgeTimer
+--- compute_item_known / paint_item_slot semantics): first carried wins,
+--- else first live cooldown, else unknown when any read was unreadable,
+--- else hidden. Reads are pre-probed { count, startTime, duration,
+--- readable } entries in ladder order.
+--- @return (string|nil) "carried" | "cooldown" | "unknown" | nil
+--- @return (number|nil) index of the winning read
+function ns.ClassifyConsumableStates(reads)
+    if type(reads) ~= "table" then return nil, nil end
+    local firstCooldownIdx = nil
+    local anyUnknown = false
+    for i = 1, #reads do
+        local read = reads[i]
+        if type(read) == "table" then
+            if read.count == nil or read.readable ~= true then
+                anyUnknown = true
+            end
+            if type(read.count) == "number" and read.count > 0 then
+                return "carried", i
+            end
+            if firstCooldownIdx == nil and read.readable == true
+                and type(read.startTime) == "number" and read.startTime > 0
+                and type(read.duration) == "number" and read.duration > 1.51 then
+                firstCooldownIdx = i
+            end
+        end
+    end
+    if firstCooldownIdx ~= nil then
+        return "cooldown", firstCooldownIdx
+    end
+    if anyUnknown then
+        return "unknown", 1
+    end
+    return nil, nil
+end
+
+--- Pure split-mode partition: indices of buttons whose category belongs
+--- to the utility group (defensive/utility) when split is on.
+--- @return table main indices
+--- @return table utility indices
+function ns.PartitionCooldownButtons(categories, splitOn)
+    local mainIdx, utilIdx = {}, {}
+    if type(categories) ~= "table" then return mainIdx, utilIdx end
+    for i = 1, #categories do
+        local cat = categories[i]
+        if splitOn and (cat == "defensive" or cat == "utility") then
+            utilIdx[#utilIdx + 1] = i
+        else
+            mainIdx[#mainIdx + 1] = i
+        end
+    end
+    return mainIdx, utilIdx
+end
+
+local function GetItemFamilyBucket()
+    if ns.isForever == true then return "FOREVER" end
+    if ns.IsForeverClient and ns.IsForeverClient() then return "FOREVER" end
+    if ns.isTBC == true then return "TBC" end
+    return "CLASSIC"
+end
+
+local function ResolveItemTexture(itemID)
+    if type(itemID) ~= "number" then return nil end
+    local cItem = rawget(_G, "C_Item")
+    if type(cItem) == "table" and type(cItem.GetItemInfo) == "function" then
+        local ok, info = pcall(cItem.GetItemInfo, itemID)
+        if ok and type(info) == "table" and info.iconFileID ~= nil then
+            return info.iconFileID
+        end
+    end
+    local getInfo = rawget(_G, "GetItemInfo")
+    if type(getInfo) == "function" then
+        local ok, _, _, _, _, _, _, _, _, icon = pcall(getInfo, itemID)
+        if ok and icon ~= nil then return icon end
+    end
+    return nil
+end
+
+local function GetItemCarriedCount(itemID)
+    local cItem = rawget(_G, "C_Item")
+    if type(cItem) == "table" and type(cItem.GetItemCount) == "function" then
+        local ok, value = pcall(cItem.GetItemCount, itemID)
+        if ok then
+            local count = ns.SafeNumber(value)
+            if count ~= nil then return count end
+        end
+    end
+    local container = rawget(_G, "C_Container")
+    if type(container) == "table" and type(container.GetItemCount) == "function" then
+        local ok, value = pcall(container.GetItemCount, itemID)
+        if ok then
+            local count = ns.SafeNumber(value)
+            if count ~= nil then return count end
+        end
+    end
+    local legacy = rawget(_G, "GetItemCount")
+    if type(legacy) == "function" then
+        local ok, value = pcall(legacy, itemID)
+        if ok then return ns.SafeNumber(value) end
+    end
+    return nil
+end
+
+local function GetItemSlotCooldown(invSlot)
+    -- Returns (startTime, duration, readable); unreadable (secret) reads
+    -- readable=false so trinkets paint the grey unknown face, not ready.
+    local fn = rawget(_G, "GetInventoryItemCooldown")
+    if type(fn) ~= "function" then return 0, 0, false end
+    local ok, startTime, duration = pcall(fn, "player", invSlot)
+    if not ok then return 0, 0, false end
+    local startNum = ns.SafeNumber(startTime)
+    local durNum = ns.SafeNumber(duration)
+    if startNum == nil or durNum == nil then return 0, 0, false end
+    return startNum, durNum, true
+end
+
+local function GetBagItemCooldown(itemID)
+    -- Returns (startTime, duration, readable). Unreadable numbers (secret
+    -- on Forever, API absent) read readable=false so the paint path can
+    -- show the grey unknown face instead of fabricating "ready".
+    local legacy = rawget(_G, "GetItemCooldown")
+    if type(legacy) ~= "function" then return 0, 0, false end
+    local ok, startTime, duration = pcall(legacy, itemID)
+    if not ok then return 0, 0, false end
+    local startNum = ns.SafeNumber(startTime)
+    local durNum = ns.SafeNumber(duration)
+    if startNum == nil or durNum == nil then return 0, 0, false end
+    return startNum, durNum, true
+end
+
+local function ResolveLiveItem(entry)
+    if type(entry) ~= "table" then return nil end
+    if type(entry.invSlot) == "number" then
+        local invSlot = entry.invSlot
+        local linkFn = rawget(_G, "GetInventoryItemLink")
+        local link = nil
+        if type(linkFn) == "function" then
+            local ok, value = pcall(linkFn, "player", invSlot)
+            if ok then link = value end
+        end
+        if type(link) ~= "string" then return nil end
+        local texture = nil
+        local texFn = rawget(_G, "GetInventoryItemTexture")
+        if type(texFn) == "function" then
+            local ok, value = pcall(texFn, "player", invSlot)
+            if ok then texture = value end
+        end
+        local itemID = tonumber(string.match(link, "item:(%d+)"))
+        if texture == nil and itemID ~= nil then
+            texture = ResolveItemTexture(itemID)
+        end
+        if texture == nil then return nil end
+        local startTime, duration, readable = GetItemSlotCooldown(invSlot)
+        return {
+            state = "carried", itemID = itemID, texture = texture, count = 0,
+            startTime = startTime, duration = duration, restricted = not readable,
+        }
+    end
+    local ids = nil
+    local bucket = GetItemFamilyBucket()
+    if type(entry.itemsByClass) == "table" then
+        local classEntry = type(ns.playerClass) == "string" and entry.itemsByClass[ns.playerClass] or nil
+        if type(classEntry) == "table" then
+            ids = classEntry[bucket]
+        end
+    elseif type(entry.items) == "table" then
+        ids = entry.items[bucket]
+    end
+    if type(ids) ~= "table" then return nil end
+    -- Probe every ladder entry, then classify with the pure state machine
+    -- (carried > live cooldown > unknown > hidden; weakest-first order).
+    local reads = {}
+    for i = 1, #ids do
+        local startTime, duration, readable = GetBagItemCooldown(ids[i])
+        reads[i] = {
+            count = GetItemCarriedCount(ids[i]),
+            startTime = startTime,
+            duration = duration,
+            readable = readable,
+        }
+    end
+    local state, winIdx = ns.ClassifyConsumableStates(reads)
+    if state == nil or type(winIdx) ~= "number" then return nil end
+    local winRead = reads[winIdx]
+    local winId = ids[winIdx]
+    local texture = ResolveItemTexture(state == "unknown" and ids[1] or winId)
+    if texture == nil then return nil end
+    if state == "carried" then
+        return {
+            state = "carried", itemID = winId, texture = texture,
+            count = winRead.count, startTime = winRead.startTime, duration = winRead.duration,
+            restricted = winRead.readable ~= true,
+        }
+    elseif state == "cooldown" then
+        return {
+            state = "cooldown", itemID = winId, texture = texture,
+            count = 0, startTime = winRead.startTime, duration = winRead.duration,
+            restricted = false,
+        }
+    end
+    return { state = "unknown", itemID = ids[1], texture = texture, count = 0, startTime = 0, duration = 0, restricted = true }
+end
+
+-- Forward declaration: UpdateItemButton/UpdateHawkButton (above its
+-- definition) call the classic-path glow painter; without this they would
+-- resolve to a nil global at runtime.
+local SetClassicGlowState
+
+local function UpdateItemButton(btn, entry, db, now)
+    local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
+    local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
+    local showNumbers = (db.cooldownHudShowNumbers ~= false)
+    local resolved = ResolveLiveItem(entry)
+    if resolved == nil then
+        return false, false
+    end
+    if btn.icon and btn._lastTex ~= resolved.texture then
+        btn._lastTex = resolved.texture
+        btn.icon:SetTexture(resolved.texture or DEFAULT_FALLBACK_ICON)
+    end
+    ConfigureCooldownSwipe(btn.cooldown, showNumbers)
+    -- Unknown face (Swedge paint_item_slot): restricted/unreadable reads
+    -- paint desaturated with no cooldown, never a fabricated ready state.
+    if resolved.state == "unknown" or resolved.restricted == true then
+        if btn.icon and btn.icon.SetDesaturated then
+            btn.icon:SetDesaturated(true)
+            btn._desatActive = true
+        end
+        if btn.cooldown and btn.cooldown.Clear then btn.cooldown:Clear() end
+        if btn.countText then btn.countText:Hide() end
+        SetClassicGlowState(btn, false)
+        return true, false
+    end
+    if btn._desatActive and btn.icon and btn.icon.SetDesaturated then
+        btn.icon:SetDesaturated(false)
+        btn._desatActive = false
+    end
+    local remaining = 0
+    if resolved.duration ~= nil and resolved.duration > 0 then
+        remaining = math_max((resolved.startTime or 0) + resolved.duration - now, 0)
+        if btn.cooldown and btn.cooldown.SetCooldown then
+            btn.cooldown:SetCooldown(resolved.startTime or 0, resolved.duration, 1)
+        end
+    elseif btn.cooldown and btn.cooldown.Clear then
+        btn.cooldown:Clear()
+    end
+    if btn.countText then
+        if resolved.count ~= nil and resolved.count > 1 then
+            btn.countText:SetText(tostring(resolved.count))
+            btn.countText:Show()
+        else
+            btn.countText:Hide()
+        end
+    end
+    SetClassicGlowState(btn, glowEnabled and remaining > 0 and remaining <= glowSec)
+    return true, remaining > 0
+end
+
+-- Summon Hawk paint (SwedgeTimer utility_hud paint_live_slot hawk branch):
+-- active-hawk count as the icon count text (gold at 2), duration sweep
+-- from the soonest hawk's start over the 18s hawk duration.
+local function UpdateHawkButton(btn, db, now)
+    if not ns.GetHunterHawkCount then return false, false end
+    local count, remaining, startT, dur = ns.GetHunterHawkCount()
+    if not count or count == 0 then return false, false end
+    local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
+    local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
+    local showNumbers = (db.cooldownHudShowNumbers ~= false)
+    ConfigureCooldownSwipe(btn.cooldown, showNumbers)
+    if remaining ~= nil and remaining > 0 and startT ~= nil and dur ~= nil and dur > 0 then
+        if btn.cooldown and btn.cooldown.SetCooldown then
+            btn.cooldown:SetCooldown(startT, dur, 1)
+        end
+    elseif btn.cooldown and btn.cooldown.Clear then
+        btn.cooldown:Clear()
+    end
+    if btn.countText then
+        btn.countText:SetText(tostring(count))
+        if btn.countText.SetTextColor then
+            if count >= 2 then
+                btn.countText:SetTextColor(1.0, 0.90, 0.30, 1)
+            else
+                btn.countText:SetTextColor(1, 1, 1, 1)
+            end
+        end
+        btn.countText:Show()
+    end
+    SetClassicGlowState(btn, glowEnabled and remaining ~= nil and remaining > 0 and remaining <= glowSec)
+    return true, remaining ~= nil and remaining > 0
 end
 
 -- ============================================================
@@ -952,8 +1377,24 @@ function ns.RebuildKnownCooldowns()
         local catEnabled = (cats[entry.category or "offensive"] ~= false)
         local spellEnabled = (disabled[entry.key] ~= true)
         if catEnabled and spellEnabled then
+            if entry.kind == "item" then
+                local resolved = ResolveLiveItem(entry)
+                if resolved and not seenNames[entry.key] then
+                    seenNames[entry.key] = true
+                    knownEntries[#knownEntries + 1] = {
+                        key = entry.key,
+                        name = entry.name,
+                        category = entry.category or "offensive",
+                        kind = "item",
+                        invSlot = entry.invSlot,
+                        items = entry.items,
+                        itemsByClass = entry.itemsByClass,
+                        texture = resolved.texture,
+                    }
+                end
+            end
             local knownId = ResolveKnownEntrySpellID(entry)
-            if knownId then
+            if knownId and entry.kind ~= "item" then
                 local resolvedName = ResolveSpellName(knownId) or entry.name
                 if not seenNames[resolvedName] then
                     seenNames[resolvedName] = true
@@ -996,7 +1437,7 @@ local function IsSpellProcOverlayed(spellID)
     return false
 end
 
-local function SetClassicGlowState(btn, shouldGlow)
+SetClassicGlowState = function(btn, shouldGlow)
     local target = (shouldGlow == true)
     if btn._glowActive ~= target then
         btn._glowActive = target
@@ -1018,6 +1459,9 @@ local function ClearButtonVisuals(btn)
         btn.cooldown:SetCooldown(0, 0)
     end
     SetClassicGlowState(btn, false)
+    if btn.icon and btn.icon.SetVertexColor then
+        btn.icon:SetVertexColor(1, 1, 1, 1)
+    end
     if btn._desatActive and btn.icon and btn.icon.SetDesaturated then
         btn.icon:SetDesaturated(false)
         btn._desatActive = false
@@ -1348,7 +1792,7 @@ local function BuildPreviewEntries(db)
     local cats = db.cooldownHudShowCategories or {}
     local disabled = db.cooldownHudDisabledSpells or {}
     for _, entry in ipairs(catalog) do
-        if not seenKeys[entry.key] and cats[entry.category or "offensive"] ~= false and disabled[entry.key] ~= true then
+        if entry.kind ~= "item" and not seenKeys[entry.key] and cats[entry.category or "offensive"] ~= false and disabled[entry.key] ~= true then
             local sid = entry.spellIDs and entry.spellIDs[1]
             out[#out + 1] = {
                 key = entry.key,
@@ -1462,6 +1906,59 @@ function ns.SetCooldownHUDMoveOverlay(show)
     end
 end
 
+
+-- Resource/range icon tints (SwedgeTimer hud paint parity): blue when the
+-- spell cannot be afforded, red when the target is out of range (resource
+-- wins, matching Swedge's mana-first priority). Every read is pcall'd and
+-- type-checked: a secret or missing answer leaves the icon untinted,
+-- never wrongly tinted.
+local function ApplyButtonResourceTints(btn, entry, db)
+    if not btn or not btn.icon or type(entry) ~= "table" or entry.spellID == nil then
+        return
+    end
+    local tintR, tintG, tintB = 1, 1, 1
+    local tinted = false
+    if db.cooldownHudManaTint ~= false then
+        local usableFn = rawget(_G, "IsSpellUsable")
+        if type(usableFn) == "function" then
+            local ok, _, notEnough = pcall(usableFn, entry.spellID)
+            -- Boolean tests on secret values error in tainted code.
+            if ok and not (ns.IsSecretValue and ns.IsSecretValue(notEnough))
+                and notEnough == true then
+                tintR, tintG, tintB = 0.5, 0.5, 1.0
+                tinted = true
+            end
+        end
+    end
+    if not tinted and db.cooldownHudRangeTint ~= false then
+        local existsFn = rawget(_G, "UnitExists")
+        local canAttackFn = rawget(_G, "UnitCanAttack")
+        local hasTarget = false
+        if type(existsFn) == "function" and type(canAttackFn) == "function" then
+            local okEx, exists = pcall(existsFn, "target")
+            local okCa, canAttack = false, false
+            if okEx and exists == true then
+                okCa, canAttack = pcall(canAttackFn, "player", "target")
+            end
+            hasTarget = okEx and exists == true and okCa and canAttack == true
+        end
+        if hasTarget then
+            local rangeFn = rawget(_G, "IsSpellInRange")
+            if type(rangeFn) == "function" then
+                local ok, inRange = pcall(rangeFn, entry.spellID, "target")
+                if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
+                    and inRange == false then
+                    tintR, tintG, tintB = 1.0, 0.25, 0.25
+                    tinted = true
+                end
+            end
+        end
+    end
+    if btn.icon.SetVertexColor then
+        btn.icon:SetVertexColor(tintR, tintG, tintB, 1)
+    end
+end
+
 function ns.UpdateCooldownHUD(force)
     local db = GetDB()
     local f = EnsureHUDContainer()
@@ -1502,6 +1999,7 @@ function ns.UpdateCooldownHUD(force)
     for idx, entry in ipairs(entries) do
         local btn = EnsureButtonSlot(idx)
         btn._entryKey = entry.key
+        btn._entryCategory = entry.category
         btn._spellID = entry.spellID
         if btn.icon and btn._lastTex ~= entry.texture then
             btn._lastTex = entry.texture
@@ -1511,6 +2009,10 @@ function ns.UpdateCooldownHUD(force)
         local shouldShow, onCd
         if previewActive then
             shouldShow, onCd = UpdateButtonPreview(btn, idx, db, now)
+        elseif entry.kind == "item" then
+            shouldShow, onCd = UpdateItemButton(btn, entry, db, now)
+        elseif entry.key == "summon_hawk" and ns.GetHunterHawkCount and ns.GetHunterHawkCount() > 0 then
+            shouldShow, onCd = UpdateHawkButton(btn, db, now)
         elseif IsSpellSecret(entry.spellID) then
             shouldShow, onCd = UpdateButtonSecret(btn, entry.spellID, db, now)
         else
@@ -1522,6 +2024,9 @@ function ns.UpdateCooldownHUD(force)
         end
 
         if shouldShow then
+            if entry.kind ~= "item" and entry.key ~= "summon_hawk" then
+                ApplyButtonResourceTints(btn, entry, db)
+            end
             visibleButtons[#visibleButtons + 1] = btn
             btn:Show()
         else
@@ -1535,7 +2040,22 @@ function ns.UpdateCooldownHUD(force)
         buttonPool[i]:Hide()
     end
 
-    local hideOoc = (db.cooldownHudHideOoc == true) and not inCombat and not previewActive and not moveActive and not anyCooldownActive
+    -- Visibility cycle: always / combat / combat-or-target. Legacy
+    -- cooldownHudHideOoc=true still maps to combat-only when the cycle
+    -- key is at its default (v73 seeds the cycle from it as well).
+    local visMode = db.cooldownHudVisibility or "always"
+    local visHide = false
+    if visMode == "combat" or (visMode == "always" and db.cooldownHudHideOoc == true) then
+        visHide = not inCombat
+    elseif visMode == "combat_target" and not inCombat then
+        local okEx, exists = pcall(UnitExists, "target")
+        local okCa, canAttack = false, false
+        if okEx and exists == true and type(UnitCanAttack) == "function" then
+            okCa, canAttack = pcall(UnitCanAttack, "player", "target")
+        end
+        visHide = not (okEx and exists == true and okCa and canAttack == true)
+    end
+    local hideOoc = visHide and not previewActive and not moveActive and not anyCooldownActive
     if #visibleButtons == 0 or hideOoc then
         f:Hide()
         SetHUDTickerEnabled(previewActive or (inCombat and ShouldUseSecretCooldowns()))
@@ -1549,7 +2069,8 @@ function ns.UpdateCooldownHUD(force)
         hudIconSize,
         hudIconSpacing,
         db.cooldownHudMaxPerRow or 8,
-        force
+        force,
+        db.cooldownHudSplitUtility == true
     )
 
     local oocAlpha = tonumber(db.cooldownHudOocAlpha)
@@ -1572,6 +2093,7 @@ function ns.OnCooldownHUDEvent(event)
     local now = GetCurrentTime()
     if event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "PLAYER_TALENT_UPDATE"
         or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "RUNE_UPDATED"
+        or event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED"
         or event == "PLAYER_ENTERING_WORLD" then
         ns.RebuildKnownCooldowns()
         if event == "PLAYER_ENTERING_WORLD" then
@@ -1579,6 +2101,7 @@ function ns.OnCooldownHUDEvent(event)
         end
         ns.UpdateCooldownHUD(true)
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_CHARGES"
+        or event == "ACTIONBAR_UPDATE_COOLDOWN"
         or event == "UNIT_SPELLCAST_SUCCEEDED" or event == "PLAYER_REGEN_DISABLED"
         or event == "PLAYER_REGEN_ENABLED" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
         or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then

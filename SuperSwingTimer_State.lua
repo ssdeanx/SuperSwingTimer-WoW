@@ -163,7 +163,7 @@ end
 --  callers to provide a cached value when the API is unavailable.
 --  @param fallbackState (boolean|nil) Optional cached auto-repeat state
 --  @return (boolean) true if auto-repeat is active
-function ns.IsHunterAutoRepeatActive(fallbackState)
+local function IsHunterAutoRepeatActive(fallbackState)
     if ns.playerClass ~= "HUNTER" then
         return false
     end
@@ -215,6 +215,8 @@ function ns.IsHunterAutoRepeatActive(fallbackState)
     ns.hunterAutoRepeatActive = autoRepeatActive == true
     return ns.hunterAutoRepeatActive
 end
+ns.IsHunterAutoRepeatActive = IsHunterAutoRepeatActive
+
 
 function ns.IsHunterRangedPinnedByMovement(now)
     if ns.playerClass ~= "HUNTER" or ns.isMoving ~= true then
@@ -283,10 +285,10 @@ local ClearHunterCastState
 --  Returns true initially (before first scan completes) to ensure clean bootstrap.
 --  @return (boolean) true if active buff icons are rendered
 function ns.HasActiveBuffIcons()
-    if ns.activeBuffIconCount == nil then
+    if ns.activeBuffIconCount == nil and ns.activeUtilityIconCount == nil then
         return true
     end
-    return ns.activeBuffIconCount > 0
+    return (ns.activeBuffIconCount or 0) > 0 or (ns.activeUtilityIconCount or 0) > 0
 end
 
 --- Returns true if any swing timer, cast, or channel is currently active.
@@ -748,6 +750,20 @@ end
 
 local SPEED_CHECK_INTERVAL = 0.10
 
+-- Swing-source observability counters (diag only; never read for logic).
+-- payloadRejects: PLAYER_SWING arrived with an unreadable duration.
+-- speedFallbacks: a swing started without a native duration (equipped /
+-- cached speed used). speedReadKeeps: throttled speed sync skipped while
+-- a native PLAYER_SWING duration was authoritative.
+ns.swingSourceStats = { payloadRejects = 0, speedFallbacks = 0, speedReadKeeps = 0 }
+
+local function BumpSwingStat(field)
+    local stats = ns.swingSourceStats
+    if type(stats) == "table" and type(stats[field]) == "number" then
+        stats[field] = stats[field] + 1
+    end
+end
+
 --- Throttled sync of melee swing speed to the player's current
 --  weapon speed. Used to detect and apply haste changes mid-swing.
 --  @param slot (string) "mh", "oh", or "enemy"
@@ -765,6 +781,7 @@ function ns.SyncMeleeTimerSpeed(slot, now, force)
     -- While a native PLAYER_SWING duration is authoritative for the current
     -- cycle, do not overwrite it from UnitAttackSpeed mid-swing.
     if t.nativeSwingUntil and now < t.nativeSwingUntil then
+        BumpSwingStat("speedReadKeeps")
         return
     end
 
@@ -794,6 +811,7 @@ function ns.SyncRangedTimerSpeed(now, force)
 
     -- Native PLAYER_SWING duration wins for the current ranged cycle.
     if t.nativeSwingUntil and now < t.nativeSwingUntil then
+        BumpSwingStat("speedReadKeeps")
         return
     end
 
@@ -907,6 +925,9 @@ function ns.StartSwing(slot, _, startTime, explicitDuration)
         speed = (enemySpeed and enemySpeed > 0) and enemySpeed or ((t.speed and t.speed > 0) and t.speed or 2.0)
         t.lastSwing = now
     else
+        if not explicitSpeed then
+            BumpSwingStat("speedFallbacks")
+        end
         local mhSpeed, ohSpeed = UnitAttackSpeed("player")
         mhSpeed = ns.SafeNumber(mhSpeed)
         ohSpeed = ns.SafeNumber(ohSpeed)
@@ -1065,6 +1086,11 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
     local duration = ns.SafeNumber(swingDuration)
     local sType = ns.SafeNumber(swingType)
     if not sType then return end
+    if duration == nil then
+        -- Secret/malformed PLAYER_SWING duration: the swing still starts
+        -- from equipped speed (StartSwing fallback), counted for diag.
+        BumpSwingStat("payloadRejects")
+    end
 
     local enumTbl = rawget(_G, "Enum")
     local swingEnum = enumTbl and enumTbl.PlayerSwingType
@@ -1090,6 +1116,38 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
             end
             ns.lastPlayerSwingAt = now
             ns.ScheduleSwingLanding("ranged", now, duration)
+        end
+    end
+end
+
+--- WEAPON_SLOT_CHANGED restart: Blizzard resets the swing cycle on weapon
+--- swap at the newly equipped speed (SwedgeTimer swing_source parity).
+--- SST previously only resynced speed via SanityCheckTimers, leaving a
+--- stale-duration bar until the next swing. A slot whose weapon vanished
+--- (no readable speed) clears its cycle.
+function ns.HandleWeaponSlotChanged()
+    -- Forever-only behavior change: Classic keeps its shipped
+    -- SanityCheckTimers resync path untouched.
+    if ns.isForever ~= true then return end
+    if type(UnitAttackSpeed) ~= "function" then return end
+    local now = ns.GetAlignedTime()
+    local mhSpeed, ohSpeed = UnitAttackSpeed("player")
+    mhSpeed = ns.SafeNumber(mhSpeed)
+    ohSpeed = ns.SafeNumber(ohSpeed)
+    local mhTimer = ns.timers and ns.timers.mh
+    if mhTimer and mhTimer.state == "swinging" then
+        if mhSpeed ~= nil and mhSpeed > 0 then
+            ns.StartSwing("mh", nil, now, mhSpeed)
+        else
+            ns.ResetTimer("mh")
+        end
+    end
+    local ohTimer = ns.timers and ns.timers.oh
+    if ohTimer and ohTimer.state == "swinging" then
+        if ohSpeed ~= nil and ohSpeed > 0 then
+            ns.StartSwing("oh", nil, now, ohSpeed)
+        else
+            ns.ResetTimer("oh")
         end
     end
 end
@@ -1194,8 +1252,24 @@ local function RefreshGcdWindow(now, allowFallback)
         ns.lastGcdTime = (startTime > 0 and startTime) or queryNow
         ns.gcdDuration = duration
         ns.gcdActive = true
+        ns.gcdDurationObject = nil
         return
     end
+
+    -- WoW Forever shrouds the numeric GCD read; the opaque DurationObject
+    -- is the secret-safe source (widget sink in the UI GCD ticker).
+    local cSpell = rawget(_G, "C_Spell")
+    if type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
+        local ok, durObj = pcall(cSpell.GetSpellCooldownDuration, GCD_QUERY_SPELL_ID, true)
+        if ok and durObj ~= nil then
+            ns.gcdDurationObject = durObj
+            ns.lastGcdTime = queryNow
+            ns.gcdDuration = 1.5
+            ns.gcdActive = true
+            return
+        end
+    end
+    ns.gcdDurationObject = nil
 
     if allowFallback then
         ns.lastGcdTime = queryNow
@@ -1531,6 +1605,11 @@ function ns.RescaleTimer(slot, newSpeed)
     t.duration = newSpeed
     t.speed = newSpeed
     t.lastSwing = now + newRemaining - newSpeed
+    if t.landingExpectedAt ~= nil then
+        -- Keep the scheduled landing in step with the rescaled bar
+        -- (Forever native landings only; field is nil on Classic paths).
+        t.landingExpectedAt = t.lastSwing + newSpeed
+    end
 end
 
 -- ============================================================

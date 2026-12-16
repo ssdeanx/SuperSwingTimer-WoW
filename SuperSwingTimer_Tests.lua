@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.3.9", 1, true) ~= nil, "TOC Version must be v0.3.9")
+        IsTrue(content:find("## Version: v0.4.0", 1, true) ~= nil, "TOC Version must be v0.4.0")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -2342,8 +2342,8 @@ local function RegisterSSTTests()
         IsTrue(tabBtn ~= nil, "Quick tab button 1 should exist")
         if tabBtn and tabBtn.refresh then
             tabBtn.refresh()
-            local _, _, b = tabBtn.label:GetTextColor()
-            IsTrue(b > 0.8, "Active tab text should have cyan accent blue component > 0.8")
+            local r, g = tabBtn.label:GetTextColor()
+            IsTrue(g ~= nil and g > 0.9 and r ~= nil and r > 0.7, "Active tab text should use the logo lime accent (green-dominant)")
             Exists(tabBtn.activeBorder, "Active tab should have active bottom border texture")
         end
     end
@@ -3775,7 +3775,8 @@ local function RegisterSSTTests()
             local cast = 1500
             if id == 15208 then cast = 2500 end
             if id == 10605 then cast = 2500 end
-            return "Spell-" .. tostring(id), "", "icon", cast, 0, 30, id
+            -- Real legacy tuple: castTimeMS is slot 7.
+            return "Spell-" .. tostring(id), "", "icon", 0, 0, 30, cast, 0, 0, id
         end
 
         IsTrue(math.abs(ns.GetEffectiveSpellCastTime({ spellId = 15208, abbrev = "LB", castTime = 2.5 }) - 1.0) < 1e-9,
@@ -4214,6 +4215,304 @@ local function RegisterSSTTests()
         IsTrue(math.abs(dyn - 0.47) < 1e-6, "Dynamic adds 0.7x lag")
         AreEqual(ns.GetPaladinTwistWindowSeconds("None", 0, 0, true), 0.2, "SoD baseline is 0.2s")
         AreEqual(ns.GetPaladinTwistWindowSeconds("Fixed", 0, 999, false), 0.8, "Window caps at 0.8s")
+    end
+
+    function ForeverAura:ShamanWindfuryIcd_FamilySplit()
+        -- Uniform 3.0 on every client (Era split reverted pending
+        -- in-client verification on classic_era; shipped behavior kept).
+        local prevEra = ns.isClassicEra
+        ns.isClassicEra = true
+        AreEqual(ns.GetWindfuryIcdSeconds(), 3.0, "classic_era WF ICD window stays at shipped 3s")
+        ns.isClassicEra = false
+        AreEqual(ns.GetWindfuryIcdSeconds(), 3.0, "Non-classic_era families keep the 3s WF ICD window")
+        ns.isClassicEra = prevEra
+    end
+
+    function ForeverAura:TrapPlacedDuration_Parser()
+        AreEqual(ns.ParseTrapPlacedDuration("Trap will exist for 1 min."), 60, "Parses 1 min ground lifetime")
+        AreEqual(ns.ParseTrapPlacedDuration("Trap will exist for 30 sec."), 30, "Parses seconds form")
+        AreEqual(ns.ParseTrapPlacedDuration("No duration text here"), nil, "Unparseable text reads nil")
+        AreEqual(ns.ParseTrapPlacedDuration(nil), nil, "Missing description reads nil")
+        AreEqual(ns.ParseTrapPlacedDuration(42), nil, "Non-string description reads nil")
+    end
+
+    function ForeverAura:WarriorRageBankAtRisk_Boundaries()
+        IsTrue(ns.WarriorRageBankAtRisk(44, 15, 30) == true, "44 rage cannot cover HS 15 + BT 30")
+        IsTrue(ns.WarriorRageBankAtRisk(45, 15, 30) == false, "45 rage exactly covers the bank")
+        IsTrue(ns.WarriorRageBankAtRisk(nil, 15, 30) == false, "Secret rage fails closed")
+        IsTrue(ns.WarriorRageBankAtRisk(10, nil, 30) == false, "Unknown queued cost fails closed")
+        IsTrue(ns.WarriorRageBankAtRisk(10, 15, nil) == false, "Unknown spend cost fails closed")
+    end
+
+    function ForeverAura:ComboPointCount_ClassicPath()
+        AreEqual(ns.GetComboPointCount(0), 0, "0 points")
+        AreEqual(ns.GetComboPointCount(3), 3, "3 points")
+        AreEqual(ns.GetComboPointCount(5), 5, "5 points")
+        AreEqual(ns.GetComboPointCount(7), 5, "Clamps above 5")
+        AreEqual(ns.GetComboPointCount(-2), 0, "Clamps below 0")
+        AreEqual(ns.GetComboPointCount(2.9), 2, "Floors fractional reads")
+        AreEqual(ns.GetComboPointCount(nil), nil, "Unreadable value takes the secret path")
+        AreEqual(ns.GetComboPointCount("x"), nil, "Non-numeric value takes the secret path")
+    end
+
+    function ForeverAura:ForeverLists_Phase0Additions()
+        local function contains(list, id)
+            if type(list) ~= "table" then return false end
+            for _, v in ipairs(list) do if v == id then return true end end
+            return false
+        end
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.WARRIOR, 402913), "Warrior Enraged Regeneration listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.WARRIOR, 12968), "Flurry rank listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.PALADIN, 20178), "Paladin Reckoning listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.PALADIN, 20216), "Paladin Divine Favor listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.SHAMAN, 16166), "Shaman Elemental Mastery listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.DRUID, 408024), "Druid Survival Instincts listed")
+        IsTrue(contains(ns.FOREVER_BUFF_SPELLS.HUNTER, 19263), "Hunter Deterrence listed")
+        IsTrue(contains(ns.FOREVER_DEBUFF_SPELLS.WARRIOR, 12294), "Warrior Mortal Strike debuff listed")
+        IsTrue(contains(ns.FOREVER_DEBUFF_SPELLS.HUNTER, 425730), "Forever Serpent Sting ladder listed")
+        IsTrue(not contains(ns.FOREVER_DEBUFF_SPELLS.HUNTER, 27019), "TBC Serpent rank 27019 not in Forever list")
+        IsTrue(contains(ns.FOREVER_SHARED_BUFFS, 20007), "Crusader shared proc listed")
+        IsTrue(contains(ns.FOREVER_SHARED_LONG_BUFFS, 17626), "Flask of the Titans in long shared list")
+        IsTrue(not contains(ns.FOREVER_SHARED_BUFFS, 17626), "Flask not in short shared list")
+    end
+
+    function ForeverAura:ClassUtilityLists_Phase0()
+        local function entryWith(list, spellId)
+            if type(list) ~= "table" then return nil end
+            for _, e in ipairs(list) do
+                if e.spellId == spellId then return e end
+            end
+            return nil
+        end
+        local function flatContains(list, id)
+            if type(list) ~= "table" then return false end
+            for _, v in ipairs(list) do if v == id then return true end end
+            return false
+        end
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.WARRIOR, 6673) ~= nil, "Battle Shout in CLASS_UTILITY_SPELLS")
+        local cs = entryWith(ns.CLASS_UTILITY_SPELLS.WARRIOR, 469)
+        IsTrue(cs ~= nil and cs.altSpellIds ~= nil and cs.altSpellIds[403215] == true,
+            "Commanding Shout Forever rank in utility alt ids")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.HUNTER, 13165) ~= nil, "Hawk aspect in CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.SHAMAN, 324) ~= nil, "Lightning Shield in CLASS_UTILITY_SPELLS")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 403215), "Forever utility flattens Commanding rank")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 6673), "Forever utility flattens Battle Shout")
+        IsTrue(not flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165), "Forever utility excludes Hawk (stance slot owns it)")
+        IsTrue(not flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324), "Forever utility excludes Lightning Shield (stance slot owns it)")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PALADIN, 25780), "Forever utility has Righteous Fury")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PRIEST, 1243), "Forever utility has priest Fortitude (caster-ready)")
+    end
+
+    function ForeverAura:RoguePoolBand_FamilyValues()
+        local prevForever, prevTBC = ns.isForever, ns.isTBC
+        ns.isForever, ns.isTBC = true, false
+        local pre, post = ns.GetRoguePoolBand()
+        AreEqual(pre, 65, "Forever pre band 65")
+        AreEqual(post, 75, "Forever post band 75")
+        ns.isForever, ns.isTBC = false, true
+        pre, post = ns.GetRoguePoolBand()
+        AreEqual(pre, 71, "TBC pre band 71")
+        AreEqual(post, 71, "TBC post band 71")
+        ns.isForever, ns.isTBC = false, false
+        pre, post = ns.GetRoguePoolBand()
+        AreEqual(pre, 65, "Era pre band 65")
+        AreEqual(post, 85, "Era post band 85")
+        ns.isForever, ns.isTBC = prevForever, prevTBC
+    end
+
+    function ForeverAura:HunterHawkRecorder_CountAndExpiry()
+        local prevClass = ns.playerClass
+        ns.playerClass = "HUNTER"
+        if ns.RecordHunterHawkCast and ns.GetHunterHawkCount then
+            local before = ns.GetHunterHawkCount()
+            ns.RecordHunterHawkCast(1293527)
+            ns.RecordHunterHawkCast(999999)
+            local afterOne = ns.GetHunterHawkCount()
+            IsTrue(afterOne == before + 1, "One Summon Hawk cast records exactly one hawk")
+            ns.RecordHunterHawkCast(1293526)
+            ns.RecordHunterHawkCast(1293525)
+            local afterThree = ns.GetHunterHawkCount()
+            IsTrue(afterThree == 2, "Hawk recorder caps at 2 active")
+        end
+        ns.playerClass = prevClass
+    end
+
+    function ForeverAura:ConsumableClassifier_States()
+        local carried, idx = ns.ClassifyConsumableStates({
+            { count = 0, startTime = 100, duration = 60, readable = true },
+            { count = 2, startTime = 0, duration = 0, readable = true },
+        })
+        AreEqual(carried, "carried", "First carried wins over earlier cooldown")
+        AreEqual(idx, 2, "Carried index is the carried ladder slot")
+        local cdState, cdIdx = ns.ClassifyConsumableStates({
+            { count = 0, startTime = 0, duration = 0, readable = true },
+            { count = 0, startTime = 100, duration = 60, readable = true },
+        })
+        AreEqual(cdState, "cooldown", "Live cooldown keeps slot visible at zero count")
+        AreEqual(cdIdx, 2, "Cooldown index")
+        local unkState = ns.ClassifyConsumableStates({
+            { count = nil, startTime = 0, duration = 0, readable = false },
+            { count = 0, startTime = 0, duration = 0, readable = true },
+        })
+        AreEqual(unkState, "unknown", "Unreadable read paints unknown face")
+        local hiddenState = ns.ClassifyConsumableStates({
+            { count = 0, startTime = 0, duration = 0, readable = true },
+        })
+        AreEqual(hiddenState, nil, "All-zero readable ladder hides the slot")
+        local cdBeatsUnknown = ns.ClassifyConsumableStates({
+            { count = nil, startTime = 0, duration = 0, readable = false },
+            { count = 0, startTime = 100, duration = 60, readable = true },
+        })
+        AreEqual(cdBeatsUnknown, "cooldown", "Live cooldown beats an unknown sibling read")
+    end
+
+    function ForeverAura:SplitPartition_Categories()
+        local mainIdx, utilIdx = ns.PartitionCooldownButtons(
+            { "offensive", "defensive", "utility", "offensive" }, true)
+        AreEqual(#mainIdx, 2, "Split keeps offensives in main group")
+        AreEqual(#utilIdx, 2, "Split moves defensive+utility to utility group")
+        AreEqual(mainIdx[1], 1, "Main order preserved (first)")
+        AreEqual(mainIdx[2], 4, "Main order preserved (second)")
+        AreEqual(utilIdx[1], 2, "Utility order preserved (first)")
+        local mainAll, utilNone = ns.PartitionCooldownButtons({ "defensive", "utility" }, false)
+        AreEqual(#mainAll, 2, "Split off keeps everything main")
+        AreEqual(#utilNone, 0, "Split off utility group empty")
+    end
+
+    function ForeverAura:CastFraction_BothClientShapes()
+        -- Forever shape: millisecond timestamps.
+        AreEqual(ns.NormalizeCastFraction(100000, 102000, 101), 0.5, "Forever ms midpoint")
+        AreEqual(ns.NormalizeCastFraction(100000, 102000, 99), 0, "Forever ms clamps before start")
+        AreEqual(ns.NormalizeCastFraction(100000, 102000, 103), 1, "Forever ms clamps after end")
+        -- Classic shape: GetTime() seconds.
+        AreEqual(ns.NormalizeCastFraction(100, 102, 101), 0.5, "Classic seconds midpoint")
+        AreEqual(ns.NormalizeCastFraction(nil, 102, 101), nil, "Secret start hides the bar")
+        AreEqual(ns.NormalizeCastFraction(102, 100, 101), nil, "Inverted range hides the bar")
+        AreEqual(ns.NormalizeCastFraction(100, 102, nil), nil, "Missing clock hides the bar")
+    end
+
+    function ForeverAura:EnchantClassifier_TriState()
+        AreEqual(ns.ClassifyEnchantRead(true), "enchanted", "Boolean true is enchanted")
+        AreEqual(ns.ClassifyEnchantRead(false), "missing", "Boolean false is missing")
+        AreEqual(ns.ClassifyEnchantRead(nil), "unknown", "Nil read is unknown, never missing")
+        AreEqual(ns.ClassifyEnchantRead("yes"), "unknown", "Wrong-type read is unknown")
+    end
+
+    function ForeverAura:EntryFadeFraction_Boundaries()
+        AreEqual(ns.BarEntryFadeFraction(0.25, 0.25), 0, "Fade start fraction 0")
+        AreEqual(ns.BarEntryFadeFraction(0, 0.25), 1, "Fade end fraction 1")
+        AreEqual(ns.BarEntryFadeFraction(0.125, 0.25), 0.5, "Fade midpoint fraction")
+        AreEqual(ns.BarEntryFadeFraction(9, 0.25), 0, "Over-remaining clamps to 0")
+        AreEqual(ns.BarEntryFadeFraction(nil, 0.25), 1, "Unreadable remaining reads done (no permanent fade)")
+    end
+
+    function ForeverAura:SelectSpellCost_Modes()
+        local flat = ns.SelectSpellCost({ { cost = 30, costPercent = 0 } })
+        IsTrue(flat ~= nil, "Positive flat cost selects an entry")
+        if flat then
+            AreEqual(flat.mode, "flat", "Positive flat cost selects flat mode")
+            AreEqual(flat.cost, 30, "Flat cost value")
+        end
+        local pct = ns.SelectSpellCost({ { cost = 0, costPercent = 25 } })
+        IsTrue(pct ~= nil, "Percent cost selects an entry")
+        if pct then
+            AreEqual(pct.mode, "percent", "Zero flat with percent selects percent mode")
+            AreEqual(pct.cost, 25, "Percent cost value")
+        end
+        AreEqual(ns.SelectSpellCost({ { cost = nil, costPercent = nil } }), nil, "Unreadable cost selects nothing")
+        AreEqual(ns.SelectSpellCost(nil), nil, "Missing costs table selects nothing")
+        AreEqual(ns.SelectSpellCost({}), nil, "Empty costs table selects nothing")
+    end
+
+    function ForeverAura:MockClockContract()
+        local setMock = rawget(_G, "SetMockTime")
+        local getMock = rawget(_G, "GetMockTime")
+        if setMock and getMock then
+            setMock(4242.5)
+            AreEqual(getMock(), 4242.5, "Mock clock round-trips through GetMockTime")
+        end
+    end
+
+    function ForeverAura:TrapDurationFraction_Boundaries()
+        AreEqual(ns.TrapDurationFraction(60, 60), 1, "Freshly placed trap reads full")
+        AreEqual(ns.TrapDurationFraction(30, 60), 0.5, "Half-expired trap reads half")
+        AreEqual(ns.TrapDurationFraction(0, 60), 0, "Expired trap reads empty")
+        AreEqual(ns.TrapDurationFraction(-5, 60), 0, "Negative remaining clamps to empty")
+        AreEqual(ns.TrapDurationFraction(90, 60), 1, "Over-full remaining clamps to full")
+        AreEqual(ns.TrapDurationFraction(nil, 60), nil, "Unreadable remaining hides the bar")
+        AreEqual(ns.TrapDurationFraction(30, 0), nil, "Zero duration hides the bar")
+    end
+
+    function ForeverAura:TrapUtilityExtraWidth_Math()
+        AreEqual(ns.TrapUtilityExtraWidth(0, 25, 3), 0, "No visible trap slots reserve nothing")
+        AreEqual(ns.TrapUtilityExtraWidth(1, 25, 3), 33, "One slot reserves icon + air gap")
+        AreEqual(ns.TrapUtilityExtraWidth(2, 25, 3), 61, "Two slots reserve both icons + gap + air")
+        AreEqual(ns.TrapUtilityExtraWidth(nil, 25, 3), 0, "Unreadable count reserves nothing")
+    end
+
+    function ForeverAura:HunterTrapArmLifecycle()
+        if ns.ArmHunterTrap and ns.HasActiveHunterArmedTrap and ns.ClearHunterArmedTrap then
+            ns.ClearHunterArmedTrap()
+            IsTrue(ns.ArmHunterTrap("fire", 13795, 2000) == true, "Arming a fire trap succeeds")
+            IsTrue(ns.HasActiveHunterArmedTrap(2000) == true, "Trap active at placement time")
+            IsTrue(ns.HasActiveHunterArmedTrap(2059) == true, "Trap still active at 59s")
+            IsTrue(ns.HasActiveHunterArmedTrap(2061) == false, "Trap expired after the 60s window")
+            ns.ArmHunterTrap("frost", 1499, 3000)
+            IsTrue(ns.HasActiveHunterArmedTrap(3000) == true, "Frost trap arms independently")
+            ns.ClearHunterArmedTrap("frost")
+            IsTrue(ns.HasActiveHunterArmedTrap(3000) == false, "Cleared frost trap no longer active")
+            IsTrue(ns.ArmHunterTrap("bogus", 13795, 3000) == false, "Unknown slot rejected")
+        end
+        if ns.ClearHunterArmedTrap then ns.ClearHunterArmedTrap() end
+    end
+
+    function ForeverAura:TrapCooldownVerdict_Boundaries()
+        -- expiresAt=1060 (placed at 1000, 60s window), goneAt varies.
+        AreEqual(ns.TrapCooldownVerdict(1060, 1010, 1010.2, true), "wait", "Inside confirm window waits")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1010, 1011, true), "sprung", "In-combat sighting past confirm springs")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1059, 1060, true), "expired", "Sighting in last 1.5s is running out")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1010, 1011, false), "expired", "Out-of-combat sighting is taken away")
+        AreEqual(ns.TrapCooldownVerdict(nil, 1010, 1011, true), "sprung", "Unknown expiry still springs in combat")
+        AreEqual(ns.TrapCooldownVerdict(1060, nil, 1011, true), "wait", "Missing sighting waits forever")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1019.9), "keep", "Fresh cast SENT in confirm window keeps the trap")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1010), "sprung", "Old cast SENT does not block the spring verdict")
+    end
+
+    function ForeverAura:HunterTrapPersistence_ReloadRoundTrip()
+        if ns.ArmHunterTrap and ns.SaveHunterArmedTraps and ns.RestoreHunterArmedTraps
+            and ns.ClearHunterArmedTrap and ns.HasActiveHunterArmedTrap then
+            ns.ClearHunterArmedTrap()
+            ns.ArmHunterTrap("fire", 13795, 7000)
+            ns.SaveHunterArmedTraps()
+            ns.ClearHunterArmedTrap()
+            IsTrue(ns.HasActiveHunterArmedTrap(7005) == false, "Trap gone after clear before restore")
+            ns.RestoreHunterArmedTraps(true)
+            IsTrue(ns.HasActiveHunterArmedTrap(7005) == true, "Reload restore brings the armed trap back")
+            ns.SaveHunterArmedTraps()
+            ns.ClearHunterArmedTrap()
+            ns.RestoreHunterArmedTraps(false)
+            IsTrue(ns.HasActiveHunterArmedTrap(7005) == false, "Fresh login does not restore traps")
+            ns.ClearHunterArmedTrap()
+        end
+    end
+
+    function ForeverAura:RescaleTimer_MovesScheduledLanding()
+        local t = ns.timers and ns.timers.mh
+        IsTrue(t ~= nil, "mh timer exists for rescale pin")
+        if t then
+            local prevState, prevLast, prevDur, prevLand = t.state, t.lastSwing, t.duration, t.landingExpectedAt
+            local now0 = ns.GetAlignedTime()
+            t.state = "swinging"
+            t.lastSwing = now0
+            t.duration = 2.0
+            t.speed = 2.0
+            t.landingExpectedAt = now0 + 2.0
+            ns.RescaleTimer("mh", 3.0)
+            AreEqual(t.duration, 3.0, "Rescale applies the new duration")
+            IsTrue(t.landingExpectedAt ~= nil and math.abs(t.landingExpectedAt - (now0 + 3.0)) < 0.01,
+                "Scheduled landing follows the rescaled bar")
+            t.state, t.lastSwing, t.duration, t.landingExpectedAt = prevState, prevLast, prevDur, prevLand
+        end
     end
 
     function ForeverAura:PaladinTwist_ImpossibleHeuristic()
@@ -4953,6 +5252,40 @@ local function RegisterSSTTests()
         ns.MigrateDB(custom)
         AreEqual(custom.showHunterTrapBar, false, "v71 preserves custom showHunterTrapBar")
         AreEqual(custom.hunterDeadzoneSound, true, "v71 preserves custom hunterDeadzoneSound")
+    end
+
+    function Core:MigrateDB_V72_SeedsComboPointDefaults()
+        IsTrue(ns.DB_CURRENT_VERSION >= 72, "DB_CURRENT_VERSION bumped to >= 72")
+        local db = { version = 71 }
+        ns.MigrateDB(db)
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, "v71 migrates cleanly to v72")
+        AreEqual(db.showDruidComboPoints, true, "v72 seeds showDruidComboPoints = true")
+        AreEqual(db.comboPointStyle, "segments", "v72 seeds comboPointStyle = segments")
+        IsTrue(type(db.colors) == "table" and type(db.colors.druidComboPoints) == "table",
+            "v72 seeds colors.druidComboPoints")
+
+        local custom = { version = 71, showDruidComboPoints = false, comboPointStyle = "pips",
+            colors = { druidComboPoints = { r = 0.1, g = 0.2, b = 0.3, a = 0.9 } } }
+        ns.MigrateDB(custom)
+        AreEqual(custom.showDruidComboPoints, false, "v72 preserves custom showDruidComboPoints")
+        AreEqual(custom.comboPointStyle, "pips", "v72 preserves custom comboPointStyle")
+        AreEqual(custom.colors.druidComboPoints.r, 0.1, "v72 preserves custom druidComboPoints color")
+    end
+
+    function Core:MigrateDB_V73_SeedsUtilityDefaults()
+        IsTrue(ns.DB_CURRENT_VERSION >= 73, "DB_CURRENT_VERSION bumped to >= 73")
+        local db = { version = 72 }
+        ns.MigrateDB(db)
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, "v72 migrates cleanly to v73")
+        AreEqual(db.showUtilityIcons, true, "v73 seeds showUtilityIcons = true")
+        AreEqual(db.utilityIconSize, 25, "v73 seeds utilityIconSize = 25")
+        AreEqual(db.showEnchantIcons, true, "v73 seeds showEnchantIcons = true")
+
+        local custom = { version = 72, showUtilityIcons = false, utilityIconSize = 30, showEnchantIcons = false }
+        ns.MigrateDB(custom)
+        AreEqual(custom.showUtilityIcons, false, "v73 preserves custom showUtilityIcons")
+        AreEqual(custom.utilityIconSize, 30, "v73 preserves custom utilityIconSize")
+        AreEqual(custom.showEnchantIcons, false, "v73 preserves custom showEnchantIcons")
     end
 
     function CooldownHUD:HunterArcaneShotAndFlushSpacing()
@@ -5779,7 +6112,7 @@ local function RegisterSSTTests()
 end
 
 SLASH_SSTTEST1 = "/ssttest"
-SlashCmdList["SSTTEST"] = function()
+local function SSTTestSlashHandler()
     if not WoWUnit then
         print("|cffff4444[SST] WoWUnit not installed.|r"); return
     end
@@ -5790,6 +6123,7 @@ SlashCmdList["SSTTEST"] = function()
     end
     print("|cff44ff44[SST] Ran " .. n .. " groups.|r")
 end
+SlashCmdList["SSTTEST"] = SSTTestSlashHandler
 
 local f = CreateFrame("Frame")
 f:SetScript("OnUpdate", function(s)

@@ -1876,8 +1876,64 @@ local function UpdateMeleeBar(slot, frame)
         frame._lastMinMaxDuration = t.duration
         frame:SetMinMaxValues(0, t.duration)
     end
-    frame:SetValue(elapsed_time)
-    UpdateSparkPosition(frame, t.duration > 0 and (elapsed_time / t.duration) or 0)
+    -- Display smoothing latch (SwedgeTimer bars parity): within one swing
+    -- the displayed progress never moves backwards on a clock re-anchor /
+    -- rescale, and catches up at most 4x the physical rate. A new swing
+    -- (lastSwing changed) or a large legitimate jump resyncs instantly.
+    local dispElapsed = elapsed_time
+    if ns.isForever == true and frame._dispSwingKey ~= t.lastSwing then
+        frame._dispSwingKey = t.lastSwing
+        frame._dispElapsed = elapsed_time
+        frame._dispAt = now
+    elseif ns.isForever == true then
+        local dt = now - (frame._dispAt or now)
+        if dt < 0 then dt = 0 end
+        local prev = frame._dispElapsed or elapsed_time
+        local advanced = math.min(elapsed_time, prev + dt * 4)
+        if advanced < prev then advanced = prev end
+        if elapsed_time - advanced > t.duration * 0.05 then advanced = elapsed_time end
+        frame._dispElapsed = advanced
+        frame._dispAt = now
+        dispElapsed = advanced
+    end
+    frame:SetValue(dispElapsed)
+    UpdateSparkPosition(frame, t.duration > 0 and (dispElapsed / t.duration) or 0)
+
+    -- GCD expiry markers (SwedgeTimer bars 1a/1b parity): half-height
+    -- ticks at the swing-relative point where the current GCD ends.
+    -- Hidden unless a GCD is running and its expiry falls inside this
+    -- swing; positions track the live bar width.
+    local gcdDb = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if gcdDb and gcdDb.showGCDMarkers ~= false and ns.gcdActive
+        and type(ns.gcdDuration) == "number" and ns.gcdDuration > 0
+        and type(ns.lastGcdTime) == "number" and t.duration > 0 then
+        if not frame._gcdMarkA then
+            frame._gcdMarkA = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+            frame._gcdMarkA:SetColorTexture(1.0, 0.85, 0.25, 0.9)
+            frame._gcdMarkB = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+            frame._gcdMarkB:SetColorTexture(1.0, 0.85, 0.25, 0.9)
+        end
+        local gcdExpiryFrac = ((ns.lastGcdTime + ns.gcdDuration) - t.lastSwing) / t.duration
+        local barW = ns.SafeNumber(frame:GetWidth())
+        local barH = ns.SafeNumber(frame:GetHeight())
+        if barW ~= nil and barH ~= nil and gcdExpiryFrac > 0 and gcdExpiryFrac < 1 then
+            local xOff = -barW / 2 + gcdExpiryFrac * barW
+            frame._gcdMarkA:ClearAllPoints()
+            frame._gcdMarkA:SetPoint("TOPLEFT", frame, "TOPLEFT", xOff, 0)
+            frame._gcdMarkA:SetSize(1, barH / 2)
+            frame._gcdMarkA:Show()
+            frame._gcdMarkB:ClearAllPoints()
+            frame._gcdMarkB:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", xOff, 0)
+            frame._gcdMarkB:SetSize(1, barH / 2)
+            frame._gcdMarkB:Show()
+        else
+            frame._gcdMarkA:Hide()
+            frame._gcdMarkB:Hide()
+        end
+    elseif frame._gcdMarkA then
+        frame._gcdMarkA:Hide()
+        frame._gcdMarkB:Hide()
+    end
 end
 
 -- ============================================================
@@ -1896,9 +1952,8 @@ end
 --         during OnAddonLoaded after InitBars() creates the initial frames.
 --  @see ns.GetGlobalScale, ns.Scale, ns.ApplyBarSize
 function ns.ApplyGlobalScale()
-    local db = rawget(_G, "SuperSwingTimerDB")
-    local baseWidth = (db and db.barWidth) or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barWidth) or 240
-    local baseHeight = (db and db.barHeight) or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barHeight) or 15
+    local baseWidth = (ns.GetBarWidth and ns.GetBarWidth()) or 240
+    local baseHeight = (ns.GetBarHeight and ns.GetBarHeight()) or 15
     if ns.ApplyBarSize then
         ns.ApplyBarSize(baseWidth, baseHeight)
     end
@@ -2327,7 +2382,30 @@ end
 -- Swing landing flash: pool per bar slot, triggered from CLEU handler
 -- ============================================================
 ns.swingFlash = {}
-local SWING_FLASH_BASE_DURATION = 0.08
+local SWING_FLASH_BASE_DURATION = 0.15
+
+local function GetSwingFlashBar(slot)
+    if slot == "mh" then return ns.mhBar end
+    if slot == "oh" then return ns.ohBar end
+    if slot == "ranged" then return ns.rangedBar end
+    if slot == "enemy" then return ns.enemyBar end
+    return nil
+end
+
+-- Dedicated full-bar ADD overlay (v0.4.0). The old implementation tinted
+-- the 2px spark texture, which sits at the far edge at landing and was
+-- effectively invisible. The overlay covers the whole bar and fades out.
+local function GetSwingFlashTexture(bar)
+    if not bar then return nil end
+    if bar.swingFlashTexture then return bar.swingFlashTexture end
+    local tex = bar:CreateTexture(nil, "OVERLAY", nil, 7)
+    tex:SetAllPoints(true)
+    tex:SetBlendMode("ADD")
+    tex:SetColorTexture(1, 1, 1, 0)
+    tex:Hide()
+    bar.swingFlashTexture = tex
+    return tex
+end
 
 local function EnsureSwingFlashSlot(slot)
     if not ns.swingFlash[slot] then
@@ -2336,12 +2414,23 @@ local function EnsureSwingFlashSlot(slot)
     return ns.swingFlash[slot]
 end
 
-ns.TriggerSwingLandingFlash = function (slot)
+local function GetSwingFlashDuration()
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    local value = db and ns.SafeNumber and ns.SafeNumber(db.swingFlashDuration) or nil
+    if value == nil or value <= 0 then return SWING_FLASH_BASE_DURATION end
+    if value < 0.03 then return 0.03 end
+    if value > 1.0 then return 1.0 end
+    return value
+end
+
+local function TriggerSwingLandingFlash(slot)
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     if db and db.showSwingFlash == false then return end
     local state = EnsureSwingFlashSlot(slot)
-    state.remaining = (state.duration or SWING_FLASH_BASE_DURATION) + 0.0
+    state.duration = GetSwingFlashDuration()
+    state.remaining = state.duration + 0.0
 end
+ns.TriggerSwingLandingFlash = TriggerSwingLandingFlash
 
 local function UpdateSwingFlash(elapsed)
     for slot, state in pairs(ns.swingFlash) do
@@ -2349,10 +2438,58 @@ local function UpdateSwingFlash(elapsed)
             state.remaining = state.remaining - (elapsed or 0)
             if state.remaining <= 0 then
                 state.remaining = 0.0
-                local bar = slot == "mh" and ns.mhBar or slot == "oh" and ns.ohBar
-                    or slot == "ranged" and ns.rangedBar or slot == "enemy" and ns.enemyBar
-                if bar and bar.sparkTexture then
-                    if ns.ApplySparkColor then ns.ApplySparkColor() end
+                local tex = GetSwingFlashTexture(GetSwingFlashBar(slot))
+                if tex then tex:Hide() end
+            end
+        end
+    end
+end
+
+-- Bar entry fade (0.25s): bars ease in on a hidden -> visible transition
+-- instead of popping. Runs after the per-bar alpha writes each frame and
+-- only multiplies alpha while a fade is running; idle bars are untouched.
+local barEntryFadeState = {}
+local BAR_ENTRY_FADE_SECONDS = 0.25
+
+--- Pure entry-fade alpha fraction: 0 at fade start, 1 when done.
+--- @return (number) fraction 0..1
+function ns.BarEntryFadeFraction(remaining, total)
+    local rem = ns.SafeNumber(remaining)
+    local tot = ns.SafeNumber(total)
+    if rem == nil or tot == nil or tot <= 0 then return 1 end
+    local frac = 1 - (rem / tot)
+    if frac < 0 then return 0 end
+    if frac > 1 then return 1 end
+    return frac
+end
+
+local function UpdateBarEntryFades(elapsed)
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if db and db.showBarEntryFade == false then return end
+    local bars = {
+        mh = ns.mhBar,
+        oh = ns.ohBar,
+        ranged = ns.rangedBar,
+        enemy = ns.enemyBar,
+    }
+    for slot, bar in pairs(bars) do
+        if bar then
+            local state = barEntryFadeState[slot]
+            if not state then
+                state = { wasVisible = false, remaining = 0 }
+                barEntryFadeState[slot] = state
+            end
+            local alpha = bar:GetAlpha() or 0
+            local visible = alpha > 0.01 and bar:IsShown()
+            if visible and not state.wasVisible then
+                state.remaining = BAR_ENTRY_FADE_SECONDS
+            end
+            state.wasVisible = visible
+            if state.remaining > 0 then
+                state.remaining = math.max(state.remaining - (elapsed or 0), 0)
+                local frac = ns.BarEntryFadeFraction(state.remaining, BAR_ENTRY_FADE_SECONDS)
+                if frac < 1 then
+                    bar:SetAlpha(alpha * frac)
                 end
             end
         end
@@ -2361,12 +2498,14 @@ end
 
 local function RenderSwingFlash()
     for slot, state in pairs(ns.swingFlash) do
-        if state.remaining > 0 then
-            local bar = slot == "mh" and ns.mhBar or slot == "oh" and ns.ohBar
-                or slot == "ranged" and ns.rangedBar or slot == "enemy" and ns.enemyBar
-            if bar and bar.sparkTexture then
-                local flashAlpha = math.max(state.remaining / state.duration, 0)
-                bar.sparkTexture:SetVertexColor(1, 1, 1, flashAlpha)
+        local tex = GetSwingFlashTexture(GetSwingFlashBar(slot))
+        if tex then
+            if state.remaining > 0 and state.duration and state.duration > 0 then
+                local frac = math.max(state.remaining / state.duration, 0)
+                tex:SetColorTexture(1, 1, 1, 0.55 * frac)
+                tex:Show()
+            else
+                tex:Hide()
             end
         end
     end
@@ -2435,6 +2574,49 @@ local function UpdateGcdTicker(elapsed)
         end
         return
     end
+    -- WoW Forever secret path: an opaque DurationObject drives a native
+    -- Cooldown widget anchored exactly like the ticker bar. Set once per
+    -- GCD (the object updates client-side); the numeric StatusBar hides
+    -- while the object path is live.
+    if ns.gcdDurationObject ~= nil then
+        if not f._gcdCooldown then
+            local cd = CreateFrame("Cooldown", nil, UIParent)
+            cd:SetHideCountdownNumbers(true)
+            local anchorBar = ns.playerPowerBar or ns.ohBar or ns.mhBar
+            if anchorBar then
+                cd:ClearAllPoints()
+                cd:SetPoint("BOTTOMLEFT", anchorBar, "BOTTOMLEFT", 0, -ns.Scale(6))
+                cd:SetPoint("BOTTOMRIGHT", anchorBar, "BOTTOMRIGHT", 0, -ns.Scale(6))
+            else
+                cd:SetSize(ns.Scale(ns.BAR_WIDTH or 240), ns.Scale(3))
+            end
+            cd:Hide()
+            f._gcdCooldown = cd
+        end
+        local cd = f._gcdCooldown
+        if cd and cd.SetCooldownFromDurationObject and f._gcdObjFedFor ~= gcdStart then
+            local ok = pcall(cd.SetCooldownFromDurationObject, cd, ns.gcdDurationObject, true)
+            if ok then
+                f._gcdObjFedFor = gcdStart
+                if cd.SetDrawEdge then pcall(cd.SetDrawEdge, cd, false) end
+                if cd.SetDrawSwipe then pcall(cd.SetDrawSwipe, cd, true) end
+                if cd.SetDrawBling then pcall(cd.SetDrawBling, cd, false) end
+            end
+        end
+        if cd and f._gcdObjFedFor == gcdStart then
+            cd:Show()
+            if f._gcdShown ~= true then
+                f._gcdShown = true
+                f:SetAlpha(1)
+                f:Show()
+            end
+            return
+        end
+    elseif f._gcdCooldown then
+        f._gcdCooldown:Hide()
+        f._gcdObjFedFor = nil
+    end
+
     local elapsedGcd = now - gcdStart
     local fraction = 1 - math.min(elapsedGcd / (ns.gcdDuration or 1.5), 1)
     f:SetValue(fraction)
@@ -3114,6 +3296,7 @@ local function CoreRenderHook(elapsed)
     UpdateGcdTicker(elapsed)
     UpdateSwingFlash(elapsed)
     RenderSwingFlash()
+    UpdateBarEntryFades(elapsed)
 
     local playerClass = ns.playerClass
     if playerClass == "WARRIOR" then

@@ -158,7 +158,7 @@ local function RestackDebuffBars(barList, referenceBar, gap, barCount)
         lastIndex = barCount
     end
     for i = 1, lastIndex do
-        local bar = barList[i]
+        local bar = barList and barList[i]
         if bar and bar.IsShown and bar:IsShown() then
             local defaultDebuffH = ns.DEBUFF_BAR_HEIGHT or 8
             local h = (bar.GetHeight and bar:GetHeight()) or defaultDebuffH
@@ -281,7 +281,12 @@ end
 
 local function GetHarmfulAuraData(unit, index, filter)
     if not unit or not index then return nil end
-    local name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitAura(unit, index, filter or "HARMFUL")
+    local name, _, icon, count, _, dur, expT, caster, _, _, sId
+    if filter == nil or filter == "HARMFUL" then
+        name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitDebuff(unit, index)
+    else
+        name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitAura(unit, index, filter)
+    end
     if not name then return nil end
     return name, count or 0, dur, expT, caster, sId, icon
 end
@@ -341,8 +346,11 @@ local function RenderTrackedBuffIcons(ctx, elapsed)
 
     local setIconGlow = ns.Glow and ns.Glow.SetIcon
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    -- The utility row has its own keep-alive counter so its renders never
+    -- clobber the proc row's (HasActiveBuffIcons sums both).
+    local countField = ctx.countsTowardActive == false and "activeUtilityIconCount" or "activeBuffIconCount"
     if db and db[ctx.toggleKey] == false then
-        ns.activeBuffIconCount = 0
+        ns[countField] = 0
         for i = 1, #icons do
             HideTrackedBuffIcon(icons[i], setIconGlow)
         end
@@ -394,7 +402,7 @@ local function RenderTrackedBuffIcons(ctx, elapsed)
         end
     end
 
-    ns.activeBuffIconCount = numActive
+    ns[countField] = numActive
     if numActive == 0 then
         return
     end
@@ -413,6 +421,12 @@ local function RenderTrackedBuffIcons(ctx, elapsed)
     end
     local iconY = ComputeBuffIconOffset(ctx.debuffBars, referenceBar, nil, ctx.debuffCount)
     local gap = ctx.gap or 3
+    -- Optional stacked-row lift (utility row sits one icon row above the
+    -- proc row). Zero/absent leaves the classic centered-row math untouched.
+    local rowsAbove = ctx.rowsAbove or 0
+    if rowsAbove ~= 0 then
+        iconY = iconY + rowsAbove * (iconSize + gap)
+    end
     local totalWidth = numActive * iconSize + (numActive - 1) * gap
     local now = nil
 
@@ -427,7 +441,24 @@ local function RenderTrackedBuffIcons(ctx, elapsed)
             icon:SetSize(iconSize, iconSize)
         end
 
-        local finalX = (idx - 1) * (iconSize + gap) + (iconSize / 2) - (totalWidth / 2)
+        local finalX
+        if ctx.placement == "left" then
+            -- Row extends leftward from the reference bar's left edge (class
+            -- utility placement): first icon nearest the bar, later icons
+            -- further left, reading order preserved. barW is read live so
+            -- bar-width changes reflow via the _lastBuffX cache check.
+            local barW = ns.SafeNumber(referenceBar:GetWidth()) or 240
+            -- Clear-air separation from the bar edge (SwedgeTimer side HUDs
+            -- sit ~205px from screen center; at the default 240px bar that
+            -- is ~85px clear — 72px scaled keeps the same read at any width).
+            local separation = (ns.Scale and ns.Scale(72)) or 72
+            if ctx.extraSeparation then
+                separation = separation + (ns.SafeNumber(ctx.extraSeparation()) or 0)
+            end
+            finalX = -(barW / 2) - separation - (iconSize / 2) - (idx - 1) * (iconSize + gap)
+        else
+            finalX = (idx - 1) * (iconSize + gap) + (iconSize / 2) - (totalWidth / 2)
+        end
         if icon._lastBuffX ~= finalX or icon._lastBuffY ~= iconY or icon._lastBuffRef ~= referenceBar then
             icon._lastBuffX = finalX
             icon._lastBuffY = iconY
@@ -744,6 +775,212 @@ local PALADIN_TWIST_BASE_WINDOW = 0.4
 local PALADIN_TWIST_SOD_WINDOW = 0.2
 local PALADIN_TWIST_MAX_WINDOW = 0.8
 
+--- Windfury Weapon ICD window in seconds. Uniform 3.0 on every client:
+--- the classic_era-family 1.5s sim value (SwedgeTimer weave.lua) was
+--- reverted pending in-client verification - classic_era behavior stays
+--- byte-identical to the shipped v0.3.9 bar until it can be tested on a
+--- real classic_era client. classic_anniversary/Titanforge/Forever were
+--- always 3s.
+--- @return (number) ICD window seconds
+function ns.GetWindfuryIcdSeconds()
+    return 3.0
+end
+
+--- Warrior rage-bank risk: a queued Heroic Strike/Cleave plus the next
+--- Bloodthirst/Mortal Strike spend cannot both be paid from current rage.
+--- Any non-numeric input (secret rage/costs) reads as no risk — the alert
+--- fails closed rather than crying wolf on a guess.
+--- @return (boolean) true when rage cannot cover queued + spend costs
+function ns.WarriorRageBankAtRisk(rage, queuedCost, spendCost)
+    rage = ns.SafeNumber(rage)
+    queuedCost = ns.SafeNumber(queuedCost)
+    spendCost = ns.SafeNumber(spendCost)
+    if rage == nil or queuedCost == nil or spendCost == nil then return false end
+    return rage < (queuedCost + spendCost)
+end
+
+--- Placed-trap vertical-bar fraction: remaining/duration clamped 0..1.
+--- Unreadable inputs read nil (bar hidden, never fabricated).
+--- @return (number|nil) fraction
+function ns.TrapDurationFraction(remaining, duration)
+    local rem = ns.SafeNumber(remaining)
+    local dur = ns.SafeNumber(duration)
+    if rem == nil or dur == nil or dur <= 0 then return nil end
+    local frac = rem / dur
+    if frac < 0 then return 0 end
+    if frac > 1 then return 1 end
+    return frac
+end
+
+--- Extra horizontal width the trap-icon zone reserves ahead of the
+--- utility row (0 when no trap slot is visible): visible slots at the
+--- utility icon size/gap plus one 8px air gap from the utility row.
+--- @return (number) extra pixels
+function ns.TrapUtilityExtraWidth(visibleCount, iconSize, gap)
+    local n = ns.SafeNumber(visibleCount)
+    local size = ns.SafeNumber(iconSize)
+    local g = ns.SafeNumber(gap) or 3
+    if n == nil or size == nil then return 0 end
+    n = math.floor(n)
+    if n <= 0 then return 0 end
+    return n * size + (n - 1) * g + 8
+end
+
+--- Pure placed-trap lifetime parser: reads the ground-existence window
+--- out of a trap spell DESCRIPTION ("Trap will exist for 1 min"). The
+--- numeral is locale-stable; units matched as min/sec prefixes.
+--  @param description (string|nil) spell description text
+--  @return (number|nil) seconds, or nil when unparseable
+function ns.ParseTrapPlacedDuration(description)
+    if type(description) ~= "string" then return nil end
+    local mins = string.match(description, "(%d+)%s*min")
+    if mins ~= nil then
+        local n = tonumber(mins)
+        if n ~= nil and n > 0 then return n * 60 end
+    end
+    local secs = string.match(description, "(%d+)%s*sec")
+    if secs ~= nil then
+        local n = tonumber(secs)
+        if n ~= nil and n > 0 then return n end
+    end
+    return nil
+end
+
+local trapPlacedDurationCache = {}
+
+--- Trap placed (ground) lifetime in seconds for a spell, derived from the
+--- client's own spell description so classic_era, classic_anniversary and
+--- Forever each report their own value. Cached per spell (descriptions
+--- are static per client). Unreadable descriptions (secret/absent API)
+--- read nil -> caller falls back to the web-verified constant table
+--- (60s ground lifetime on all three clients' spell data).
+--  @param spellId (number|nil) trap spell ID
+--  @return (number|nil) seconds
+function ns.GetTrapPlacedDuration(spellId)
+    if type(spellId) ~= "number" then return nil end
+    local cached = trapPlacedDurationCache[spellId]
+    if cached ~= nil then return cached end
+    local description = nil
+    local cSpell = rawget(_G, "C_Spell")
+    local getDesc = type(cSpell) == "table" and cSpell.GetSpellDescription or nil
+    if type(getDesc) == "function" then
+        local ok, value = pcall(getDesc, spellId)
+        if ok then description = ns.SafeString(value) end
+    end
+    if description == nil then
+        local legacy = rawget(_G, "GetSpellDescription")
+        if type(legacy) == "function" then
+            local ok, value = pcall(legacy, spellId)
+            if ok then description = ns.SafeString(value) end
+        end
+    end
+    if description == nil then return nil end
+    -- Scrub the parse result: captures from a secret string would stay
+    -- secret and poison downstream arithmetic in the caller.
+    local parsed = ns.SafeNumber(ns.ParseTrapPlacedDuration(description))
+    if parsed ~= nil then
+        trapPlacedDurationCache[spellId] = parsed
+    end
+    return parsed
+end
+
+--- Pure trap-gone verdict for a Forever SPELL_UPDATE_COOLDOWN sighting
+--- (mirrors HunterTrapTimer's probe-verified disambiguation): a sighting
+--- younger than the 0.4s confirm window waits; one landing in the last
+--- 1.5s of the placed window is the trap running out; one seen out of
+--- combat is the trap being taken away (leash range) - also expired;
+--- anything else in combat is the trap springing.
+--- @return (string) "wait" | "keep" | "expired" | "sprung"
+function ns.TrapCooldownVerdict(expiresAt, goneAt, now, inCombat, lastSentAt)
+    if type(goneAt) ~= "number" or type(now) ~= "number" then return "wait" end
+    if (now - goneAt) < 0.4 then return "wait" end
+    -- A trap cast SENT in the confirm window means this sighting was that
+    -- cast's own cooldown update (GCD/trap-down), not the standing trap
+    -- going: keep the trap (HunterTrapTimer CONFIRM disambiguation).
+    if type(lastSentAt) == "number" and lastSentAt >= goneAt - 0.4 then
+        return "keep"
+    end
+    if type(expiresAt) == "number" and (expiresAt - goneAt) <= 1.5 then
+        return "expired"
+    end
+    if inCombat ~= true then return "expired" end
+    return "sprung"
+end
+
+--- Rogue energy pooling band by client family (ported from SwedgeTimer
+--- rogue_guide.POOL_BANDS): never pool above `pre` with a tick coming,
+--- never sit above `post`. ERA/Wrath 65/85, TBC single 71 line, Forever
+--- 65/75. Unknown family reads the Era band.
+--- @return number pre energy threshold
+--- @return number post energy threshold
+function ns.GetRoguePoolBand()
+    if ns.isForever == true then
+        return 65, 75
+    end
+    if ns.isTBC == true then
+        return 71, 71
+    end
+    return 65, 85
+end
+
+--- Combo point count for Classic (numeric) paint paths: floor + clamp to
+--- 0..5. Returns nil whenever the raw value is not a readable number —
+--- on WoW Forever GetComboPoints is secret while power is restricted
+--- (UnitDocumentation: SecretWhenUnitPowerRestricted), and Lua must never
+--- floor/compare it; callers feed the raw value to widget ranges instead.
+--- @return (number|nil) readable count, or nil for the secret path
+function ns.GetComboPointCount(raw)
+    local n = ns.SafeNumber(raw)
+    if n == nil then return nil end
+    n = math.floor(n)
+    if n < 0 then return 0 end
+    if n > 5 then return 5 end
+    return n
+end
+
+--- Pure cast-bar fraction from raw UnitCastingInfo times (either client
+--- shape). WoW Forever returns millisecond timestamps; Classic returns
+--- GetTime() seconds — a span over 1000 is therefore milliseconds. All
+--- inputs SafeNumber-gated by the caller shape; unreadable or inverted
+--- ranges read nil (bar hidden, never a fabricated fraction).
+---  @param startTime (number|nil) cast start (ms on Forever, seconds on Classic)
+---  @param endTime (number|nil) cast end, same units as startTime
+---  @param nowSec (number|nil) current GetTime() seconds
+---  @return (number|nil) fraction 0..1, or nil when unanswerable
+function ns.NormalizeCastFraction(startTime, endTime, nowSec)
+    if type(startTime) ~= "number" or type(endTime) ~= "number" or type(nowSec) ~= "number" then
+        return nil
+    end
+    -- type() reports the real type for secrets; arithmetic on them errors
+    -- in tainted code. Callers pass SafeNumber'd values; guard anyway.
+    if ns.IsSecretValue
+        and (ns.IsSecretValue(startTime) or ns.IsSecretValue(endTime) or ns.IsSecretValue(nowSec)) then
+        return nil
+    end
+    local span = endTime - startTime
+    if span <= 0 then return nil end
+    local startMs, endMs = startTime, endTime
+    if span <= 1000 then
+        startMs, endMs = startTime * 1000, endTime * 1000
+    end
+    local frac = ((nowSec * 1000) - startMs) / (endMs - startMs)
+    if frac < 0 then return 0 end
+    if frac > 1 then return 1 end
+    return frac
+end
+
+--- Pure enchant presence classification from one read: true enchanted,
+--- false missing, anything else (nil/secret/wrong type) unknown.
+--- @return (string) "enchanted" | "missing" | "unknown"
+function ns.ClassifyEnchantRead(hasEnchant)
+    -- Boolean tests on secret booleans error in tainted code (Secret
+    -- Values wiki): a secret read is unknown before any comparison.
+    if ns.IsSecretValue and ns.IsSecretValue(hasEnchant) then return "unknown" end
+    if hasEnchant == true then return "enchanted" end
+    if hasEnchant == false then return "missing" end
+    return "unknown"
+end
+
 --- Compute the Paladin seal twist window duration in seconds.
 --  @param mode (string|nil) "None" | "Fixed" | "Dynamic"
 --  @param lagMs (number|nil) world latency in ms (for Dynamic mode)
@@ -755,11 +992,11 @@ function ns.GetPaladinTwistWindowSeconds(mode, lagMs, fixedMs, isSoD)
     local padding = 0
     if mode == "Dynamic" then
         local ms = type(lagMs) == "number" and lagMs or 0
-        if ms < 0 then ms = 0 end
+        if ms ~= ms or ms < 0 then ms = 0 end
         padding = ms * 0.7 * 0.001
     elseif mode == "Fixed" then
         local ms = type(fixedMs) == "number" and fixedMs or 0
-        if ms < 0 then ms = 0 end
+        if ms ~= ms or ms < 0 then ms = 0 end
         if ms > 400 then ms = 400 end
         padding = ms * 0.001
     end
@@ -973,7 +1210,7 @@ local function SetupRetPaladin()
             return
         end
 
-        local barWidth = (ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
+        local barWidth = ns.SafeNumber(ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
         if barWidth <= 0 then
             sealZone:Hide()
             if sealResealLine then
@@ -1156,7 +1393,7 @@ local function SetupRetPaladin()
             jgRemaining = (jgStart + jgDuration) - now
         end
 
-        local barWidth = (ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
+        local barWidth = ns.SafeNumber(ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
         if barWidth <= 0 then
             jgMarker:Hide()
             return
@@ -1718,6 +1955,12 @@ local function SetupRetPaladin()
 
         if not ns.mhBar then return end
 
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if db and db.showPaladinJudgementBar == false then
+            if judgementBar then judgementBar:Hide() end
+            return
+        end
+
         local bar = EnsureJudgementBar()
         if not bar then return end
 
@@ -2021,6 +2264,902 @@ local function SetupRetPaladin()
     RestackDebuffBars({ ns.paladinJudgementBar, ns.paladinSealVengeanceBar }, ns.mhBar, nil, PALADIN_RESTACK_COUNT)
 end
 
+-- ============================================================
+-- Class Utility icon row (Classic scan; Forever uses the native
+-- utility container in SuperSwingTimer_Forever.lua)
+-- ============================================================
+-- Long/timed class buffs (shouts, blessings, Mark of the Wild, caster
+-- self-buffs) render one row ABOVE the proc row via ctx.rowsAbove. The
+-- list itself lives in Constants (ns.CLASS_UTILITY_SPELLS) and drives
+-- both surfaces. Permanent auras (duration 0) never paint here: the
+-- engine requires remaining > 0, so Retribution Aura shows only on the
+-- Forever native container where the client handles permanence.
+local function GetUtilitySpellRemaining(info)
+    for index = 1, 40 do
+        local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
+        if not auraName then break end
+        if auraSpellId == info.spellId
+            or (info.altSpellIds and auraSpellId ~= nil and info.altSpellIds[auraSpellId])
+            or auraName == info.name then
+            if type(expirationTime) == "number" and expirationTime > 0 then
+                return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
+            end
+            return nil, nil, nil
+        end
+    end
+    return nil, nil, nil
+end
+
+local function CreateUtilityIcons(spells, icons, sizeKey)
+    if #icons > 0 then return end
+    local iconSize = SuperSwingTimerDB and SuperSwingTimerDB[sizeKey] or 25
+    if type(iconSize) ~= "number" or iconSize <= 0 then iconSize = 25 end
+    for _, spell in ipairs(spells) do
+        local icon = CreateFrame("Frame", nil, UIParent)
+        icon:SetSize(iconSize, iconSize)
+        icon:SetFrameStrata("DIALOG")
+        icon:EnableMouse(false)
+        icon.texture = icon:CreateTexture(nil, "BACKGROUND")
+        icon.texture:SetAllPoints()
+        icon.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        local texPath = GetSpellTexture and GetSpellTexture(spell.spellId)
+        if texPath then icon.texture:SetTexture(texPath) end
+        icon.glow = icon:CreateTexture(nil, "OVERLAY", nil, 7)
+        icon.glow:SetAllPoints()
+        icon.glow:SetColorTexture(1, 0.85, 0, 0)
+        icon.glow:SetBlendMode("ADD")
+        icon.border = {}
+        icon.border.top = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.top:SetPoint("TOPLEFT", -1, 1)
+        icon.border.top:SetPoint("TOPRIGHT", 1, 1)
+        icon.border.top:SetHeight(1)
+        icon.border.top:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.bottom = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.bottom:SetPoint("BOTTOMLEFT", -1, -1)
+        icon.border.bottom:SetPoint("BOTTOMRIGHT", 1, -1)
+        icon.border.bottom:SetHeight(1)
+        icon.border.bottom:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.left = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.left:SetPoint("TOPLEFT", -1, 1)
+        icon.border.left:SetPoint("BOTTOMLEFT", -1, -1)
+        icon.border.left:SetWidth(1)
+        icon.border.left:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.right = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.right:SetPoint("TOPRIGHT", 1, 1)
+        icon.border.right:SetPoint("BOTTOMRIGHT", 1, -1)
+        icon.border.right:SetWidth(1)
+        icon.border.right:SetColorTexture(0, 0, 0, 0.65)
+        icon.durationText = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        icon.durationText:SetPoint("BOTTOM", icon, "TOP", 0, 2)
+        icon.durationText:SetJustifyH("CENTER")
+        icon.durationText:SetFont(GetFontPath(), 12, "OUTLINE")
+        icon.durationText:SetTextColor(1, 1, 1, 0.95)
+        icon.durationText:Hide()
+        icon.countText = icon:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        icon.countText:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
+        icon.countText:SetJustifyH("RIGHT")
+        icon.countText:SetFont(GetFontPath(), 11, "OUTLINE")
+        icon.countText:SetTextColor(1, 1, 1, 1)
+        icon.countText:Hide()
+        icon:Hide()
+        icon.spellId = spell.spellId
+        icon.label = spell.label
+        icon.kind = "utility"
+        table.insert(icons, icon)
+    end
+end
+
+local utilityIcons = {}
+local utilityContext = nil
+
+local function SetupUtilityIcons()
+    -- All clients build the Classic scan context. On WoW Forever the
+    -- hand-over in SuperSwingTimer_Forever.lua keeps the two surfaces
+    -- complementary: WrapLegacyIconUpdaters stands this scan down while
+    -- aura data is secret (the native utility container paints then),
+    -- and the native row hides while auras are readable (this scan
+    -- paints then). Gating either side off permanently would leave
+    -- Forever with no utility row in one of the two contexts.
+    if type(ns.playerClass) ~= "string" or type(ns.CLASS_UTILITY_SPELLS) ~= "table" then
+        return
+    end
+    local spells = ns.CLASS_UTILITY_SPELLS[ns.playerClass]
+    if type(spells) ~= "table" then
+        return
+    end
+    if #spells == 0 then
+        return
+    end
+    utilityContext = {
+        createIcons = function()
+            CreateUtilityIcons(spells, utilityIcons, "utilityIconSize")
+        end,
+        icons = utilityIcons,
+        spells = spells,
+        getRemaining = GetUtilitySpellRemaining,
+        toggleKey = "showUtilityIcons",
+        sizeKey = "utilityIconSize",
+        interval = 0.15,
+        gap = 3,
+        timer = 0,
+        rowsAbove = 0,
+        placement = "left",
+        countsTowardActive = false,
+        extraSeparation = function()
+            return ns.GetTrapUtilityExtraWidth and ns.GetTrapUtilityExtraWidth() or 0
+        end,
+        debuffBars = {},
+        debuffCount = 0,
+        getReferenceBar = function()
+            -- Casters have no swing/power bar: anchor to the Cooldown HUD
+            -- frame so their utility row still paints (above the HUD).
+            return ns.mhBar or ns.playerPowerBar or ns.cooldownHudFrame
+        end,
+    }
+    ns.UpdateUtilityIcons = function(elapsed)
+        if utilityContext then
+            RenderTrackedBuffIcons(utilityContext, elapsed)
+        end
+    end
+    ns.RegisterNamedOnUpdateHook("utility", function(elapsed)
+        if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(elapsed) end
+        if ns.UpdateProcAlerts then ns.UpdateProcAlerts() end
+        if ns.UpdateGenericCastBar then ns.UpdateGenericCastBar() end
+        if ns.UpdateDKRunes then ns.UpdateDKRunes() end
+    end)
+end
+
+-- ============================================================
+-- Weapon enchant presence icons (Rogue poisons / Shaman imbues)
+-- ============================================================
+-- Weapon enchants are not auras, so neither icon row can show them.
+-- Classic reads the legacy GetWeaponEnchantInfo global; Forever removed
+-- that global and exposes C_Item.GetWeaponEnchantInfo(slot) returning a
+-- WeaponEnchantInfo table (hasEnchant/enchantID/...). Presence only:
+-- a red "!" means a weapon is equipped with no enchant; a secret or
+-- unreadable read hides the slot instead of guessing.
+local enchantIcons = {}
+local nextEnchantRefreshAt = 0
+
+local function ReadWeaponEnchant(slot)
+    if ns.isForever then
+        local cItem = rawget(_G, "C_Item")
+        local fn = type(cItem) == "table" and cItem.GetWeaponEnchantInfo or nil
+        if type(fn) ~= "function" then return nil end
+        local ok, info = pcall(fn, slot)
+        if not ok or type(info) ~= "table" or type(info.hasEnchant) ~= "boolean" then
+            return nil
+        end
+        -- Secret booleans may not be compared/tested downstream: scrub to
+        -- unknown here so callers only ever see plain true/false.
+        if ns.IsSecretValue and ns.IsSecretValue(info.hasEnchant) then
+            return nil
+        end
+        return info.hasEnchant, info.enchantID
+    end
+    local fn = rawget(_G, "GetWeaponEnchantInfo")
+    if type(fn) ~= "function" then return nil end
+    local ok, hasEnchant = pcall(fn, slot)
+    if not ok then return nil end
+    local classified = ns.ClassifyEnchantRead(hasEnchant)
+    if classified == "unknown" then return nil end
+    return classified == "enchanted", nil
+end
+
+local function HasWeaponEquipped(slot)
+    local fn = rawget(_G, "GetInventoryItemLink")
+    if type(fn) ~= "function" then return false end
+    local ok, link = pcall(fn, "player", slot)
+    return ok and link ~= nil
+end
+
+local function EnsureEnchantIcons()
+    if enchantIcons.mh then return enchantIcons end
+    if not ns.mhBar then return enchantIcons end
+    for _, slotKey in ipairs({ "mh", "oh" }) do
+        local icon = CreateFrame("Frame", nil, ns.mhBar)
+        icon:SetSize(16, 16)
+        icon:SetFrameStrata("DIALOG")
+        icon:EnableMouse(false)
+        icon.texture = icon:CreateTexture(nil, "ARTWORK")
+        icon.texture:SetAllPoints()
+        icon.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        icon.border = {}
+        icon.border.top = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.top:SetPoint("TOPLEFT", -1, 1)
+        icon.border.top:SetPoint("TOPRIGHT", 1, 1)
+        icon.border.top:SetHeight(1)
+        icon.border.top:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.bottom = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.bottom:SetPoint("BOTTOMLEFT", -1, -1)
+        icon.border.bottom:SetPoint("BOTTOMRIGHT", 1, -1)
+        icon.border.bottom:SetHeight(1)
+        icon.border.bottom:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.left = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.left:SetPoint("TOPLEFT", -1, 1)
+        icon.border.left:SetPoint("BOTTOMLEFT", -1, -1)
+        icon.border.left:SetWidth(1)
+        icon.border.left:SetColorTexture(0, 0, 0, 0.65)
+        icon.border.right = icon:CreateTexture(nil, "OVERLAY", nil, -1)
+        icon.border.right:SetPoint("TOPRIGHT", 1, 1)
+        icon.border.right:SetPoint("BOTTOMRIGHT", 1, -1)
+        icon.border.right:SetWidth(1)
+        icon.border.right:SetColorTexture(0, 0, 0, 0.65)
+        icon:Hide()
+        enchantIcons[slotKey] = icon
+    end
+    return enchantIcons
+end
+
+-- Proven imbue/poison spell IDs (SwedgeTimer shipped lists + SST history):
+-- Rogue Instant Poison production icon 8679; Shaman Windfury Weapon 8232
+-- and Rockbiter Weapon 8017. Forever resolves the exact enchant texture
+-- from enchantID; Classic has no enchant ID, so the first entry is the
+-- presence icon.
+local ENCHANT_SPELL_IDS = {
+    ROGUE = { 8679 },
+    SHAMAN = { 8232, 8017 },
+}
+
+local function UpdateWeaponEnchantIcons(force)
+    if ns.playerClass ~= "ROGUE" and ns.playerClass ~= "SHAMAN" then return end
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if db and db.showEnchantIcons == false then
+        if enchantIcons.mh then enchantIcons.mh:Hide() end
+        if enchantIcons.oh then enchantIcons.oh:Hide() end
+        return
+    end
+    if not ns.mhBar then return end
+    local now = GetCurrentTime()
+    if force ~= true and now < nextEnchantRefreshAt then return end
+    nextEnchantRefreshAt = now + 0.25
+    EnsureEnchantIcons()
+    local classToken = type(ns.playerClass) == "string" and ns.playerClass or nil
+    local classConfig = classToken and type(ns.CLASS_CONFIG) == "table" and ns.CLASS_CONFIG[classToken] or nil
+    local dualWield = classConfig and classConfig.dualWield == true
+    local slots = dualWield and { { "mh", 16 }, { "oh", 17 } } or { { "mh", 16 } }
+    local fallbackTex = nil
+    local classEnchants = classToken and ENCHANT_SPELL_IDS[classToken] or nil
+    local fallbackSpell = type(classEnchants) == "table" and classEnchants[1] or nil
+    if fallbackSpell and GetSpellTexture then
+        local ok, tex = pcall(GetSpellTexture, fallbackSpell)
+        if ok then fallbackTex = tex end
+    end
+    for _, slotDef in ipairs(slots) do
+        local slotKey, slotId = slotDef[1], slotDef[2]
+        local icon = enchantIcons[slotKey]
+        if icon then
+            local xOff = slotKey == "mh" and -20 or -40
+            icon:ClearAllPoints()
+            icon:SetPoint("RIGHT", ns.mhBar, "LEFT", xOff - 16, 0)
+            if not HasWeaponEquipped(slotId) then
+                icon:Hide()
+            else
+                local hasEnchant, enchantID = ReadWeaponEnchant(slotId)
+                if hasEnchant == nil then
+                    icon:Hide()
+                elseif hasEnchant then
+                    local tex = fallbackTex
+                    if enchantID and GetSpellTexture then
+                        local ok, enchantTex = pcall(GetSpellTexture, enchantID)
+                        if ok and enchantTex then tex = enchantTex end
+                    end
+                    if tex then icon.texture:SetTexture(tex) end
+                    if icon.texture.SetVertexColor then icon.texture:SetVertexColor(1, 1, 1, 1) end
+                    icon:Show()
+                else
+                    -- Missing enchant: the class poison/imbue icon tinted
+                    -- red (icon, not text).
+                    if fallbackTex then
+                        icon.texture:SetTexture(fallbackTex)
+                        if icon.texture.SetVertexColor then
+                            icon.texture:SetVertexColor(1, 0.25, 0.2, 1)
+                        end
+                    else
+                        icon.texture:SetColorTexture(0.55, 0.08, 0.05, 0.9)
+                    end
+                    icon:Show()
+                end
+            end
+        end
+    end
+    if not dualWield and enchantIcons.oh then
+        enchantIcons.oh:Hide()
+    end
+end
+ns.UpdateWeaponEnchantIcons = UpdateWeaponEnchantIcons
+
+-- ============================================================
+-- Totem HUD (Shaman): 4 icon slots with cooldown sweeps
+-- ============================================================
+-- Classic: GetTotemInfo(slot) returns (name, startTime, duration, icon).
+-- Forever: numeric reads may be secret in combat; GetTotemDuration(slot)
+-- returns a DurationObject fed to the Cooldown widget instead. Presence
+-- (name/icon readable) is the fail-closed fallback on either client.
+local totemIcons = {}
+local nextTotemRefreshAt = 0
+
+local function ReadTotemInfo(slot)
+    local name, startTime, duration, iconPath = nil, nil, nil, nil
+    local getInfo = rawget(_G, "GetTotemInfo")
+    if type(getInfo) == "function" then
+        if ns.isForever == true then
+            -- Forever/modern shape: (haveTotem, name, startTime, duration,
+            -- icon, ...). haveTotem nil = secret-degraded read; the
+            -- duration-object path below owns that face (Swedge CTH shape).
+            local ok, haveTotem, a, b, c, d = pcall(getInfo, slot)
+            if ok and haveTotem == true then
+                name, startTime, duration, iconPath = a, b, c, d
+            end
+        else
+            -- Classic shape: (name, startTime, duration, icon).
+            local ok, a, b, c, d = pcall(getInfo, slot)
+            if ok then
+                name, startTime, duration, iconPath = a, b, c, d
+            end
+        end
+    end
+    local durObj = nil
+    local getDur = rawget(_G, "GetTotemDuration")
+    if type(getDur) == "function" then
+        local ok, value = pcall(getDur, slot)
+        if ok then durObj = value end
+    end
+    if iconPath == nil and type(name) == "string" and GetSpellTexture then
+        local ok, tex = pcall(GetSpellTexture, name)
+        if ok then iconPath = tex end
+    end
+    return name, startTime, duration, iconPath, durObj
+end
+
+local function UpdateTotemIcons()
+    -- Forever-only: the DurationObject path is MCP-verified there; the
+    -- Classic GetTotemInfo shape is not verified in this pass, so Classic
+    -- totem display stays as shipped (CD HUD totem cooldown icons).
+    if ns.isForever ~= true then return end
+    if ns.playerClass ~= "SHAMAN" or not ns.mhBar then return end
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if db and db.showTotemIcons == false then
+        for i = 1, 4 do
+            if totemIcons[i] then totemIcons[i].frame:Hide() end
+        end
+        return
+    end
+    local now = GetCurrentTime()
+    if now < nextTotemRefreshAt then return end
+    nextTotemRefreshAt = now + 0.25
+    for slot = 1, 4 do
+        local entry = totemIcons[slot]
+        if not entry then
+            local frame = CreateFrame("Frame", nil, ns.mhBar)
+            frame:SetSize(22, 22)
+            frame:EnableMouse(false)
+            local texture = frame:CreateTexture(nil, "ARTWORK")
+            texture:SetAllPoints()
+            texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            local cooldown = CreateFrame("Cooldown", nil, frame)
+            cooldown:SetAllPoints()
+            cooldown:SetHideCountdownNumbers(true)
+            frame:Hide()
+            totemIcons[slot] = { frame = frame, texture = texture, cooldown = cooldown }
+            entry = totemIcons[slot]
+        end
+        entry.frame:ClearAllPoints()
+        entry.frame:SetPoint("TOPRIGHT", ns.mhBar, "BOTTOMLEFT", -4, 4 - (slot - 1) * 26)
+        local name, startTime, duration, iconPath, durObj = ReadTotemInfo(slot)
+        local durObjActive = false
+        if durObj ~= nil and type(durObj.IsZero) == "function" then
+            local okZero, isZero = pcall(durObj.IsZero, durObj)
+            -- Boolean test on a secret IsZero result would error: treat
+            -- unreadable as active (the totem slot is secret-gated anyway).
+            if okZero and ns.IsSecretValue and ns.IsSecretValue(isZero) then
+                durObjActive = true
+            else
+                durObjActive = okZero and isZero ~= true
+            end
+        elseif durObj ~= nil then
+            durObjActive = true
+        end
+        if (type(name) ~= "string" or name == "") and not durObjActive then
+            entry.frame:Hide()
+        else
+            if iconPath ~= nil then
+                entry.texture:SetTexture(iconPath)
+            end
+            local startNum = ns.SafeNumber and ns.SafeNumber(startTime) or nil
+            local durNum = ns.SafeNumber and ns.SafeNumber(duration) or nil
+            if durObj ~= nil and entry.cooldown.SetTimerDuration then
+                local ok = pcall(entry.cooldown.SetTimerDuration, entry.cooldown, durObj)
+                if not ok and startNum and durNum and durNum > 0 then
+                    entry.cooldown:SetCooldown(startNum, durNum)
+                end
+            elseif startNum and durNum and durNum > 0 and entry.cooldown.SetCooldown then
+                entry.cooldown:SetCooldown(startNum, durNum)
+            end
+            if startNum and durNum and durNum > 0 then
+                local remaining = (startNum + durNum) - now
+                if entry.texture.SetVertexColor then
+                    if remaining < 10 then
+                        entry.texture:SetVertexColor(1, 0.35, 0.25, 1)
+                    else
+                        entry.texture:SetVertexColor(1, 1, 1, 1)
+                    end
+                end
+            end
+            entry.frame:Show()
+        end
+    end
+end
+ns.UpdateTotemIcons = UpdateTotemIcons
+
+-- ============================================================
+-- Move-mode dragging for centre-anchored frames (proc alerts, cast bar):
+-- mouse/movable engage only while SST move mode is active and unlocked;
+-- resting position persists as a CENTER-relative offset in the DB.
+local function ApplySavedCenterOffset(frame, xKey, yKey, defaultX, defaultY)
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    local x = db and ns.SafeNumber(db[xKey]) or nil
+    local y = db and ns.SafeNumber(db[yKey]) or nil
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", x or defaultX, y or defaultY)
+end
+
+local function MakeMovableInMoveMode(frame, xKey, yKey)
+    if not frame or frame._sstMovableWired then return end
+    frame._sstMovableWired = true
+    if frame.SetMovable then frame:SetMovable(true) end
+    if frame.RegisterForDrag then frame:RegisterForDrag("LeftButton") end
+    frame:SetScript("OnDragStart", function(self)
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if ns.isMoveModeActive ~= true or (db and db.lockBars == true) then return end
+        if self.StartMoving then self:StartMoving() end
+    end)
+    frame:SetScript("OnDragStop", function(self)
+        if self.StopMovingOrSizing then self:StopMovingOrSizing() end
+        local db = SuperSwingTimerDB
+        if not db or not self.GetCenter or not UIParent.GetCenter then return end
+        local cx, cy = self:GetCenter()
+        local ux, uy = UIParent:GetCenter()
+        cx, cy, ux, uy = ns.SafeNumber(cx), ns.SafeNumber(cy), ns.SafeNumber(ux), ns.SafeNumber(uy)
+        if cx ~= nil and cy ~= nil and ux ~= nil and uy ~= nil then
+            db[xKey] = math.floor(cx - ux + 0.5)
+            db[yKey] = math.floor(cy - uy + 0.5)
+        end
+    end)
+end
+
+local function SyncMoveModeMouse(frame)
+    if not frame or not frame.EnableMouse then return end
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    local want = ns.isMoveModeActive == true and (not db or db.lockBars ~= true)
+    if frame._sstMouseWant ~= want then
+        frame._sstMouseWant = want
+        frame:EnableMouse(want)
+    end
+end
+
+local procAlertFrame = nil
+
+ns.ApplyProcAlertScale = function()
+    if procAlertFrame and procAlertFrame.SetScale then
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local s = db and ns.SafeNumber(db.procAlertScale) or nil
+        procAlertFrame:SetScale((s ~= nil and s >= 0.5 and s <= 2.5) and s or 1)
+    end
+end
+
+
+-- ============================================================
+-- Generic player cast bar (opt-in) + Death Knight rune row
+-- ============================================================
+-- Cast bar: icon + fill only (no name text). Classic UnitCastingInfo
+-- times are GetTime() seconds; WoW Forever returns ms (and they may be
+-- secret in restricted contexts -> SafeNumber gate hides the bar).
+-- DK runes: GetRuneCooldown(1..6) probed per call; any client without a
+-- readable rune API hides the row (fail-closed).
+local genericCastBar = nil
+local genericCastIcon = nil
+local nextCastBarRefreshAt = 0
+local dkRuneFrames = nil
+
+local function EnsureGenericCastBar()
+    if genericCastBar then return genericCastBar end
+    local bar = CreateFrame("StatusBar", nil, UIParent)
+    bar:SetSize(180, 10)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarColor(0.85, 0.75, 0.25, 1)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    ApplySavedCenterOffset(bar, "genericCastBarX", "genericCastBarY", 0, -170)
+    bar:EnableMouse(false)
+    MakeMovableInMoveMode(bar, "genericCastBarX", "genericCastBarY")
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(true)
+    bg:SetColorTexture(0, 0, 0, 0.55)
+    genericCastIcon = bar:CreateTexture(nil, "ARTWORK")
+    genericCastIcon:SetSize(16, 16)
+    genericCastIcon:SetPoint("RIGHT", bar, "LEFT", -3, 0)
+    genericCastIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    bar:Hide()
+    genericCastBar = bar
+    return bar
+end
+
+local function UpdateGenericCastBar()
+    if genericCastBar then SyncMoveModeMouse(genericCastBar) end
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if not db or db.showGenericCastBar ~= true then
+        if genericCastBar then genericCastBar:Hide() end
+        return
+    end
+    local now = GetCurrentTime()
+    if now < nextCastBarRefreshAt then return end
+    nextCastBarRefreshAt = now + 0.05
+    local castingFn = rawget(_G, "UnitCastingInfo")
+    local channelFn = rawget(_G, "UnitChannelInfo")
+    local startTime, endTime, texture = nil, nil, nil
+    if type(castingFn) == "function" then
+        local ok, _, _, tex, startMs, endMs = pcall(castingFn, "player")
+        if ok and startMs ~= nil then
+            startTime, endTime, texture = startMs, endMs, tex
+        end
+    end
+    if startTime == nil and type(channelFn) == "function" then
+        local ok, _, _, tex, startMs, endMs = pcall(channelFn, "player")
+        if ok and startMs ~= nil then
+            startTime, endTime, texture = startMs, endMs, tex
+        end
+    end
+    local startNum = ns.SafeNumber(startTime)
+    local endNum = ns.SafeNumber(endTime)
+    if startNum == nil or endNum == nil or endNum <= startNum then
+        if genericCastBar then genericCastBar:Hide() end
+        return
+    end
+    local fracCast = ns.NormalizeCastFraction(startNum, endNum, now)
+    if fracCast == nil then
+        if genericCastBar then genericCastBar:Hide() end
+        return
+    end
+    local bar = EnsureGenericCastBar()
+    if texture ~= nil and genericCastIcon then
+        genericCastIcon:SetTexture(texture)
+    end
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(fracCast)
+    bar:Show()
+end
+
+ns.UpdateGenericCastBar = UpdateGenericCastBar
+
+local DK_RUNE_COLORS = {
+    { 0.85, 0.25, 0.2 }, { 0.85, 0.25, 0.2 },
+    { 0.35, 0.65, 1.0 }, { 0.35, 0.65, 1.0 },
+    { 0.3, 0.9, 0.55 }, { 0.3, 0.9, 0.55 },
+}
+
+local nextDKRuneRefreshAt = 0
+local function UpdateDKRunes()
+    if ns.playerClass ~= "DEATHKNIGHT" then return end
+    local runeNow = GetCurrentTime()
+    if runeNow < nextDKRuneRefreshAt then return end
+    nextDKRuneRefreshAt = runeNow + 0.1
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    local getRune = rawget(_G, "GetRuneCooldown")
+    if type(getRune) ~= "function" or (db and db.showDKRunes == false) or not ns.mhBar then
+        if dkRuneFrames then
+            for i = 1, 6 do
+                if dkRuneFrames[i] then dkRuneFrames[i]:Hide() end
+            end
+        end
+        return
+    end
+    if not dkRuneFrames then
+        dkRuneFrames = {}
+        for i = 1, 6 do
+            local frame = CreateFrame("Frame", nil, ns.mhBar)
+            frame:SetSize(14, 6)
+            frame:EnableMouse(false)
+            frame.texture = frame:CreateTexture(nil, "BACKGROUND")
+            frame.texture:SetAllPoints(true)
+            local c = DK_RUNE_COLORS[i]
+            frame.texture:SetColorTexture(c[1], c[2], c[3], 1)
+            frame:Hide()
+            dkRuneFrames[i] = frame
+        end
+    end
+    local anyReadable = false
+    for i = 1, 6 do
+        local frame = dkRuneFrames[i]
+        local ok, startTime, duration, ready = pcall(getRune, i)
+        local startNum = ok and ns.SafeNumber(startTime) or nil
+        local durNum = ok and ns.SafeNumber(duration) or nil
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", ns.mhBar, "BOTTOMLEFT", (i - 1) * 17, -22)
+        if startNum ~= nil and durNum ~= nil then
+            anyReadable = true
+            local c = DK_RUNE_COLORS[i]
+            -- `ready` may be a secret boolean on WoW Forever: comparing it
+            -- errors in tainted code, so a secret read falls to the timed
+            -- fraction below (start/duration are SafeNumber'd plain).
+            local readySecret = ready ~= nil and ns.IsSecretValue ~= nil and ns.IsSecretValue(ready) == true
+            if (ready == true and not readySecret) or durNum <= 0 then
+                frame.texture:SetColorTexture(c[1], c[2], c[3], 1)
+            else
+                local frac = 0
+                local now = GetCurrentTime()
+                if durNum > 0 and startNum > 0 then
+                    frac = math.max(math.min((now - startNum) / durNum, 1), 0)
+                end
+                frame.texture:SetColorTexture(c[1] * 0.35, c[2] * 0.35, c[3] * 0.35, 0.4 + 0.6 * frac)
+            end
+            frame:Show()
+        else
+            frame:Hide()
+        end
+    end
+    if not anyReadable then
+        for i = 1, 6 do
+            dkRuneFrames[i]:Hide()
+        end
+    end
+end
+
+ns.UpdateDKRunes = UpdateDKRunes
+
+-- ============================================================
+-- Centre proc-alert group (icon-based, mirrors SwedgeTimer alert_group)
+-- ============================================================
+-- Transient row: one large pulsing spell ICON (44px) + small label.
+-- Persistent row: smaller icon (26px) + status text (NO POISON: MH,
+-- pet HP%, ...). Producers return { spellId, spellName, label, text }
+-- and fail closed on secret/unreadable reads. Spell IDs are only ones
+-- already shipped in SST/SwedgeTimer lists (see inline notes); the
+-- Paladin Art of War producer matches by aura NAME only because no
+-- cross-client ID is proven in either addon's lists.
+-- Icon-only alerts (operator rule: no centre-screen text, ever). Producers
+-- return { spellId, spellName, tint } and paint is icon + tinted glow only.
+
+local procAlertTransientIcon = nil
+local procAlertPersistentIcon = nil
+local nextProcAlertRefreshAt = 0
+local riposteAlertUntil = 0
+
+local function IsSpellOverlayActive(spellId)
+    local overlay = rawget(_G, "C_SpellActivationOverlay")
+    local fn = type(overlay) == "table" and overlay.IsSpellOverlayed or nil
+    if type(fn) ~= "function" then return nil end
+    local ok, value = pcall(fn, spellId)
+    if not ok then return nil end
+    if ns.IsSecretValue and ns.IsSecretValue(value) then return nil end
+    return value == true
+end
+
+local function HasPlayerBuff(spellId, spellName)
+    for index = 1, 40 do
+        local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
+        if not auraName then break end
+        if (spellId ~= nil and auraSpellId == spellId)
+            or (spellName ~= nil and auraName == spellName) then
+            return true
+        end
+    end
+    return false
+end
+
+local function GetProcAlertTransient()
+    local class = ns.playerClass
+    local now = GetCurrentTime()
+    if class == "WARRIOR" then
+        local procUntil = ns.SafeNumber and ns.SafeNumber(ns.warriorOverpowerProcUntil) or nil
+        if procUntil and now < procUntil then
+            return { spellId = 7384, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+    elseif class == "ROGUE" then
+        if IsSpellOverlayActive(14251) == true or HasPlayerBuff(14251, "Riposte") then
+            riposteAlertUntil = now + 3.0
+        end
+        if riposteAlertUntil > now then
+            return { spellId = 14251, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+    elseif class == "HUNTER" then
+        if IsSpellOverlayActive(19306) == true or HasPlayerBuff(19306, "Counterattack") then
+            return { spellId = 19306, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+        if IsSpellOverlayActive(1495) == true or HasPlayerBuff(1495, "Mongoose Bite") then
+            return { spellId = 1495, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+        if HasPlayerBuff(nil, "Lock and Load") then
+            return { spellName = "Lock and Load", tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+    elseif class == "PALADIN" then
+        if HasPlayerBuff(nil, "Art of War") then
+            return { spellId = 879, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        end
+    end
+    return nil
+end
+
+local function GetProcAlertPersistent()
+    local class = ns.playerClass
+    if class == "ROGUE" or class == "SHAMAN" then
+        local dualWield = class == "ROGUE"
+            or (type(ns.CLASS_CONFIG) == "table" and type(ns.CLASS_CONFIG.SHAMAN) == "table"
+                and ns.CLASS_CONFIG.SHAMAN.dualWield == true)
+        local slots = dualWield and { 16, 17 } or { 16 }
+        local mhMissing, ohMissing = false, false
+        for _, slotId in ipairs(slots) do
+            if HasWeaponEquipped(slotId) and ReadWeaponEnchant(slotId) == false then
+                if slotId == 16 then mhMissing = true else ohMissing = true end
+            end
+        end
+        if mhMissing or ohMissing then
+            return {
+                spellId = class == "ROGUE" and 8679 or 6694,
+                tint = { 1.0, 0.3, 0.2, 0.95 },
+            }
+        end
+    elseif class == "HUNTER" then
+        -- UnitExists/UnitIsDead booleans may be secret on WoW Forever:
+        -- boolean-testing one errors in tainted code, so a secret read
+        -- skips the pet block entirely (fail-closed, no guessed alert).
+        local petExistsRaw = type(UnitExists) == "function" and UnitExists("pet") or nil
+        local petReadSecret = petExistsRaw ~= nil and ns.IsSecretValue ~= nil and ns.IsSecretValue(petExistsRaw) == true
+        if not petReadSecret then
+            if petExistsRaw == true then
+                local petDeadRaw = type(UnitIsDead) == "function" and UnitIsDead("pet") or nil
+                local petDeadSecret = petDeadRaw ~= nil and ns.IsSecretValue ~= nil and ns.IsSecretValue(petDeadRaw) == true
+                if petDeadRaw == true and not petDeadSecret then
+                    return { spellId = 982, tint = { 1.0, 0.3, 0.2, 0.95 } }
+                end
+                local hp = ns.SafeNumber and type(UnitHealth) == "function" and ns.SafeNumber(UnitHealth("pet")) or nil
+                local hpMax = ns.SafeNumber and type(UnitHealthMax) == "function" and ns.SafeNumber(UnitHealthMax("pet")) or nil
+                if hp and hpMax and hpMax > 0 and (hp / hpMax) < 0.30 then
+                    return { spellId = 3662, tint = { 1.0, 0.65, 0.2, 0.9 } }
+                end
+            elseif type(UnitExists) == "function" then
+                return { spellId = 883, tint = { 1.0, 0.65, 0.2, 0.9 } }
+            end
+        end
+        -- Viper prompt: low mana in combat without Aspect of the Viper up.
+        -- Icon resolved by spell NAME (no hardcoded Viper ID).
+        if ns.playerInCombat == true and not HasPlayerBuff(nil, "Aspect of the Viper") then
+            local mana = nil
+            local manaMax = nil
+            if type(UnitPower) == "function" then
+                local ok, value = pcall(UnitPower, "player", 0)
+                if ok then mana = ns.SafeNumber(value) end
+            end
+            if type(UnitPowerMax) == "function" then
+                local ok, value = pcall(UnitPowerMax, "player", 0)
+                if ok then manaMax = ns.SafeNumber(value) end
+            end
+            if mana ~= nil and manaMax ~= nil and manaMax > 0 and (mana / manaMax) < 0.3 then
+                return { spellName = "Aspect of the Viper", tint = { 1.0, 0.65, 0.2, 0.9 } }
+            end
+        end
+    end
+    return nil
+end
+
+local function SetAlertIconTexture(iconFrame, spellId, spellName)
+    if not iconFrame or not iconFrame.texture then return end
+    local tex = nil
+    if GetSpellTexture then
+        if spellId ~= nil then
+            local ok, value = pcall(GetSpellTexture, spellId)
+            if ok then tex = value end
+        end
+        if not tex and spellName ~= nil then
+            local ok, value = pcall(GetSpellTexture, spellName)
+            if ok then tex = value end
+        end
+    end
+    if tex then
+        iconFrame.texture:SetTexture(tex)
+        if iconFrame.texture.SetVertexColor then iconFrame.texture:SetVertexColor(1, 1, 1, 1) end
+    end
+end
+
+local function CreateAlertIcon(size)
+    local icon = CreateFrame("Frame", nil, procAlertFrame)
+    icon:SetSize(size, size)
+    icon:EnableMouse(false)
+    icon.texture = icon:CreateTexture(nil, "ARTWORK")
+    icon.texture:SetAllPoints()
+    icon.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    icon.glowEdges = {}
+    icon.glowEdges.top = icon:CreateTexture(nil, "OVERLAY", nil, 7)
+    icon.glowEdges.top:SetPoint("TOPLEFT", -1, 1)
+    icon.glowEdges.top:SetPoint("TOPRIGHT", 1, 1)
+    icon.glowEdges.top:SetHeight(1)
+    icon.glowEdges.top:SetBlendMode("ADD")
+    icon.glowEdges.bottom = icon:CreateTexture(nil, "OVERLAY", nil, 7)
+    icon.glowEdges.bottom:SetPoint("BOTTOMLEFT", -1, -1)
+    icon.glowEdges.bottom:SetPoint("BOTTOMRIGHT", 1, -1)
+    icon.glowEdges.bottom:SetHeight(1)
+    icon.glowEdges.bottom:SetBlendMode("ADD")
+    icon.glowEdges.left = icon:CreateTexture(nil, "OVERLAY", nil, 7)
+    icon.glowEdges.left:SetPoint("TOPLEFT", -1, 1)
+    icon.glowEdges.left:SetPoint("BOTTOMLEFT", -1, -1)
+    icon.glowEdges.left:SetWidth(1)
+    icon.glowEdges.left:SetBlendMode("ADD")
+    icon.glowEdges.right = icon:CreateTexture(nil, "OVERLAY", nil, 7)
+    icon.glowEdges.right:SetPoint("TOPRIGHT", 1, 1)
+    icon.glowEdges.right:SetPoint("BOTTOMRIGHT", 1, -1)
+    icon.glowEdges.right:SetWidth(1)
+    icon.glowEdges.right:SetBlendMode("ADD")
+    icon:Hide()
+    return icon
+end
+
+local function SetAlertGlow(icon, r, g, b, a)
+    if not icon or not icon.glowEdges then return end
+    -- glowEdges is keyed by edge name (top/bottom/left/right), so pairs is
+    -- required here: ipairs would stop at the missing [1] and paint nothing.
+    for _, edge in pairs(icon.glowEdges) do
+        edge:SetColorTexture(r, g, b, a)
+    end
+end
+
+local function EnsureProcAlertFrame()
+    if procAlertFrame then return procAlertFrame end
+    procAlertFrame = CreateFrame("Frame", nil, UIParent)
+    procAlertFrame:SetSize(320, 110)
+    ApplySavedCenterOffset(procAlertFrame, "procAlertX", "procAlertY", 0, 150)
+    procAlertFrame:EnableMouse(false)
+    MakeMovableInMoveMode(procAlertFrame, "procAlertX", "procAlertY")
+    if ns.ApplyProcAlertScale then ns.ApplyProcAlertScale() end
+    procAlertPersistentIcon = CreateAlertIcon(26)
+    procAlertPersistentIcon:SetPoint("TOP", procAlertFrame, "TOP", 0, 0)
+    procAlertTransientIcon = CreateAlertIcon(44)
+    procAlertTransientIcon:SetPoint("TOP", procAlertFrame, "TOP", 0, -38)
+    procAlertFrame:Hide()
+    return procAlertFrame
+end
+
+local function UpdateProcAlerts()
+    if procAlertFrame then SyncMoveModeMouse(procAlertFrame) end
+    local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+    if db and db.showProcAlerts == false then
+        if procAlertFrame then procAlertFrame:Hide() end
+        return
+    end
+    local now = GetCurrentTime()
+    if now < nextProcAlertRefreshAt then return end
+    nextProcAlertRefreshAt = now + 0.1
+    local transient = GetProcAlertTransient()
+    local persistent = GetProcAlertPersistent()
+    if not transient and not persistent then
+        if procAlertFrame then procAlertFrame:Hide() end
+        return
+    end
+    local frame = EnsureProcAlertFrame()
+    frame:Show()
+    local tIcon = procAlertTransientIcon
+    if transient and tIcon then
+        SetAlertIconTexture(tIcon, transient.spellId, transient.spellName)
+        local pulse = 0.75 + 0.25 * math.sin(now * 10)
+        tIcon:SetScale(1 + 0.12 * math.sin(now * 10))
+        tIcon:Show()
+        local tint = transient.tint or { 1.0, 0.85, 0.25, 0.9 }
+        SetAlertGlow(tIcon, tint[1], tint[2], tint[3], (tint[4] or 0.9) * pulse)
+    elseif tIcon then
+        tIcon:Hide()
+    end
+    local pIcon = procAlertPersistentIcon
+    if persistent and pIcon then
+        SetAlertIconTexture(pIcon, persistent.spellId, persistent.spellName)
+        pIcon:SetScale(1)
+        pIcon:Show()
+        local tint = persistent.tint or { 1.0, 0.45, 0.15, 0.8 }
+        SetAlertGlow(pIcon, tint[1], tint[2], tint[3], tint[4] or 0.8)
+    elseif pIcon then
+        pIcon:Hide()
+    end
+end
+ns.UpdateProcAlerts = UpdateProcAlerts
+
 local function SetupWarrior()
     local IsCurrentSpell = rawget(_G, "IsCurrentSpell")
     if not IsCurrentSpell then
@@ -2171,6 +3310,11 @@ local function SetupWarrior()
     local warriorSlamBar = nil
     local warriorOverpowerGlow = nil
     local warriorOverpowerText = nil
+    local warriorFlurryText = nil
+    local warriorRageAlertText = nil
+    local cachedQueuedRageCostToken = nil
+    local cachedQueuedRageCost = nil
+    local cachedWarriorSpendCost = nil
     local warriorVisualUpdateTimer = 0
     local WARRIOR_VISUAL_UPDATE_INTERVAL = 0.05
     local cachedWarriorProtectionSpec = nil
@@ -2201,11 +3345,31 @@ local function SetupWarrior()
     end
 
     local function GetSpellCastDuration(spellToken)
-        local spellInfoFn = ns.GetSpellInfo or rawget(_G, "GetSpellInfo")
-        if spellInfoFn then
-            local _, _, _, castTimeMs = spellInfoFn(spellToken)
-            if type(castTimeMs) == "number" and castTimeMs > 0 then
-                return castTimeMs / 1000
+        -- Legacy GetSpellInfo tuple: (name, rank, icon, powerCost, isFunnel,
+        -- powerType, castTimeMS, ...) — cast time is the SEVENTH return.
+        -- (The shipped code read the 4th slot, powerCost, as milliseconds,
+        -- which made the slam bar expire instantly.)
+        local legacyFn = rawget(_G, "GetSpellInfo")
+        if type(legacyFn) == "function" then
+            local ok, _, _, _, _, _, _, castTimeMs = pcall(legacyFn, spellToken)
+            if ok then
+                local ms = ns.SafeNumber(castTimeMs)
+                if ms ~= nil and ms > 0 then
+                    return ms / 1000
+                end
+            end
+        end
+        -- Modern shape: C_Spell.GetSpellInfo(spell).castTime (seconds).
+        local cSpell = rawget(_G, "C_Spell")
+        local cFn = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
+        if type(cFn) == "function" then
+            local ok, info = pcall(cFn, spellToken)
+            if ok and type(info) == "table" then
+                local ct = ns.SafeNumber(info.castTime)
+                if ct ~= nil and ct > 0 then
+                    -- Normalize: values above 20 can only be milliseconds.
+                    return ct > 20 and ct / 1000 or ct
+                end
             end
         end
         return 1.5
@@ -2370,6 +3534,103 @@ local function SetupWarrior()
         warriorOverpowerText:Show()
         if ns.Glow and ns.Glow.SetBar then
             ns.Glow.SetBar(ns.mhBar, "overpower", true, GLOW_GOLD, "autocast")
+        end
+    end
+
+    -- Flurry stack counter beside the MH bar (toggle: showWarriorFlurryCounter).
+    -- Stacks come from the aura count; a secret/unreadable count hides the
+    -- badge instead of guessing.
+    local FLURRY_SPELL_ID = 12319
+    local function UpdateWarriorFlurryCounter()
+        if not ns.mhBar then return end
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if not warriorFlurryText then
+            warriorFlurryText = ns.mhBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            warriorFlurryText:SetPoint("TOPLEFT", ns.mhBar, "TOPRIGHT", 3, 2)
+            warriorFlurryText:SetJustifyH("LEFT")
+            warriorFlurryText:SetFont(GetFontPath(), 9, "OUTLINE")
+            warriorFlurryText:SetTextColor(1.0, 0.6, 0.1, 0.95)
+            warriorFlurryText:Hide()
+        end
+        if db and db.showWarriorFlurryCounter == false then
+            warriorFlurryText:Hide()
+            return
+        end
+        local stacks = nil
+        for index = 1, 40 do
+            local auraName, _, _, auraSpellId, count = GetHelpfulAuraData("player", index)
+            if not auraName then break end
+            if auraSpellId == FLURRY_SPELL_ID or auraName == "Flurry" then
+                stacks = ns.SafeNumber(count)
+                break
+            end
+        end
+        if stacks and stacks >= 1 then
+            warriorFlurryText:SetText("FL x" .. tostring(math.floor(stacks)))
+            warriorFlurryText:Show()
+        else
+            warriorFlurryText:Hide()
+        end
+    end
+
+    -- Rage-bank alert (toggle: showWarriorRageProtection): while Heroic
+    -- Strike/Cleave is queued, warn when current rage cannot cover the
+    -- queued cost plus the next Bloodthirst/Mortal Strike spend. Costs are
+    -- rank-accurate via C_Spell.GetSpellPowerCost and cached per token.
+    local function GetWarriorSpellRageCost(spellToken)
+        local cSpell = rawget(_G, "C_Spell")
+        local fn = type(cSpell) == "table" and cSpell.GetSpellPowerCost or nil
+        if type(fn) ~= "function" or spellToken == nil then return nil end
+        local ok, costs = pcall(fn, spellToken)
+        if not ok or type(costs) ~= "table" then return nil end
+        local first = costs[1]
+        if type(first) ~= "table" then return nil end
+        return ns.SafeNumber(first.cost)
+    end
+
+    local function GetWarriorSpendCost()
+        if cachedWarriorSpendCost ~= nil then return cachedWarriorSpendCost end
+        local btCost = GetWarriorSpellRageCost(23881) or GetWarriorSpellRageCost("Bloodthirst")
+        local msCost = GetWarriorSpellRageCost(12294) or GetWarriorSpellRageCost("Mortal Strike")
+        local spend = btCost and msCost and math.min(btCost, msCost) or btCost or msCost
+        if spend ~= nil then cachedWarriorSpendCost = spend end
+        return spend or 30
+    end
+
+    local function UpdateWarriorRageAlert()
+        if not ns.mhBar then return end
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if not warriorRageAlertText then
+            warriorRageAlertText = ns.mhBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            warriorRageAlertText:SetPoint("TOPLEFT", ns.mhBar, "TOPRIGHT", 3, -12)
+            warriorRageAlertText:SetJustifyH("LEFT")
+            warriorRageAlertText:SetFont(GetFontPath(), 9, "OUTLINE")
+            warriorRageAlertText:SetTextColor(1.0, 0.25, 0.1, 0.95)
+            warriorRageAlertText:Hide()
+        end
+        if db and db.showWarriorRageProtection == false then
+            warriorRageAlertText:Hide()
+            return
+        end
+        local queued = ns.warriorQueuedMeleeSpell
+        if queued == nil then
+            warriorRageAlertText:Hide()
+            return
+        end
+        if cachedQueuedRageCostToken ~= queued then
+            cachedQueuedRageCostToken = queued
+            cachedQueuedRageCost = GetWarriorSpellRageCost(queued) or 15
+        end
+        local rage = nil
+        if type(UnitPower) == "function" then
+            local ok, value = pcall(UnitPower, "player", 1)
+            if ok then rage = ns.SafeNumber(value) end
+        end
+        if ns.WarriorRageBankAtRisk(rage, cachedQueuedRageCost, GetWarriorSpendCost()) then
+            warriorRageAlertText:SetText("LOW RAGE")
+            warriorRageAlertText:Show()
+        else
+            warriorRageAlertText:Hide()
         end
     end
 
@@ -3332,6 +4593,8 @@ local function SetupWarrior()
         if warriorVisualUpdateTimer >= WARRIOR_VISUAL_UPDATE_INTERVAL then
             warriorVisualUpdateTimer = 0
             UpdateWarriorSlamBar()
+            UpdateWarriorFlurryCounter()
+            UpdateWarriorRageAlert()
         end
         UpdateWarriorOverpowerFlash()
         UpdateWarriorDeepWoundsBar(false)
@@ -3407,7 +4670,8 @@ local function SetupWarrior()
         { spellId = 28730, name = "Arcane Torrent",       label = "AT",   kind = "buff" },
     }
     local WARRIOR_TRACKED_SPELLS = {
-        { spellId = 6673,  name = "Battle Shout",     label = "BS",    kind = "buff" },
+        -- v0.4.0: Battle Shout moved to the Class Utility row
+    -- (ns.CLASS_UTILITY_SPELLS) — it is a 120-300s upkeep buff, not a proc.
         { spellId = 7384,  name = "Overpower",        label = "OP",    kind = "buff" },
         { spellId = 2565,  name = "Shield Block",     label = "SB",    kind = "buff" },
         { spellId = 12319, name = "Flurry",           label = "Flur",  kind = "buff" },
@@ -3661,7 +4925,7 @@ local function SetupEnhShaman()
         end
 
         local showSpark = info.isCasting == true
-        local barWidth = (ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
+        local barWidth = ns.SafeNumber(ns.mhBar and ns.mhBar:GetWidth()) or (ns.mhBar and ns.mhBar.barWidth) or ns.BAR_WIDTH or 0
         local barAnchor = GetOverlayParent(ns.mhBar)
         local ohVisible = ns.ohBar and ns.ohBar:IsShown() and (ns.ohBar:GetAlpha() or 0) > 0
         local ohHeight = ns.ohBar and ohVisible and ns.ohBar:GetHeight() or 0
@@ -4021,7 +5285,10 @@ local function SetupEnhShaman()
         [25585] = true,
         [33757] = true
     }
-    local WINDFURY_ICD = 3.0
+    -- Windfury ICD window/duration: ns.GetWindfuryIcdSeconds() (family
+    -- split, pending Era in-client verification). Tint buckets in
+    -- UpdateShamanWindfuryIcd stay absolute: on a 1.5s window the red
+    -- (>2s) band simply never shows, orange (>0.5s) still means waiting.
     local wfIcdBar = nil
     local wfLastSwingTime = 0
     local function PlayerHasWindfuryBuff()
@@ -4070,8 +5337,8 @@ local function SetupEnhShaman()
             wfIcdBar:SetPoint("LEFT", ns.mhBar, "RIGHT", -2, 0)
             wfIcdBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
             wfIcdBar:SetStatusBarColor(0, 1, 0, 0.85)
-            wfIcdBar:SetMinMaxValues(0, WINDFURY_ICD)
-            wfIcdBar:SetValue(WINDFURY_ICD)
+            wfIcdBar:SetMinMaxValues(0, ns.GetWindfuryIcdSeconds())
+            wfIcdBar:SetValue(ns.GetWindfuryIcdSeconds())
             wfIcdBar:EnableMouse(false)
             local bg = wfIcdBar:CreateTexture(nil, "BACKGROUND")
             bg:SetColorTexture(0, 0, 0, 0.5)
@@ -4093,7 +5360,9 @@ local function SetupEnhShaman()
 
         local now = GetCurrentTime()
         local sinceLastSwing = math.max(now - lastSwingTime, 0)
-        local icdRemaining = math.max(WINDFURY_ICD - sinceLastSwing, 0)
+        local icdSeconds = ns.GetWindfuryIcdSeconds()
+        wfIcdBar:SetMinMaxValues(0, icdSeconds)
+        local icdRemaining = math.max(icdSeconds - sinceLastSwing, 0)
         wfIcdBar:SetValue(icdRemaining)
         if icdRemaining > 2.0 then
             wfIcdBar:SetStatusBarColor(1, 0, 0, 0.85)    -- just procced, red
@@ -4463,15 +5732,14 @@ local function SetupEnhShaman()
     -- ============================================================
     -- Phase 4: Shaman CD/Buff Duration Icon Group (configurable via shamanBuffIconSize)
     -- ============================================================
+    -- v0.4.0: Lightning/Water Shield moved to the Class Utility row
+    -- (ns.CLASS_UTILITY_SPELLS); Rockbiter/Windfury Weapon are weapon
+    -- imbues, not auras, and now show on the enchant-presence widget.
     local SHAMAN_TRACKED_SPELLS = {
-        { spellId = 324,   name = "Lightning Shield",      label = "LS",     kind = "buff" },
-        { spellId = 52127, name = "Water Shield",          label = "WS",     kind = "buff" },
-        { spellId = 8017,  name = "Rockbiter Weapon",      label = "RB",     kind = "buff" },
         { spellId = 30823, name = "Shamanistic Rage",      label = "SR",     kind = "buff" },
         { spellId = 32182, name = "Heroism",               label = "Hero",   kind = "buff" },
         { spellId = 17364, name = "Stormstrike",           label = "SS",     kind = "cd" },
         { spellId = 16280, name = "Flurry",                label = "Flurry", kind = "buff" },
-        { spellId = 8232,  name = "Windfury Weapon",       label = "WF",     kind = "buff" },
         { spellId = 29180, name = "Elemental Devastation", label = "ED",     kind = "buff" },
         { spellId = 2825,  name = "Bloodlust",             label = "BL",     kind = "buff" },
     }
@@ -4631,6 +5899,8 @@ local function SetupEnhShaman()
         UpdateShamanFlameShockBar(false)
         UpdateShamanStormstrikeBadge()
         UpdateShamanisticRageBadge()
+        UpdateWeaponEnchantIcons()
+        UpdateTotemIcons()
         UpdateLightningShieldVisual()
         -- Restack all visible debuff bars above MH dynamically
         shamanRestackBars[1] = flameShockBar
@@ -4791,6 +6061,138 @@ local function SetupDruid()
     ns.UpdateDruidQueueTint = UpdateDruidQueueTint
     ns.IsDruidCatFormActive = IsDruidCatFormActive
 
+    -- Shred countdown + target time-to-die (Feral). Shred cost resolves
+    -- once via C_Spell.GetSpellPowerCost (5221) with a 40 fallback; energy
+    -- regenerates 20 per 2s, so seconds-to-shred = deficit / 10. TTD is an
+    -- EMA of observed target HP loss, reset on target change.
+    local druidShredIcon = nil
+    local druidShredCostCached = nil
+
+    local function EnsureDruidShredTexts()
+        if druidShredIcon or not ns.mhBar then return end
+        -- Icon cue, not text: desaturated Shred icon with a filling sweep
+        -- while energy is short; full-color + gold glow when affordable.
+        druidShredIcon = CreateFrame("Frame", nil, ns.mhBar)
+        druidShredIcon:SetSize(18, 18)
+        druidShredIcon:EnableMouse(false)
+        druidShredIcon:SetPoint("TOPLEFT", ns.mhBar, "TOPRIGHT", 3, 2)
+        druidShredIcon.texture = druidShredIcon:CreateTexture(nil, "ARTWORK")
+        druidShredIcon.texture:SetAllPoints()
+        druidShredIcon.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        local getTex = rawget(_G, "GetSpellTexture")
+        if type(getTex) == "function" then
+            local ok, tex = pcall(getTex, "Shred")
+            if ok and tex ~= nil then
+                druidShredIcon.texture:SetTexture(tex)
+            end
+        end
+        druidShredIcon.cooldown = CreateFrame("Cooldown", nil, druidShredIcon)
+        druidShredIcon.cooldown:SetAllPoints()
+        druidShredIcon.cooldown:SetHideCountdownNumbers(true)
+        druidShredIcon.glowEdges = {}
+        for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+            local edge = druidShredIcon:CreateTexture(nil, "OVERLAY", nil, 7)
+            edge:SetBlendMode("ADD")
+            if side == "TOP" then
+                edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("TOPRIGHT", 1, 1); edge:SetHeight(1)
+            elseif side == "BOTTOM" then
+                edge:SetPoint("BOTTOMLEFT", -1, -1); edge:SetPoint("BOTTOMRIGHT", 1, -1); edge:SetHeight(1)
+            elseif side == "LEFT" then
+                edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("BOTTOMLEFT", -1, -1); edge:SetWidth(1)
+            else
+                edge:SetPoint("TOPRIGHT", 1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1); edge:SetWidth(1)
+            end
+            edge:SetColorTexture(1.0, 0.85, 0.25, 0)
+            druidShredIcon.glowEdges[#druidShredIcon.glowEdges + 1] = edge
+        end
+        druidShredIcon:Hide()
+    end
+
+    local function GetDruidShredCost()
+        if druidShredCostCached ~= nil then return druidShredCostCached end
+        local cost = 40
+        local cSpell = rawget(_G, "C_Spell")
+        if type(cSpell) == "table" and type(cSpell.GetSpellPowerCost) == "function" then
+            local ok, costs = pcall(cSpell.GetSpellPowerCost, "Shred")
+            if ok and type(costs) == "table" and type(costs[1]) == "table" then
+                local resolved = ns.SafeNumber(costs[1].cost)
+                if resolved ~= nil and resolved > 0 then cost = resolved end
+            end
+        end
+        druidShredCostCached = cost
+        return cost
+    end
+
+    local nextDruidShredRefreshAt = 0
+    local function UpdateDruidShredCountdown()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local shredNow = GetCurrentTime()
+        if shredNow < nextDruidShredRefreshAt then return end
+        nextDruidShredRefreshAt = shredNow + 0.05
+        EnsureDruidShredTexts()
+        if not druidShredIcon then return end
+        -- Anchor-based remaining time (SwedgeTimer druid_energy
+        -- get_time_to_energy_cost math) painted as a filling sweep on the
+        -- Shred icon. There is NO energy tick on WoW Forever (continuous
+        -- regen; SST's tick bar is already Forever-gated), so the icon
+        -- hides there instead of faking tick math. Unreadable reads hide.
+        if (db and db.showDruidShredCountdown == false) or ns.isForever == true
+            or not IsDruidCatFormActive() then
+            druidShredIcon:Hide()
+        else
+            local energy = nil
+            if type(UnitPower) == "function" then
+                local ok, value = pcall(UnitPower, "player", 3)
+                if ok then energy = ns.SafeNumber(value) end
+            end
+            local cost = GetDruidShredCost()
+            local anchor = ns.SafeNumber(ns.druidEnergyTickStartTime)
+            local remaining = nil
+            local sweepTicks = nil
+            local affordable = false
+            if energy ~= nil and cost ~= nil and cost > 0 then
+                if energy >= cost then
+                    affordable = true
+                elseif anchor ~= nil then
+                    local deficit = cost - energy
+                    local ticks = math.ceil(deficit / 20)
+                    sweepTicks = ticks
+                    local sinceTick = (GetCurrentTime() - anchor) % DRUID_ENERGY_TICK_DURATION
+                    if sinceTick < 0 then sinceTick = 0 end
+                    remaining = (DRUID_ENERGY_TICK_DURATION - sinceTick)
+                        + (ticks - 1) * DRUID_ENERGY_TICK_DURATION
+                end
+            end
+            if affordable then
+                if druidShredIcon.texture.SetDesaturated then
+                    druidShredIcon.texture:SetDesaturated(false)
+                end
+                if druidShredIcon.cooldown.Clear then druidShredIcon.cooldown:Clear() end
+                for _, edge in ipairs(druidShredIcon.glowEdges) do
+                    edge:SetColorTexture(1.0, 0.85, 0.25, 0.9)
+                end
+                druidShredIcon:Show()
+            elseif remaining ~= nil and remaining > 0 then
+                if druidShredIcon.texture.SetDesaturated then
+                    druidShredIcon.texture:SetDesaturated(true)
+                end
+                if druidShredIcon.cooldown.SetCooldown and anchor ~= nil and sweepTicks ~= nil then
+                    -- Anchor the sweep at the last tick: it completes exactly
+                    -- when the deficit is paid (anchor + ticks*2s). Starting
+                    -- it at "now" every 0.05s tick (the shipped form) would
+                    -- restart the fill forever and it would never progress.
+                    druidShredIcon.cooldown:SetCooldown(anchor, sweepTicks * DRUID_ENERGY_TICK_DURATION)
+                end
+                for _, edge in ipairs(druidShredIcon.glowEdges) do
+                    edge:SetColorTexture(1.0, 0.85, 0.25, 0)
+                end
+                druidShredIcon:Show()
+            else
+                druidShredIcon:Hide()
+            end
+        end
+    end
+
     local function UpdateDruidEnergyTickVisual()
         local tickBar = ns.druidEnergyTickBar
         local mhBar = ns.mhBar
@@ -4937,6 +6339,8 @@ local function SetupDruid()
         ns.RegisterNamedOnUpdateHook("druid-form", function(elapsed)
             UpdateDruidQueueTint()
             UpdateDruidEnergyTickVisual()
+            UpdateDruidShredCountdown()
+            if ns.UpdateComboPointVisual then ns.UpdateComboPointVisual() end
         end)
 
         UpdateDruidEnergyTickVisual()
@@ -6284,6 +7688,69 @@ local function SetupHunter()
     -- Update aspect icon each frame via ns.UpdateHunterAspect
     local hunterAspectTimer = 0
     local HUNTER_ASPECT_UPDATE_INTERVAL = 0.2
+    -- Summon Hawk recorder (same model as SwedgeTimer class_tools_hud
+    -- CTH.record_hawk_cast / get_active_hawks): Summon Hawk casts apply no
+    -- self aura, so active hawks are counted from cast successes with an
+    -- 18s expiry, capped at 2. Display lives on the CD HUD summon_hawk
+    -- utility icon (count + duration sweep), not beside the aspect icon.
+    local HAWK_SPELL_IDS = { [1293527] = true, [1293526] = true, [1293525] = true, [1293241] = true }
+    local HAWK_DURATION = 18
+    local HAWK_MAX_ACTIVE = 2
+    local hawkCastTimes = {}
+
+    local function PruneHawkCasts(now)
+        local writeIdx = 0
+        for i = 1, #hawkCastTimes do
+            local startedAt = hawkCastTimes[i]
+            if type(startedAt) == "number" and (now - startedAt) < HAWK_DURATION then
+                writeIdx = writeIdx + 1
+                hawkCastTimes[writeIdx] = startedAt
+            end
+        end
+        for i = writeIdx + 1, #hawkCastTimes do
+            hawkCastTimes[i] = nil
+        end
+        return hawkCastTimes
+    end
+
+    function ns.RecordHunterHawkCast(spellId)
+        if ns.playerClass ~= "HUNTER" then return end
+        if type(spellId) ~= "number" then return end
+        local isHawk = HAWK_SPELL_IDS[spellId] == true
+        if not isHawk then
+            local cSpell = rawget(_G, "C_Spell")
+            local getInfo = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
+            if type(getInfo) == "function" then
+                local ok, info = pcall(getInfo, spellId)
+                local spellName = ok and type(info) == "table" and ns.SafeString(info.name) or nil
+                isHawk = spellName == "Summon Hawk"
+            end
+        end
+        if not isHawk then return end
+        local now = GetCurrentTime()
+        PruneHawkCasts(now)
+        hawkCastTimes[#hawkCastTimes + 1] = now
+        while #hawkCastTimes > HAWK_MAX_ACTIVE do
+            table.remove(hawkCastTimes, 1)
+        end
+    end
+
+    -- Returns (count, soonestRemaining, soonestStart, duration) mirroring
+    -- SwedgeTimer CTH.get_active_hawks; count 0 when none are active.
+    function ns.GetHunterHawkCount()
+        local now = GetCurrentTime()
+        local hawks = PruneHawkCasts(now)
+        local count = #hawks
+        if count == 0 then
+            return 0, 0, nil, HAWK_DURATION
+        end
+        local soonestStart = hawks[1]
+        local remaining = (soonestStart + HAWK_DURATION) - now
+        if remaining < 0 then remaining = 0 end
+        return count, remaining, soonestStart, HAWK_DURATION
+    end
+
+
     ns.UpdateHunterAspect = function(elapsed)
         local icon = hunterAspectIcon
         if not icon or not ns.rangedBar then return end
@@ -6401,8 +7868,9 @@ local function SetupHunter()
         { spellId = 28730, name = "Arcane Torrent",    label = "AT",  kind = "buff" },
     }
     local HUNTER_TRACKED_SPELLS = {
-        { spellId = 13165, name = "Aspect of the Hawk", label = "Hawk", kind = "buff" },
-        { spellId = 19506, name = "Trueshot Aura",      label = "TSA",  kind = "buff" },
+    -- v0.4.0: Aspect of the Hawk / Trueshot Aura moved to the Class
+    -- Utility row (ns.CLASS_UTILITY_SPELLS). The dedicated aspect icon
+    -- widget above still shows the active aspect on Classic.
         { spellId = 19574, name = "Bestial Wrath",      label = "BW",   kind = "buff" },
         { spellId = 3045,  name = "Rapid Fire",         label = "RF",   kind = "buff" },
         { spellId = 34692, name = "The Beast Within",   label = "TBW",  kind = "buff" },
@@ -7452,73 +8920,340 @@ local function SetupHunter()
     -- each simultaneously in combat) and hides a slot automatically when its
     -- corresponding debuff lands on the target or the 60s window expires.
     -- ============================================================
-    local HUNTER_TRAP_ARMED_DURATION = 60
-    local HUNTER_TRAP_BAR_HEIGHT = 8
+    -- Placed (armed-to-despawn) window for the vertical bar. Web-verified
+    -- against Wowhead Forever spell data (build 1.60.1): every trap reads
+    -- "Trap will exist for 1 min" (placed lifetime 60s), while the trap
+    -- SPELL cooldown is a separate shared 30s timer (Nov 2 development
+    -- notes; Wowhead Forever Freezing Trap 14310) read live for the icon
+    -- sweep below - never hardcoded. (Classic Era: placed 60s, cooldown
+    -- 15s per school.)
+    local HUNTER_TRAP_PLACED_DURATIONS = {
+        fire = 60,
+        frost = 60,
+    }
+    local HUNTER_TRAP_ARMED_DURATION = 60 -- legacy alias (entry.duration default)
     local HUNTER_TRAP_EXPIRING_GLOW = 5
     local ARMED_TRAP_SLOTS = { "fire", "frost" }
-    local hunterFireTrapArmedBar = nil
-    local hunterFrostTrapArmedBar = nil
-    local nextArmedTrapUpdateAt = 0
+    local TRAP_DEFAULT_SPELL = { fire = 13795, frost = 1499 }
+    local trapIconFrames = {}
+    local nextTrapIconUpdateAt = 0
+    -- Forward-declared so the trap icons can lift above the visible debuff
+    -- stack exactly like the proc row (refreshed by the hunter hook below).
+    local hunterRestackBars = {}
 
     ns.hunterArmedTraps = ns.hunterArmedTraps or { fire = nil, frost = nil }
 
-    local function SetArmedTrapGlow(bar, remaining)
-        if not bar or not bar.glowBorder then return end
-        local shouldGlow = type(remaining) == "number" and remaining > 0 and remaining <= HUNTER_TRAP_EXPIRING_GLOW
-        for _, edge in ipairs(bar.glowBorder) do
+    local function GetTrapUtilityIconSize()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local size = db and ns.SafeNumber(db.utilityIconSize) or nil
+        if size ~= nil and size >= 16 and size <= 40 then return size end
+        return 25
+    end
+
+    local function EnsureTrapIcon(slot)
+        local existing = trapIconFrames[slot]
+        if existing then return existing end
+        local isFire = (slot == "fire")
+        local frame = CreateFrame("Frame", nil, ns.mhBar)
+        frame:SetSize(25, 25)
+        frame:EnableMouse(false)
+        local texture = frame:CreateTexture(nil, "ARTWORK")
+        texture:SetAllPoints()
+        texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        local defaultId = TRAP_DEFAULT_SPELL[slot]
+        if GetSpellTexture then
+            local ok, texPath = pcall(GetSpellTexture, defaultId)
+            if ok and texPath ~= nil then texture:SetTexture(texPath) end
+        end
+        local cooldown = CreateFrame("Cooldown", nil, frame)
+        cooldown:SetAllPoints()
+        cooldown:SetHideCountdownNumbers(true)
+        -- Vertical placed-duration bar ABOVE the icon (own bounds, never
+        -- overlapping the icon): full at placement, draining to empty.
+        local vbarBg = frame:CreateTexture(nil, "BACKGROUND")
+        vbarBg:SetColorTexture(0.05, 0.05, 0.05, 0.75)
+        local vbar = CreateFrame("StatusBar", nil, frame)
+        vbar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        vbar:SetStatusBarColor(1.0, 0.85, 0.25, 0.95)
+        if vbar.SetOrientation then vbar:SetOrientation("VERTICAL") end
+        vbar:SetMinMaxValues(0, 1)
+        vbar:SetValue(0)
+        vbar:EnableMouse(false)
+        local glowBorder = CreateGlowBorderFrames(frame, 1.0, 0.85, 0.25, 0.9)
+        frame:Hide()
+        local entry = {
+            frame = frame, texture = texture, cooldown = cooldown,
+            vbar = vbar, vbarBg = vbarBg, glowBorder = glowBorder,
+            isFire = isFire,
+        }
+        trapIconFrames[slot] = entry
+        return entry
+    end
+
+    local function SetTrapIconGlow(entry, remaining)
+        if not entry or not entry.glowBorder then return end
+        local shouldGlow = type(remaining) == "number" and remaining > 0
+            and remaining <= HUNTER_TRAP_EXPIRING_GLOW
+        for _, edge in ipairs(entry.glowBorder) do
             if shouldGlow then edge:Show() else edge:Hide() end
         end
     end
 
-    local function EnsureArmedTrapBar(slot)
-        local existing = (slot == "fire") and hunterFireTrapArmedBar or hunterFrostTrapArmedBar
-        if existing then return existing end
-
-        local isFire = (slot == "fire")
-        local bar = CreateFrame("StatusBar", nil, UIParent)
-        bar:SetStatusBarTexture(
-            (ns.GetBarTexture and ns.GetBarTexture()) or "Interface\\TargetingFrame\\UI-StatusBar"
-        )
-        if isFire then
-            bar:SetStatusBarColor(1.0, 0.42, 0.12, 0.92)
-            bar.glowBorder = CreateGlowBorderFrames(bar, 1.0, 0.42, 0.12, 0.85)
-        else
-            bar:SetStatusBarColor(0.25, 0.72, 1.0, 0.92)
-            bar.glowBorder = CreateGlowBorderFrames(bar, 0.25, 0.72, 1.0, 0.85)
+    local function IsTrapSlotTriggered(slot)
+        if slot == "fire" then
+            return ((immolationTrapBar and immolationTrapBar:IsShown())
+                or (explosiveTrapBar and explosiveTrapBar:IsShown())) == true
         end
-        bar:SetMinMaxValues(0, HUNTER_TRAP_ARMED_DURATION)
-        bar:SetValue(0)
-        bar:SetHeight(HUNTER_TRAP_BAR_HEIGHT)
-        bar:EnableMouse(false)
+        return ((freezingTrapBar and freezingTrapBar:IsShown())
+            or (frostTrapBar and frostTrapBar:IsShown())) == true
+    end
 
-        local bg = bar:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints(true)
-        bg:SetColorTexture(0, 0, 0, 0.45)
-        bar.backgroundTexture = bg
-
-        local label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        label:SetPoint("CENTER", bar, "CENTER", 0, 0)
-        label:SetFont(GetFontPath(), 8, "OUTLINE")
-        label:SetTextColor(1.0, 1.0, 1.0, 0.95)
-        label:SetText(isFire and "Fire Trap" or "Frost Trap")
-        bar.label = label
-
-        local spellIcon = bar:CreateTexture(nil, "OVERLAY")
-        spellIcon:SetSize(HUNTER_TRAP_BAR_HEIGHT, HUNTER_TRAP_BAR_HEIGHT)
-        spellIcon:SetPoint("RIGHT", bar, "LEFT", -2, 0)
-        spellIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        local defaultId = isFire and 13795 or 1499
-        local texPath = GetSpellTexture and GetSpellTexture(defaultId)
-        if texPath then spellIcon:SetTexture(texPath) end
-        bar.icon = spellIcon
-
-        bar:Hide()
-        if isFire then
-            hunterFireTrapArmedBar = bar
-        else
-            hunterFrostTrapArmedBar = bar
+    local function UpdateSingleTrapIcon(slot, entry, now, previewActive)
+        local iconEntry = trapIconFrames[slot]
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local utilityVisible = (db and db.showUtilityIcons ~= false)
+            and not (ns.IsMinimalMode and ns.IsMinimalMode())
+        if not utilityVisible or (db and db.showTrapUtilityIcons == false) then
+            if iconEntry then iconEntry.frame:Hide() end
+            return false
         end
-        return bar
+
+        local iconSize = GetTrapUtilityIconSize()
+        local gap = 3
+        local spellId = (entry and entry.spellId) or TRAP_DEFAULT_SPELL[slot]
+        local cdStart, cdDur = QuerySpellCooldown(spellId)
+        if cdStart ~= nil and cdDur ~= nil then
+            cdStart = ns.SafeNumber(cdStart)
+            cdDur = ns.SafeNumber(cdDur)
+        end
+        local cdRemaining = 0
+        if type(cdStart) == "number" and type(cdDur) == "number" and cdDur > 0 and cdStart > 0 then
+            cdRemaining = math.max((cdStart + cdDur) - now, 0)
+        end
+        local triggered = (not previewActive) and entry ~= nil and IsTrapSlotTriggered(slot)
+        local visible = previewActive == true or entry ~= nil or cdRemaining > 0
+        if not visible then
+            if iconEntry then iconEntry.frame:Hide() end
+            return false
+        end
+
+        iconEntry = EnsureTrapIcon(slot)
+        if not iconEntry then return false end
+        local frame = iconEntry.frame
+        if frame._trapIconSize ~= iconSize then
+            frame._trapIconSize = iconSize
+            frame:SetSize(iconSize, iconSize)
+        end
+
+        -- Vertical duration bar size/anchor (above icon, clear of it).
+        local vbarH = math.max(10, math.floor(iconSize * 0.6 + 0.5))
+        local vbarW = 3
+        iconEntry.vbarBg:ClearAllPoints()
+        iconEntry.vbarBg:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 1, 1)
+        iconEntry.vbarBg:SetSize(vbarW + 2, vbarH + 2)
+        iconEntry.vbar:ClearAllPoints()
+        iconEntry.vbar:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 2, 2)
+        iconEntry.vbar:SetSize(vbarW, vbarH)
+
+        -- Texture: placed trap's own spell icon wins; else slot default.
+        local texPath = entry and entry.icon or nil
+        if texPath == nil and GetSpellTexture then
+            local ok, tex = pcall(GetSpellTexture, spellId)
+            if ok then texPath = tex end
+        end
+        if texPath ~= nil and frame._trapLastTex ~= texPath then
+            frame._trapLastTex = texPath
+            iconEntry.texture:SetTexture(texPath)
+        end
+
+        -- Cooldown sweep: numeric path, else Forever duration object.
+        local cdPainted = false
+        if cdRemaining > 0 and type(cdStart) == "number" and type(cdDur) == "number" and cdDur > 0 then
+            iconEntry.cooldown:SetCooldown(cdStart, cdDur)
+            iconEntry.cooldown:Show()
+            cdPainted = true
+        else
+            local cSpell = rawget(_G, "C_Spell")
+            if type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function"
+                and iconEntry.cooldown.SetCooldownFromDurationObject then
+                local okObj, durObj = pcall(cSpell.GetSpellCooldownDuration, spellId, true)
+                if okObj and durObj ~= nil then
+                    local okSet = pcall(iconEntry.cooldown.SetCooldownFromDurationObject,
+                        iconEntry.cooldown, durObj, true)
+                    if okSet then
+                        iconEntry.cooldown:Show()
+                        cdPainted = true
+                    end
+                end
+            end
+        end
+        if not cdPainted then
+            iconEntry.cooldown:Hide()
+        end
+
+        -- Placed-duration vertical bar + expiring glow.
+        local remaining = nil
+        if entry ~= nil then
+            remaining = (entry.expiresAt or 0) - now
+            if remaining <= 0 then
+                ns.hunterArmedTraps[slot] = nil
+                entry = nil
+                remaining = nil
+            end
+        end
+        if previewActive then
+            remaining = (slot == "fire") and 42 or 51
+        end
+        if entry ~= nil and remaining ~= nil and not triggered then
+            local frac = ns.TrapDurationFraction(remaining, entry.duration or HUNTER_TRAP_ARMED_DURATION)
+            if frac ~= nil then
+                iconEntry.vbar:SetValue(frac)
+                iconEntry.vbar:Show()
+                iconEntry.vbarBg:Show()
+            else
+                iconEntry.vbar:Hide()
+                iconEntry.vbarBg:Hide()
+            end
+            SetTrapIconGlow(iconEntry, remaining)
+        else
+            iconEntry.vbar:Hide()
+            iconEntry.vbarBg:Hide()
+            SetTrapIconGlow(iconEntry, 0)
+        end
+
+        -- Position: utility-row height, left of the bars past the trap
+        -- zone. Forever anchors to the utility container's left edge when
+        -- shown; otherwise the bar-edge math mirrors the classic row.
+        local slotIdx = (slot == "fire") and 0 or 1
+        frame:ClearAllPoints()
+        local foreverUtil = ns.foreverAura and ns.foreverAura.utilityContainer or nil
+        if ns.isForever == true and foreverUtil ~= nil and foreverUtil.IsShown
+            and foreverUtil:IsShown() then
+            frame:SetPoint("BOTTOMRIGHT", foreverUtil, "BOTTOMLEFT",
+                -4 - slotIdx * (iconSize + gap), 0)
+        else
+            -- Classic row: same reference bar and debuff-stack lift as the
+            -- proc icons, so the trap icons never paint over a visible bar.
+            local anchorRef = GetDebuffAnchorBar() or ns.mhBar
+            if anchorRef then
+                local separation = (ns.Scale and ns.Scale(72)) or 72
+                local yOff = ComputeBuffIconOffset(hunterRestackBars, anchorRef, nil, 7)
+                frame:SetPoint("BOTTOMRIGHT", anchorRef, "TOPLEFT",
+                    -(separation + slotIdx * (iconSize + gap)), (yOff or 2))
+            end
+        end
+        frame._trapTriggeredHidden = triggered == true
+        frame:Show()
+        if triggered then
+            frame:Hide()
+        end
+        return true
+    end
+
+    -- Forever trap-spring detection (HunterTrapTimer probe mechanics,
+    -- 2026-11-16): on WoW Forever the client fires SPELL_UPDATE_COOLDOWN
+    -- with the trap's spell ID when a trap goes (sprung, run out, or taken
+    -- out of range), in combat and at any distance, because addons there
+    -- cannot read the combat log and enemy auras are secret in combat.
+    -- Casts fire it too (GCD + trap-down), discarded by the 0.5s arming
+    -- guard + 0.4s confirm window in ns.TrapCooldownVerdict. A second
+    -- signal: SPELL_UPDATE_COOLDOWN for spell 1324500 fires exactly when a
+    -- Freezing Trap catches an enemy.
+    local FREEZE_TOOK_HOLD_SPELL_ID = 1324500
+    local TRAP_ARMING_GUARD = 0.5
+    local lastTrapSentAtBySlot = { fire = nil, frost = nil }
+    local ClearHunterArmedTrap -- forward: defined with the trap lifecycle below
+
+    function ns.HandleTrapCooldownEvent(spellId, baseSpellId)
+        if ns.isForever ~= true or ns.playerClass ~= "HUNTER" then return end
+        local numericId = ns.SafeNumber(spellId) or ns.SafeNumber(baseSpellId)
+        if numericId == nil then return end
+        local now = GetCurrentTime()
+        local traps = ns.hunterArmedTraps
+        if numericId == FREEZE_TOOK_HOLD_SPELL_ID then
+            local frostEntry = traps and traps.frost
+            if frostEntry ~= nil
+                and ns.HUNTER_FREEZING_TRAP_IDS
+                and ns.HUNTER_FREEZING_TRAP_IDS[frostEntry.spellId] then
+                ClearHunterArmedTrap("frost")
+            end
+            return
+        end
+        for i = 1, #ARMED_TRAP_SLOTS do
+            local slot = ARMED_TRAP_SLOTS[i]
+            local entry = traps and traps[slot]
+            if entry ~= nil and entry.spellId == numericId and entry.goneAt == nil
+                and type(entry.startTime) == "number"
+                and (now - entry.startTime) >= TRAP_ARMING_GUARD then
+                entry.goneAt = now
+                entry.goneForStart = entry.startTime
+            end
+        end
+    end
+
+    local function GetTrapSlotVisibleNow(slot, traps, now, previewActive)
+        if previewActive then return true end
+        local entry = traps and traps[slot] or nil
+        if entry ~= nil then
+            return true
+        end
+        local spellId = (entry and entry.spellId) or TRAP_DEFAULT_SPELL[slot]
+        local cdStart, cdDur = QuerySpellCooldown(spellId)
+        cdStart = ns.SafeNumber(cdStart)
+        cdDur = ns.SafeNumber(cdDur)
+        return cdStart ~= nil and cdDur ~= nil and cdDur > 0 and cdStart > 0
+            and ((cdStart + cdDur) - now) > 0
+    end
+
+    function ns.GetTrapUtilityExtraWidth()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        if db and (db.showUtilityIcons == false or db.showTrapUtilityIcons == false) then
+            return 0
+        end
+        local now = GetCurrentTime()
+        local previewActive = (ns.barTestActive == true)
+        local traps = ns.hunterArmedTraps
+        local visibleCount = 0
+        for i = 1, #ARMED_TRAP_SLOTS do
+            if GetTrapSlotVisibleNow(ARMED_TRAP_SLOTS[i], traps, now, previewActive) then
+                visibleCount = visibleCount + 1
+            end
+        end
+        return ns.TrapUtilityExtraWidth(visibleCount, GetTrapUtilityIconSize(), 3)
+    end
+
+    local function UpdateHunterTrapIcons(force)
+        local now = GetCurrentTime()
+        if not force and now < nextTrapIconUpdateAt then return end
+        nextTrapIconUpdateAt = now + 0.05
+
+        -- Forever SPELL_UPDATE_COOLDOWN verdicts: a confirmed sighting
+        -- means the trap went (sprung in combat, run out at its last
+        -- moment, or taken away out of combat) - clear the slot. The
+        -- per-kind effect bars take over the post-spring visuals.
+        if ns.isForever == true and ns.hunterArmedTraps then
+            for i = 1, #ARMED_TRAP_SLOTS do
+                local slot = ARMED_TRAP_SLOTS[i]
+                local entry = ns.hunterArmedTraps[slot]
+                if entry ~= nil and entry.goneAt ~= nil
+                    and entry.goneForStart == entry.startTime then
+                    local verdict = ns.TrapCooldownVerdict(
+                        entry.expiresAt, entry.goneAt, now, ns.playerInCombat == true,
+                        lastTrapSentAtBySlot[slot])
+                    if verdict == "sprung" or verdict == "expired" then
+                        ClearHunterArmedTrap(slot)
+                    elseif verdict == "keep" then
+                        entry.goneAt = nil
+                        entry.goneForStart = nil
+                    end
+                end
+            end
+        end
+
+        local previewActive = (ns.barTestActive == true)
+        local traps = ns.hunterArmedTraps
+        UpdateSingleTrapIcon("fire", traps and traps.fire, now, previewActive)
+        UpdateSingleTrapIcon("frost", traps and traps.frost, now, previewActive)
     end
 
     local function ResolveHunterTrapSlot(spellToken)
@@ -7546,104 +9281,6 @@ local function SetupHunter()
         return nil, nil
     end
 
-    local function HideArmedTrapBar(bar)
-        if not bar then return end
-        SetArmedTrapGlow(bar, 0)
-        bar._lastSec = nil
-        bar._lastName = nil
-        bar:Hide()
-    end
-
-    local function UpdateSingleArmedTrapBar(slot, entry, now, previewActive)
-        local bar = (slot == "fire") and hunterFireTrapArmedBar or hunterFrostTrapArmedBar
-        if previewActive then
-            bar = EnsureArmedTrapBar(slot)
-            if not bar then return end
-            local rem = (slot == "fire") and 42 or 51
-            local texId = (slot == "fire") and 13795 or 1499
-            local texPath = GetSpellTexture and GetSpellTexture(texId)
-            if texPath and bar.icon and bar._lastTex ~= texPath then
-                bar._lastTex = texPath
-                bar.icon:SetTexture(texPath)
-            end
-            bar:SetMinMaxValues(0, HUNTER_TRAP_ARMED_DURATION)
-            bar:SetValue(rem)
-            SetArmedTrapGlow(bar, 0)
-            bar._lastSec = nil
-            bar._lastName = nil
-            if bar.label then
-                bar.label:SetText(string.format("%s %ds", (slot == "fire") and "Immolation" or "Freezing", rem))
-            end
-            bar:Show()
-            return
-        end
-
-        if not entry then
-            HideArmedTrapBar(bar)
-            return
-        end
-
-        -- Hide armed slot when its triggered debuff bar is currently active on target
-        local debuffActive = false
-        if slot == "fire" then
-            debuffActive = (immolationTrapBar and immolationTrapBar:IsShown())
-                or (explosiveTrapBar and explosiveTrapBar:IsShown())
-        else
-            debuffActive = (freezingTrapBar and freezingTrapBar:IsShown())
-                or (frostTrapBar and frostTrapBar:IsShown())
-        end
-
-        local remaining = (entry.expiresAt or 0) - now
-        if remaining <= 0 then
-            ns.hunterArmedTraps[slot] = nil
-            HideArmedTrapBar(bar)
-            return
-        end
-
-        if debuffActive then
-            HideArmedTrapBar(bar)
-            return
-        end
-
-        bar = EnsureArmedTrapBar(slot)
-        if not bar then return end
-        if bar.icon and entry.icon and bar._lastTex ~= entry.icon then
-            bar._lastTex = entry.icon
-            bar.icon:SetTexture(entry.icon)
-        end
-        bar:SetMinMaxValues(0, entry.duration or HUNTER_TRAP_ARMED_DURATION)
-        bar:SetValue(remaining)
-        SetArmedTrapGlow(bar, remaining)
-        if bar.label and bar.label.SetText then
-            local shortName = entry.shortName or (slot == "fire" and "Fire" or "Frost")
-            local roundedSec = math.floor(remaining + 0.5)
-            if bar._lastSec ~= roundedSec or bar._lastName ~= shortName then
-                bar._lastSec = roundedSec
-                bar._lastName = shortName
-                bar.label:SetText(string.format("%s %ds", shortName, roundedSec))
-            end
-        end
-        bar:Show()
-    end
-
-    local function UpdateHunterArmedTrapBars(force)
-        local now = GetCurrentTime()
-        if not force and now < nextArmedTrapUpdateAt then return end
-        nextArmedTrapUpdateAt = now + 0.05
-
-        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
-        if (db and db.showHunterTrapBar == false) or (ns.IsMinimalMode and ns.IsMinimalMode()) then
-            if hunterFireTrapArmedBar then hunterFireTrapArmedBar:Hide() end
-            if hunterFrostTrapArmedBar then hunterFrostTrapArmedBar:Hide() end
-            return
-        end
-
-        local previewActive = (ns.barTestActive == true)
-        local traps = ns.hunterArmedTraps
-        UpdateSingleArmedTrapBar("fire", traps and traps.fire, now, previewActive)
-        UpdateSingleArmedTrapBar("frost", traps and traps.frost, now, previewActive)
-    end
-
     function ns.ArmHunterTrap(slot, spellId, now)
         if slot ~= "fire" and slot ~= "frost" then return false end
         local ts = now or GetCurrentTime()
@@ -7653,23 +9290,25 @@ local function SetupHunter()
         local icon = (GetSpellTexture and spellId and GetSpellTexture(spellId))
             or (GetSpellTexture and GetSpellTexture(slot == "fire" and 13795 or 1499))
         ns.hunterArmedTraps = ns.hunterArmedTraps or { fire = nil, frost = nil }
+        local placedDuration = (spellId ~= nil and ns.GetTrapPlacedDuration(spellId) or nil)
+            or HUNTER_TRAP_PLACED_DURATIONS[slot] or HUNTER_TRAP_ARMED_DURATION
         ns.hunterArmedTraps[slot] = {
             spellId = spellId,
             name = name,
             shortName = shortName,
             icon = icon,
             startTime = ts,
-            duration = HUNTER_TRAP_ARMED_DURATION,
-            expiresAt = ts + HUNTER_TRAP_ARMED_DURATION,
+            duration = placedDuration,
+            expiresAt = ts + placedDuration,
         }
-        UpdateHunterArmedTrapBars(true)
+        UpdateHunterTrapIcons(true)
         if ns.RefreshUpdateLoop then
             ns.RefreshUpdateLoop()
         end
         return true
     end
 
-    function ns.ClearHunterArmedTrap(slot)
+    ClearHunterArmedTrap = function(slot)
         if not ns.hunterArmedTraps then return end
         if slot == "fire" or slot == "frost" then
             ns.hunterArmedTraps[slot] = nil
@@ -7677,8 +9316,9 @@ local function SetupHunter()
             ns.hunterArmedTraps.fire = nil
             ns.hunterArmedTraps.frost = nil
         end
-        UpdateHunterArmedTrapBars(true)
+        UpdateHunterTrapIcons(true)
     end
+    ns.ClearHunterArmedTrap = ClearHunterArmedTrap
 
     function ns.HasActiveHunterArmedTrap(now)
         local traps = ns.hunterArmedTraps
@@ -7689,7 +9329,9 @@ local function SetupHunter()
             local slotName = ARMED_TRAP_SLOTS[i]
             local entry = traps[slotName]
             if entry then
-                if (entry.expiresAt or 0) > ts then
+                -- nil expiresAt (description unreadable): no timed expiry;
+                -- active until triggered/recast replaces it.
+                if entry.expiresAt == nil or entry.expiresAt > ts then
                     active = true
                 else
                     traps[slotName] = nil
@@ -7716,10 +9358,67 @@ local function SetupHunter()
         return ns.ArmHunterTrap(slot, resolvedId)
     end
 
-    ns.UpdateHunterArmedTrapBars = UpdateHunterArmedTrapBars
+    -- UNIT_SPELLCAST_SENT for a trap spell: stamps the slot so the Forever
+    -- SPELL_UPDATE_COOLDOWN verdict can tell a fresh cast's own cooldown
+    -- event from the standing trap going (HunterTrapTimer CONFIRM rule).
+    function ns.NoteTrapCastSent(spellId)
+        if ns.playerClass ~= "HUNTER" then return end
+        local slot = ResolveHunterTrapSlot(spellId)
+        if slot ~= nil then
+            lastTrapSentAtBySlot[slot] = GetCurrentTime()
+        end
+    end
 
-    local HUNTER_RESTACK_COUNT = 9
-    local hunterRestackBars = {}
+    -- Armed traps survive a /reload (they stay in the world; GetTime()
+    -- runs on): save on PLAYER_LOGOUT, restore on PLAYER_ENTERING_WORLD
+    -- with isReloadingUi. A real logout/login never restores.
+    function ns.SaveHunterArmedTraps()
+        local db = SuperSwingTimerDB
+        if type(db) ~= "table" or not ns.hunterArmedTraps then return end
+        local saved = {}
+        for i = 1, #ARMED_TRAP_SLOTS do
+            local slot = ARMED_TRAP_SLOTS[i]
+            local entry = ns.hunterArmedTraps[slot]
+            if entry ~= nil and type(entry.spellId) == "number"
+                and type(entry.startTime) == "number" then
+                saved[#saved + 1] = {
+                    slot = slot,
+                    spellId = entry.spellId,
+                    startTime = entry.startTime,
+                    duration = entry.duration,
+                }
+            end
+        end
+        db.hunterArmedTrapsSaved = (#saved > 0) and saved or nil
+    end
+
+    function ns.RestoreHunterArmedTraps(isReloadingUi)
+        local db = SuperSwingTimerDB
+        if type(db) ~= "table" then return end
+        local saved = db.hunterArmedTrapsSaved
+        db.hunterArmedTrapsSaved = nil
+        if isReloadingUi ~= true or type(saved) ~= "table" then return end
+        local now = GetCurrentTime()
+        for i = 1, #saved do
+            local one = saved[i]
+            if type(one) == "table" and (one.slot == "fire" or one.slot == "frost")
+                and type(one.spellId) == "number" and type(one.startTime) == "number"
+                and ns.ArmHunterTrap then
+                -- Re-arming re-derives duration from the spell description
+                -- (same value it had), preserving the original start.
+                ns.ArmHunterTrap(one.slot, one.spellId, one.startTime)
+                local entry = ns.hunterArmedTraps[one.slot]
+                if entry ~= nil and entry.expiresAt ~= nil and entry.expiresAt <= now then
+                    ns.ClearHunterArmedTrap(one.slot)
+                end
+            end
+        end
+    end
+
+    ns.UpdateHunterTrapIcons = UpdateHunterTrapIcons
+    ns.UpdateHunterArmedTrapBars = UpdateHunterTrapIcons -- compat alias (pre-v0.4.0 name)
+
+    local HUNTER_RESTACK_COUNT = 7
     if not ns._hunterHookRegistered then
         ns.RegisterNamedOnUpdateHook("hunter", function(elapsed)
             if ns.UpdateHunterAspect then ns.UpdateHunterAspect(elapsed) end
@@ -7730,7 +9429,7 @@ local function SetupHunter()
             UpdateHunterExplosiveTrapBar(false)
             UpdateHunterFreezingTrapBar(false)
             UpdateHunterFrostTrapBar(false)
-            UpdateHunterArmedTrapBars(false)
+            UpdateHunterTrapIcons(false)
             -- Restack all visible debuff bars above the anchor bar dynamically
             hunterRestackBars[1] = serpentStingBar
             hunterRestackBars[2] = wingClipBar
@@ -7739,8 +9438,6 @@ local function SetupHunter()
             hunterRestackBars[5] = explosiveTrapBar
             hunterRestackBars[6] = freezingTrapBar
             hunterRestackBars[7] = frostTrapBar
-            hunterRestackBars[8] = hunterFireTrapArmedBar
-            hunterRestackBars[9] = hunterFrostTrapArmedBar
             RestackDebuffBars(hunterRestackBars, GetDebuffAnchorBar(), nil, HUNTER_RESTACK_COUNT)
             if ns.UpdateHunterPowerBar then
                 ns.UpdateHunterPowerBar()
@@ -7756,10 +9453,10 @@ local function SetupHunter()
     pcall(UpdateHunterExplosiveTrapBar, true)
     pcall(UpdateHunterFreezingTrapBar, true)
     pcall(UpdateHunterFrostTrapBar, true)
-    pcall(UpdateHunterArmedTrapBars, true)
+    pcall(UpdateHunterTrapIcons, true)
     -- Restack after initial force-update
     RestackDebuffBars(
-    { serpentStingBar, wingClipBar, concussionShotBar, immolationTrapBar, explosiveTrapBar, freezingTrapBar, frostTrapBar, hunterFireTrapArmedBar, hunterFrostTrapArmedBar },
+    { serpentStingBar, wingClipBar, concussionShotBar, immolationTrapBar, explosiveTrapBar, freezingTrapBar, frostTrapBar },
         GetDebuffAnchorBar(), nil, HUNTER_RESTACK_COUNT)
     ns.UpdateHunterSerpentStingBar = UpdateHunterSerpentStingBar
     ns.UpdateHunterWingClipBar = UpdateHunterWingClipBar
@@ -7827,18 +9524,187 @@ local function SetupRogue()
         end
     end
 
-    local function ApplyRogueComboPointColor()
+    -- Combo points (Rogue + Feral Druid), resurrected in v0.4.0; this area
+    -- was a hide-everything stub until then. Classic paints from the numeric
+    -- GetComboPoints count. Forever makes that value secret while power is
+    -- restricted (UnitDocumentation: SecretWhenUnitPowerRestricted), so the
+    -- raw value is fed straight into the segment ranges (i-1, i) and is
+    -- NEVER compared, floored or formatted in Lua; pips/bar styles show "?"
+    -- for the unknown face instead of a fake 0.
+    
+local COMBO_POINT_MAX = 5
+    local comboPointSingleBar = nil
+    local comboPointCountText = nil
+
+    local function GetComboPointColor()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local colors = db and db.colors or nil
+        if ns.playerClass == "DRUID" and colors and colors.druidComboPoints then
+            return colors.druidComboPoints
+        end
+        return (colors and colors.rogueComboPoints) or { r = 1.0, g = 0.18, b = 0.12, a = 0.95 }
+    end
+
+    local function EnsureComboPointWidget()
+        if ns.rogueComboPointContainer then return ns.rogueComboPointContainer end
+        if not ns.mhBar then return nil end
+        local container = CreateFrame("Frame", nil, ns.mhBar)
+        container:EnableMouse(false)
+        ns.rogueComboPointContainer = container
+        ns.rogueComboPointBars = {}
+        for i = 1, COMBO_POINT_MAX do
+            local seg = CreateFrame("StatusBar", nil, container)
+            seg:SetStatusBarTexture(
+                (ns.GetBarTexture and ns.GetBarTexture()) or "Interface\\TargetingFrame\\UI-StatusBar"
+            )
+            seg:SetMinMaxValues(i - 1, i)
+            seg:SetValue(i - 1)
+            seg:EnableMouse(false)
+            local bg = seg:CreateTexture(nil, "BACKGROUND")
+            bg:SetColorTexture(0, 0, 0, 0.55)
+            bg:SetAllPoints(true)
+            seg:Hide()
+            ns.rogueComboPointBars[i] = seg
+        end
+        comboPointSingleBar = CreateFrame("StatusBar", nil, container)
+        comboPointSingleBar:SetStatusBarTexture(
+            (ns.GetBarTexture and ns.GetBarTexture()) or "Interface\\TargetingFrame\\UI-StatusBar"
+        )
+        comboPointSingleBar:SetMinMaxValues(0, COMBO_POINT_MAX)
+        comboPointSingleBar:SetValue(0)
+        comboPointSingleBar:EnableMouse(false)
+        local bg2 = comboPointSingleBar:CreateTexture(nil, "BACKGROUND")
+        bg2:SetColorTexture(0, 0, 0, 0.55)
+        bg2:SetAllPoints(true)
+        comboPointCountText = comboPointSingleBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        comboPointCountText:SetPoint("CENTER")
+        comboPointCountText:SetFont(GetFontPath(), 9, "OUTLINE")
+        comboPointCountText:Hide()
+        comboPointSingleBar:Hide()
+        container:Hide()
+        return container
+    end
+
+    local function HideComboPointWidget()
         if ns.rogueComboPointContainer then
             ns.rogueComboPointContainer:Hide()
         end
-        if ns.rogueComboPointBars then
-            for _, bar in ipairs(ns.rogueComboPointBars) do
-                if bar then
-                    bar:SetAlpha(0)
-                    bar:SetValue(0)
+    end
+
+    local function UpdateComboPointVisual()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local class = ns.playerClass
+        local enabled = false
+        if class == "ROGUE" and db and db.showRogueComboPoints ~= false then
+            enabled = true
+        elseif class == "DRUID" and db and db.showDruidComboPoints ~= false then
+            local powerType = nil
+            if type(UnitPowerType) == "function" then
+                local ok, value = pcall(UnitPowerType, "player")
+                if ok then powerType = ns.SafeNumber(value) end
+            end
+            enabled = powerType == 3
+        end
+        if not enabled or not ns.mhBar or (ns.IsMinimalMode and ns.IsMinimalMode()) then
+            HideComboPointWidget()
+            return
+        end
+
+        local container = EnsureComboPointWidget()
+        if not container then return end
+
+        local getCP = rawget(_G, "GetComboPoints")
+        if type(getCP) ~= "function" then
+            HideComboPointWidget()
+            return
+        end
+        local ok, raw = pcall(getCP, "player", "target")
+        if not ok or raw == nil then
+            HideComboPointWidget()
+            return
+        end
+        local count = ns.GetComboPointCount(raw)
+
+        local anchor = ns.mhBar
+        if class == "ROGUE" and ns.rogueSliceAndDiceBar
+            and ns.rogueSliceAndDiceBar.GetAlpha and (ns.rogueSliceAndDiceBar:GetAlpha() or 0) > 0 then
+            anchor = ns.rogueSliceAndDiceBar
+        end
+        local mhWidth = ns.SafeNumber(ns.mhBar:GetWidth()) or ns.BAR_WIDTH or 240
+        local segHeight = (ns.GetRogueComboPointBarHeight and ns.GetRogueComboPointBarHeight(ns.mhBar:GetHeight())) or 4
+        local style = db.comboPointStyle or "segments"
+        if style ~= "segments" and style ~= "pips" and style ~= "bar" then style = "segments" end
+        local color = GetComboPointColor()
+
+        container:ClearAllPoints()
+        container:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 2)
+        container:SetSize(mhWidth, style == "bar" and segHeight * 2 or segHeight)
+        container:Show()
+
+        local singleBar = comboPointSingleBar
+        local countText = comboPointCountText
+        local segBars = ns.rogueComboPointBars
+        if style == "segments" then
+            if singleBar then singleBar:Hide() end
+            local gap = 2
+            local segWidth = (mhWidth - gap * (COMBO_POINT_MAX - 1)) / COMBO_POINT_MAX
+            for i = 1, COMBO_POINT_MAX do
+                local seg = segBars and segBars[i] or nil
+                if seg then
+                seg:ClearAllPoints()
+                seg:SetPoint("LEFT", container, "LEFT", (i - 1) * (segWidth + gap), 0)
+                seg:SetSize(segWidth, segHeight)
+                if count ~= nil then
+                    if i <= count then
+                        seg:SetValue(i)
+                        seg:SetStatusBarColor(color.r or 1, color.g or 0.18, color.b or 0.12, color.a ~= nil and color.a or 0.95)
+                    else
+                        seg:SetValue(i - 1)
+                        seg:SetStatusBarColor((color.r or 1) * 0.25, (color.g or 0.18) * 0.25, (color.b or 0.12) * 0.25, 0.95)
+                    end
+                else
+                    seg:SetStatusBarColor(color.r or 1, color.g or 0.18, color.b or 0.12, color.a ~= nil and color.a or 0.95)
+                    seg:SetValue(raw)
+                end
+                seg:Show()
                 end
             end
+        elseif singleBar then
+            for i = 1, COMBO_POINT_MAX do
+                local seg = ns.rogueComboPointBars[i]
+                if seg then seg:Hide() end
+            end
+            singleBar:ClearAllPoints()
+            singleBar:SetPoint("LEFT", container, "LEFT", 0, 0)
+            singleBar:SetSize(mhWidth, style == "bar" and segHeight * 2 or segHeight)
+            singleBar:SetMinMaxValues(0, COMBO_POINT_MAX)
+            singleBar:SetStatusBarColor(color.r or 1, color.g or 0.18, color.b or 0.12, color.a ~= nil and color.a or 0.95)
+            if count ~= nil then
+                singleBar:SetValue(count)
+                if style == "pips" and countText then
+                    countText:SetText(tostring(count))
+                    countText:SetTextColor(color.r or 1, color.g or 0.18, color.b or 0.12, 1)
+                    countText:Show()
+                elseif countText then
+                    countText:Hide()
+                end
+            else
+                singleBar:SetValue(raw)
+                if style == "pips" and countText then
+                    countText:SetText("?")
+                    countText:SetTextColor(0.6, 0.6, 0.6, 1)
+                    countText:Show()
+                elseif countText then
+                    countText:Hide()
+                end
+            end
+            singleBar:Show()
         end
+    end
+    ns.UpdateComboPointVisual = UpdateComboPointVisual
+
+    local function ApplyRogueComboPointColor()
+        UpdateComboPointVisual()
     end
 
     local function ApplyRogueSliceAndDiceColor()
@@ -8101,8 +9967,69 @@ local function SetupRogue()
         return mhBar
     end
 
-    local function UpdateRogueComboPointVisual()
-        ApplyRogueComboPointColor()
+    -- UpdateRogueComboPointVisual is UpdateComboPointVisual above (shared
+    -- Rogue/Feral widget); alias kept for the existing call sites.
+    local UpdateRogueComboPointVisual = UpdateComboPointVisual
+
+    -- Energy pooling wash on the MH bar (SwedgeTimer rogue.lua pooling
+    -- tint): a whole-bar ADD wash, full strength at/above the post line,
+    -- scaled (0.55) at/above pre while a tick is predicted (anchor known).
+    -- There is no energy tick on WoW Forever, so the pre level can never
+    -- light there; the post level still applies. Bands come from
+    -- ns.GetRoguePoolBand (Swedge rogue_guide.POOL_BANDS data).
+    local roguePoolWashTexture = nil
+    local roguePoolLastLevel = nil
+    local nextRoguePoolRefreshAt = 0
+    local function UpdateRoguePoolTint()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local function hideWash()
+            if roguePoolWashTexture then roguePoolWashTexture:Hide() end
+        end
+        if db and db.showRoguePoolTint == false then
+            roguePoolLastLevel = nil
+            hideWash()
+            return
+        end
+        local mhBar = ns.mhBar
+        if not mhBar then return end
+        if not roguePoolWashTexture then
+            roguePoolWashTexture = mhBar:CreateTexture(nil, "OVERLAY", nil, 1)
+            roguePoolWashTexture:SetAllPoints(true)
+            roguePoolWashTexture:SetBlendMode("ADD")
+            roguePoolWashTexture:Hide()
+        end
+        local poolNow = GetCurrentTime()
+        if poolNow < nextRoguePoolRefreshAt then return end
+        nextRoguePoolRefreshAt = poolNow + 0.05
+        local energy = nil
+        if type(UnitPower) == "function" then
+            local ok, value = pcall(UnitPower, "player", 3)
+            if ok then energy = ns.SafeNumber(value) end
+        end
+        if energy == nil then
+            roguePoolLastLevel = nil
+            hideWash()
+            return
+        end
+        local pre, post = ns.GetRoguePoolBand()
+        local level = nil
+        if energy >= post then
+            level = 1.0
+        elseif energy >= pre and ns.rogueEnergyTickStartTime ~= nil then
+            level = 0.55
+        end
+        if level == nil then
+            roguePoolLastLevel = nil
+            hideWash()
+            return
+        end
+        if roguePoolLastLevel == level then
+            roguePoolWashTexture:Show()
+            return
+        end
+        roguePoolLastLevel = level
+        roguePoolWashTexture:SetColorTexture(1.0, 0.85, 0.25, 0.35 * level)
+        roguePoolWashTexture:Show()
     end
 
     local function UpdateRogueEnergyTickVisual()
@@ -8815,6 +10742,9 @@ local function SetupRogue()
         local rogueRestackBars = {}
         ns.RegisterNamedOnUpdateHook("rogue", function(elapsed)
             UpdateRogueSinisterAssistVisual()
+            UpdateComboPointVisual()
+            UpdateRoguePoolTint()
+            UpdateWeaponEnchantIcons()
             UpdateRogueEnergyTickVisual()
             UpdateRogueSliceAndDiceVisual()
             UpdateRogueBladeFlurryBadge()
@@ -9168,6 +11098,118 @@ local function HidePlayerPowerBar(bar)
     end
 end
 
+--- Select the power-cost entry for the ghost segment (SwedgeTimer
+--- power_bar.select_cost_entry semantics, numeric-safe): a zero flat cost
+--- with a positive costPercent reads as a percent cost; otherwise the
+--- first entry with a positive readable flat cost wins. Unreadable lists
+--- select nothing (ghost hidden) - never a fabricated segment.
+--- @return (table|nil) { mode = "flat"|"percent", cost = number } or nil
+function ns.SelectSpellCost(costs)
+    if type(costs) ~= "table" then return nil end
+    for i = 1, #costs do
+        local info = costs[i]
+        if type(info) == "table" then
+            local cost = ns.SafeNumber(info.cost)
+            local pct = ns.SafeNumber(info.costPercent)
+            if cost == 0 and pct ~= nil and pct > 0 then
+                return { mode = "percent", cost = pct }
+            end
+            if cost ~= nil and cost > 0 then
+                return { mode = "flat", cost = cost }
+            end
+        end
+    end
+    return nil
+end
+
+local POWER_COSTSEG_BACKSTOP = {
+    WARRIOR = 23881,
+    ROGUE = 1752,
+    DRUID = "Shred",
+    PALADIN = "Judgement",
+    SHAMAN = 17364,
+    HUNTER = 3044,
+}
+
+local function UpdatePowerCostSeg(bar, db, maxPower)
+    if not bar then return end
+    if db and db.showPowerCostSeg ~= true then
+        if bar._costSeg then bar._costSeg:Hide() end
+        return
+    end
+    local query = ns.SafeNumber(ns.currentCastSpellId)
+    if query == nil and type(ns.playerClass) == "string" then
+        query = POWER_COSTSEG_BACKSTOP[ns.playerClass]
+    end
+    local cSpell = rawget(_G, "C_Spell")
+    local getCost = type(cSpell) == "table" and cSpell.GetSpellPowerCost or nil
+    if query == nil or type(getCost) ~= "function" then
+        if bar._costSeg then bar._costSeg:Hide() end
+        return
+    end
+    local ok, costs = pcall(getCost, query)
+    if not ok then
+        if bar._costSeg then bar._costSeg:Hide() end
+        return
+    end
+    local selected = ns.SelectSpellCost(costs)
+    if selected == nil then
+        if bar._costSeg then bar._costSeg:Hide() end
+        return
+    end
+    if not bar._costSeg then
+        local seg = CreateFrame("StatusBar", nil, bar)
+        seg:SetAllPoints(true)
+        seg:SetFrameLevel((bar.GetFrameLevel and bar:GetFrameLevel() or 0) + 2)
+        if seg.SetStatusBarTexture and bar.GetStatusBarTexture then
+            local tok, tex = pcall(bar.GetStatusBarTexture, bar)
+            if tok and tex ~= nil then
+                pcall(seg.SetStatusBarTexture, seg, tex)
+            end
+        end
+        seg:Hide()
+        bar._costSeg = seg
+    end
+    local seg = bar._costSeg
+    local insufficient = false
+    local isUsable = rawget(_G, "IsSpellUsable")
+    if type(isUsable) == "function" then
+        local uok, _, notEnough = pcall(isUsable, query)
+        if uok and not (ns.IsSecretValue and ns.IsSecretValue(notEnough))
+            and notEnough == true then
+            insufficient = true
+        end
+    end
+    if insufficient then
+        seg:SetStatusBarColor(0.50, 0.08, 0.08, 0.95)
+    else
+        local r, g, b = 1, 1, 1
+        if bar.GetStatusBarColor then
+            local cok, cr, cg, cb = pcall(bar.GetStatusBarColor, bar)
+            if cok and type(cr) == "number" then r, g, b = cr, cg, cb end
+        end
+        seg:SetStatusBarColor(r * 0.45, g * 0.45, b * 0.45, 0.95)
+    end
+    local enumTbl = rawget(_G, "Enum")
+    local immediate = nil
+    if type(enumTbl) == "table" and type(enumTbl.StatusBarInterpolation) == "table" then
+        immediate = enumTbl.StatusBarInterpolation.Immediate
+    end
+    if selected.mode == "percent" then
+        seg:SetMinMaxValues(0, 100)
+        seg:SetValue(selected.cost, immediate)
+    else
+        local maxNum = ns.SafeNumber(maxPower)
+        if maxNum == nil or maxNum <= 0 then
+            seg:Hide()
+            return
+        end
+        seg:SetMinMaxValues(0, maxNum)
+        seg:SetValue(selected.cost, immediate)
+    end
+    seg:Show()
+end
+
 local function UpdatePlayerPowerBar()
     local bar = ns.playerPowerBar
     if not bar then return end
@@ -9407,6 +11449,8 @@ local function UpdatePlayerPowerBar()
         if bar.executeIcon then bar.executeIcon:Hide() end
         if bar.executeText then bar.executeText:Hide() end
     end
+
+    UpdatePowerCostSeg(bar, db, displayMaxPower)
 end
 ns.UpdatePlayerPowerBar = UpdatePlayerPowerBar
 ns.UpdateWarriorRageBar = UpdatePlayerPowerBar -- backward-compatibility alias
@@ -9526,6 +11570,8 @@ function ns.InitClassMods()
     ns.UpdateHunterFreezingTrapBar = nil
     ns.UpdateHunterFrostTrapBar = nil
     ns.UpdateHunterArmedTrapBars = nil
+    ns.UpdateHunterTrapIcons = nil
+    ns.GetTrapUtilityExtraWidth = nil
     ns.ArmHunterTrap = nil
     ns.ClearHunterArmedTrap = nil
     ns.HasActiveHunterArmedTrap = nil
@@ -9638,6 +11684,11 @@ function ns.InitClassMods()
     elseif class == "DRUID" then
         classSetupOk = RunClassSetup("DRUID", SetupDruid)
     end
+
+    -- Class Utility row: class-agnostic (melee setups above do not cover
+    -- casters), driven by ns.CLASS_UTILITY_SPELLS. Runs for every class
+    -- that has utility spells; a no-op for classes without a list.
+    RunClassSetup("UTILITY", SetupUtilityIcons)
 
     local powerOk, powerErr = pcall(function()
         local supported = { WARRIOR = true, SHAMAN = true, ROGUE = true, HUNTER = true, DRUID = true, PALADIN = true }

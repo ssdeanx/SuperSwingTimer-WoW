@@ -749,7 +749,24 @@ addCheck("ranged", "ranged", function()
         string_format("cleuAutoShot=%s", age(ns.lastAutoShotCLEUAt)),
         string_format("cleuRestricted=%s", tostring(cleuRestricted)),
     }
+    local swingStats = ns.swingSourceStats
+    if type(swingStats) == "table" then
+        parts[#parts + 1] = string_format("swingSrc=rej%d/fbk%d/keep%d",
+            swingStats.payloadRejects or 0, swingStats.speedFallbacks or 0, swingStats.speedReadKeeps or 0)
+    end
     return "ok", table_concat(parts, " ")
+end)
+
+addCheck("textures", "textures", function()
+    if not ns.GetTextureSummaryText then
+        return "skip", "texture summary helper unavailable"
+    end
+    local barTex = ns.GetBarTexture and ns.GetBarTexture() or nil
+    local summary = ns.GetTextureSummaryText(barTex)
+    if type(summary) ~= "string" or summary == "" then
+        return "warn", "texture summary empty"
+    end
+    return "ok", summary
 end)
 
 addCheck("timing", "timing", function()

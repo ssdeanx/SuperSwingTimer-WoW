@@ -420,7 +420,9 @@ ns.FOREVER_BUFF_SPELLS = {
         -- Overpower r1-r4
         7384, 7887, 11584, 11585,
         2565,  -- Shield Block (Forever: 7 s)
-        12319, 12320, -- Flurry talent + rank-1 buff aura
+        12319, 12320, 12966, 12967, 12968, 12969, 12970, -- Flurry talent + buff aura ranks
+        29131, -- Bloodrage buff aura (triggered by 2687)
+        402913, -- Enraged Regeneration (Forever: new)
         12292, -- Death Wish (Forever: 30 s)
         1719,  -- Recklessness (Forever: 15 s)
         12328, -- Sweeping Strikes
@@ -435,15 +437,27 @@ ns.FOREVER_BUFF_SPELLS = {
         -- Bloodthirst r1-r4 (Forever: new 10 s self buff)
         23881, 23892, 23893, 23894,
         1329555, -- Reckless Swings (Forever: new, 8 s)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        2048, 12880, 12976, 14201, 14202, 14203, 14204, 16488, 47436, 402974,
+        402975, 1282733, 1289681, 1289682, 1310318, 1323966, 1323969,
     },
     PALADIN = {
-        31884, -- Avenging Wrath
+        31884, 407788, -- Avenging Wrath (Classic + Forever rank)
+        20178, -- Reckoning (proc)
+        20216, -- Divine Favor
         642, 1020, -- Divine Shield r1-r2
         10278, 1022, 5599, -- Blessing of Protection r1-r3
         20925, 20927, 20928, 1239570, -- Holy Shield r1-r4 (r4 new in Forever)
         498, 5573, -- Divine Protection r1-r2
         20049, 20050, -- Vengeance talent + rank-1 buff aura
         1310735, -- Unsealed Wrath (Forever: new, 15 s / 3 stacks)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        1044, 20052, 20053, 20054, 20055, 20128, 54149, 425600, 437063, 456544,
+        1280353, 1310909, 1310911, 1310912, 1310925, 1311015, 1311033, 1311590, 1311591, 1311593,
+        1311595, 1311596, 1311597, 1311701, 1311703, 1311704, 1311705, 1326084, 1328198, 1328206,
+        1328551,
     },
     SHAMAN = {
         30823, -- Shamanistic Rage
@@ -454,15 +468,29 @@ ns.FOREVER_BUFF_SPELLS = {
         408505, -- Maelstrom Weapon aura (Instant, 30 s, -20% Lightning Bolt)
         408498, -- Maelstrom Weapon talent/buff record (passive; harmless if not an aura)
         1223031, -- Improved Stormstrike (Forever: 15 s mana-regen buff)
+        16166, -- Elemental Mastery
+        16188, -- Nature's Swiftness
+        16246, -- Clearcasting (Nature's Swiftness chain proc)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        8179, 16177, 16257, 16277, 16278, 16279, 29177, 29178, 29179, 30165,
+        408501, 408521, 1238931, 1239242, 1239243,
     },
     DRUID = {
         16870, -- Clearcasting
-        5217,  -- Tiger's Fury
-        22842, -- Frenzied Regeneration
+        5217, 6793, 9845, 9846, -- Tiger's Fury r1-r4
+        22842, 22895, 22896, -- Frenzied Regeneration r1-r3
         22812, -- Barkskin
-        1850, 9821, -- Dash r1-r2
+        1850, 9821, 9820, -- Dash r1-r3
         5229,  -- Enrage
         29166, -- Innervate
+        16689, 16810, 16811, 16812, 16813, -- Nature's Grasp r1-r5
+        408024, -- Survival Instincts (Forever)
+        417141, -- Berserk (Forever rank)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        9913, 16886, 17080, 17081, 17116, 17329, 27009, 408120, 408255, 417053,
+        1238214, 1238215, 1322605, 1328829, 1330763,
     },
     HUNTER = {
         19574, -- Bestial Wrath
@@ -472,6 +500,13 @@ ns.FOREVER_BUFF_SPELLS = {
         34949, -- Rapid Killing
         34477, -- Misdirection
         19552, -- Deadly Aspects (Forever: new, +30% melee haste, 12 s)
+        19577, -- Intimidation
+        19263, -- Deterrence
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        136, 3111, 3661, 3662, 13542, 13543, 13544, 19615, 24597, 24603,
+        24604, 24605, 34460, 34471, 34501, 34839, 35098, 35099, 409580, 409583,
+        415320, 415407, 1221416, 1242512, 1242688, 1310532, 1310612, 1310617, 1310726,
     },
     ROGUE = {
         5171, 6774, -- Slice and Dice r1-r2 (Forever: 9-21 s by CP)
@@ -487,6 +522,10 @@ ns.FOREVER_BUFF_SPELLS = {
         31209, -- Cloak of Shadows
         14278, -- Ghostly Strike (Forever: 7 s)
         1329328, 1310703, -- Venom ability + triggered buff aura
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        5302, 11327, 11329, 14143, 14149, 18461, 26669, 30918, 462707, 1310710,
+        1310711, 1329282, 1329326,
     },
 }
 
@@ -507,11 +546,27 @@ ns.FOREVER_DEBUFF_SPELLS = {
         7386, 7405, 8380, 11596, 11597, 25225,      -- Sunder Armor (unchanged, 5 stacks)
         6343, 8198, 8204, 8205, 11580, 11581,       -- Thunder Clap (10 s, 20% slow)
         1160, 6190, 11554, 11555, 11556,            -- Demoralizing Shout (Forever: 45 s)
+        12294, 21551, 25269,                        -- Mortal Strike debuff r1-r3
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        355, 676, 694, 1161, 1715, 5246, 7372, 7373, 7400, 7402,
+        12162, 12323, 12809, 20253, 20511, 20559, 20560, 20614, 20615, 21552,
+        21553, 23694, 25208, 47465, 412609,
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, -- Rupture (Forever r6 = 11275)
         8647, 8649, 8650, 11197, 11198, 26996,       -- Expose Armor (Forever: 30 s)
         16511,                                       -- Hemorrhage (Forever: 15 s)
+        1094, 703, 707, 11113, 11114, 11115, 26889,  -- Garrote r1-r7
+        1833,                                        -- Cheap Shot
+        8643,                                        -- Kidney Shot
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        408, 1776, 1777, 2070, 2094, 2818, 2819, 3409, 5760, 6770,
+        8629, 8631, 8632, 8633, 8692, 11201, 11285, 11286, 11289, 11290,
+        11297, 11353, 11354, 11398, 13218, 13222, 13223, 13224, 18425, 25349,
+        439471, 439472, 439473, 458820, 1214170, 1310697, 1316709, 1325756, 1325757, 1325758,
+        1329549,
     },
     DRUID = {
         1079, 9492, 9493, 9752, 9894, 9896, 27008,    -- Rip (Forever: 12 s)
@@ -522,6 +577,12 @@ ns.FOREVER_DEBUFF_SPELLS = {
         -- Mangle 33876/33878 and Faerie Fire (Feral) 16857 were removed from
         -- Forever 1.60.1 (Primal Bite 407995 replaces Mangle and has no
         -- debuff); do not add them back.
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        339, 1062, 2637, 5195, 5196, 5209, 5211, 5570, 6795, 6798,
+        8921, 8924, 8925, 8926, 8927, 8928, 8929, 8983, 9005, 9007,
+        9823, 9824, 9826, 9827, 9833, 9834, 9835, 9852, 9853, 18657,
+        18658, 19675, 24974, 24975, 24976, 24977, 414684, 414687, 414689, 1299332,
     },
     SHAMAN = {
         8050, 8052, 8053, 10447, 10448, 29228,        -- Flame Shock (Forever: 12 s)
@@ -530,6 +591,10 @@ ns.FOREVER_DEBUFF_SPELLS = {
         -- Earth Shock r1-r7 (2 s school lockout; harmless if the client
         -- exposes it as a plain debuff aura).
         8042, 8044, 8045, 8046, 10412, 10413, 10414,
+        3600,                                        -- Earthbind slow aura
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        25457, 425339, 1238289,
     },
     PALADIN = {
         -- Judgement of the Crusader r2-r6 (Forever: 40 s)
@@ -541,11 +606,19 @@ ns.FOREVER_DEBUFF_SPELLS = {
         -- Judgement of Fury r3-r7 (Forever: new 3 s taunt)
         20183, 20411, 20412, 20413, 20414,
         -- Seal of Vengeance / Seal of Corruption do not exist in Forever.
+        440667, -- Vindication (attack-power debuff)
+        31803,  -- Judgement of the Just (TBC id; harmless no-op where absent)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        853, 5588, 5589, 10308, 20066, 20184, 21183,
     },
     HUNTER = {
-        -- Serpent Sting: Forever rank 9 is 25295 (level 60); 27019 is the TBC
-        -- rank and is kept only for TBC Anniversary.
-        1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295, 27019,
+        -- Serpent Sting: Classic ranks + Forever rank 9 (25295) + the Forever
+        -- re-ranked ladder 1-9 (425728-425737). The TBC rank 27019 is NOT
+        -- listed here (this list only ever paints on Forever) - it stays in
+        -- the Classic hunter debuff bars for TBC Anniversary.
+        1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295,
+        425728, 425729, 425730, 425731, 425732, 425733, 425734, 425735, 425736, 425737,
         -- Wing Clip: Forever ranks 2/3 are 14267/14268.
         2974, 14267, 14268,
         5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068,         -- Concussion Shot
@@ -559,6 +632,13 @@ ns.FOREVER_DEBUFF_SPELLS = {
         1130, 14323, 14324, 14325,
         1310533,                                                       -- Lacerating Strikes (Forever: 21 s bleed)
         1265831,                                                       -- Savage Rend (Forever pet bleed, 18 s)
+        -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
+        -- utility-owned IDs excluded (utility container owns those).
+        3034, 3043, 3674, 14275, 14276, 14277, 14279, 14280, 14296, 19185,
+        19229, 19386, 19410, 19434, 19503, 20900, 20901, 20902, 20903, 20904,
+        20909, 20910, 24131, 24132, 24133, 24134, 24135, 24394, 24423, 24577,
+        24578, 24579, 24583, 24586, 24587, 24640, 1242634, 1265065, 1265066, 1265067,
+        1265068, 1265069, 1310536,
     },
 }
 
@@ -608,6 +688,52 @@ ns.FOREVER_SHARED_BUFFS = {
     35476, -- Drums of Battle
     35477, -- Drums of Speed
     28507, -- Haste Potion
+    -- Weapon enchants, trinkets and potion auras (DB2-verified on Forever;
+    -- a wrong/absent ID is a harmless no-op in includeSpellIDs).
+    20007, -- Holy Strength (Crusader weapon proc)
+    28093, -- Lightning Speed (Mongoose weapon proc)
+    25891, -- Earthstrike
+    26480, 26481, -- Badge of the Swarmguard
+    28866, -- Kiss of the Spider
+    28777, -- Slayer's Crest
+    29602, 29604, -- Jom Gabbar
+    24352, -- Devilsaur Fury (Devilsaur Eye)
+    24658, 24659, 24662, -- Zandalarian Hero Charm / Medallion
+    24427, -- Diamond Flask
+    21153, -- Bonereaver's Edge
+    24388, -- Brain Hacker / Fury of Forgewright
+    17528, -- Mighty Rage Potion aura
+    6615,  -- Free Action Potion
+    24364, -- Living Action Potion
+    1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Potion auras
+    1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Potion auras
+}
+
+-- Long shared buffs (flasks 7200s, elixirs 1800-3600s). These never belong
+-- in the capped proc row (180s); they paint in the Class Utility container
+-- (7200s cap) instead. IDs DB2-verified on Forever.
+ns.FOREVER_SHARED_LONG_BUFFS = {
+    17628, -- Flask of Supreme Power
+    17626, -- Flask of the Titans
+    17627, -- Flask of Distilled Wisdom
+    1293741, -- Flask of Natural Aggression
+    17538, -- Elixir of the Mongoose
+    1250931, -- Elixir of Greater Fortitude
+    11405, -- Greater Strength (Elixir of Greater Strength)
+    1250920, -- Elixir of the Phalanx
+    11348, -- Greater Armor (Elixir of Greater Defense)
+    7844, -- Fire Power (Elixir of Fire Power)
+    1250972, -- Elixir of Nature Power
+    11474, -- Shadow Power (Elixir of Shadow Power)
+    1310077, -- Holy Power (Elixir of Holy Power)
+    1250985, -- Elixir of Ferocity
+    17539, -- Greater Arcane Elixir
+    1250948, -- Greater Mageblood Elixir
+    1250940, -- Elixir of the Owl
+    1250941, -- Elixir of Sages
+    11371, -- Gift of Arthas
+    3223, -- Troll's Blood Elixir
+    1245249, -- ported from SwedgeTimer SHARED_LONG
 }
 
 -- Racial buffs are keyed by race token (UnitRace second return, then the
@@ -649,6 +775,31 @@ for class, classList in pairs(ns.FOREVER_DEBUFF_SPELLS) do
     local candidates = ns.FOREVER_NEW_ABILITY_CANDIDATES[class]
     if candidates then
         AppendUnique(classList, candidates)
+    end
+end
+
+-- Per-class utility (long buff) spell IDs for the native utility
+-- container, flattened from ns.CLASS_UTILITY_SPELLS (Constants) minus the
+-- entries Forever already owns in the stance slot (foreverExclude).
+-- Built here (after AppendUnique is in scope) because Forever.lua loads
+-- last and can read the Constants table.
+ns.FOREVER_UTILITY_SPELLS = {}
+if ns.CLASS_UTILITY_SPELLS then
+    for class, entries in pairs(ns.CLASS_UTILITY_SPELLS) do
+        local flat = {}
+        for _, entry in ipairs(entries) do
+            if not entry.foreverExclude then
+                AppendUnique(flat, { entry.spellId })
+                if entry.altSpellIds then
+                    local alts = {}
+                    for aid in pairs(entry.altSpellIds) do
+                        alts[#alts + 1] = aid
+                    end
+                    AppendUnique(flat, alts)
+                end
+            end
+        end
+        ns.FOREVER_UTILITY_SPELLS[class] = flat
     end
 end
 
@@ -720,6 +871,9 @@ local BUFF_SIZE_BY_CLASS = {
 
 local AURA_FRAME_STRATA = "DIALOG"
 local PROC_MAX_DURATION = 180
+-- Utility (long buff) row cap: flasks run 7200s, elixirs 1800-3600s.
+-- Anything longer than the proc cap belongs here, never in the buff row.
+local LONG_MAX_DURATION = 7200
 local LEFT_STANCE_MIN_SIZE = 18
 local LEFT_STANCE_MAX_SIZE = 24
 -- Steps larger than the bar-derived stance size so the aspect / stance / form
@@ -1531,6 +1685,9 @@ end
 ns.foreverAura = {
     buffContainer = nil,
     debuffContainer = nil,
+    utilityContainer = nil,
+    utilityWidth = nil,
+    utilityHeight = nil,
     stanceSlot = nil,
     shapeshiftIcon = nil,
     cheetahGlow = nil,
@@ -1570,7 +1727,9 @@ local function GetAnchorBar()
         end
         return ns.rangedBar or ns.mhBar
     end
-    return ns.mhBar or ns.rangedBar
+    -- Casters have no swing bars: anchor native rows to the Cooldown HUD
+    -- frame so their utility container can still init and paint.
+    return ns.mhBar or ns.rangedBar or ns.cooldownHudFrame
 end
 
 local function GetBuffToggle()
@@ -1694,7 +1853,7 @@ end
 --  @param bar (Frame|nil) anchor bar
 --  @return (number) square icon size in pixels
 function ns.GetForeverStanceIconSize(bar)
-    local barH = bar and bar.GetHeight and bar:GetHeight() or 18
+    local barH = (bar and bar.GetHeight and ns.SafeNumber(bar:GetHeight())) or 18
     if type(barH) ~= "number" or barH <= 0 then barH = 18 end
     if barH < LEFT_STANCE_MIN_SIZE then barH = LEFT_STANCE_MIN_SIZE end
     if barH > LEFT_STANCE_MAX_SIZE then barH = LEFT_STANCE_MAX_SIZE end
@@ -2206,6 +2365,35 @@ local function ApplyContainerAnchors()
             state.buffContainer:SetPoint("BOTTOM", anchorTarget, "TOP", 0, anchorOffset)
         end)
     end
+    if state.utilityContainer then
+        -- Class Utility sits LEFT of the swing bars (SwedgeTimer class-tools
+        -- side), right-aligned to the stack's left edge at the proc row's
+        -- height. Horizontal separation replaces vertical stacking, so it
+        -- never collides with the buff/debuff rows above the bar. Anchor
+        -- picks the topmost populated row (buffs, else debuffs, else bar).
+        -- Same secret-height hazard as the debuff row (see
+        -- IsForeverDebuffRowPopulated): a populated container's height is a
+        -- secret number on Forever, so comparing it raw would raise.
+        local buffPopulated = false
+        if state.buffContainer ~= nil then
+            local okH, h = pcall(state.buffContainer.GetHeight, state.buffContainer)
+            buffPopulated = ns.IsForeverDebuffRowPopulated(okH, h)
+        end
+        local anchorTarget = bar
+        local anchorY = yOffset
+        if buffPopulated then
+            anchorTarget = state.buffContainer
+            anchorY = 4
+        elseif debuffPopulated then
+            anchorTarget = state.debuffContainer
+            anchorY = 4
+        end
+        local separation = (ns.Scale and ns.Scale(72)) or 72
+        pcall(function()
+            state.utilityContainer:ClearAllPoints()
+            state.utilityContainer:SetPoint("BOTTOMRIGHT", anchorTarget, "TOPLEFT", -separation, anchorY)
+        end)
+    end
 
     UpdateLeftStanceIcon(bar)
 
@@ -2231,6 +2419,7 @@ function ns.WrapLegacyIconUpdaters()
         "UpdateShamanBuffIcons",
         "UpdateDruidBuffIcons",
         "UpdateRogueBuffIcons",
+        "UpdateUtilityIcons",
     }
     for _, fnName in ipairs(legacyFns) do
         local orig = ns[fnName]
@@ -2271,12 +2460,14 @@ function ns.InitForeverAuraIcons()
     state.initAttempts = state.initAttempts + 1
     local buffList = ns.FOREVER_BUFF_SPELLS[ns.playerClass]
     local debuffList = ns.FOREVER_DEBUFF_SPELLS[ns.playerClass]
+    local utilityList = ns.FOREVER_UTILITY_SPELLS and ns.FOREVER_UTILITY_SPELLS[ns.playerClass]
     local stanceList = DiscoverPlayerStanceSpells(ns.playerClass,
         ns.FOREVER_STANCE_SPELLS and ns.FOREVER_STANCE_SPELLS[ns.playerClass])
     if stanceList and #stanceList > 0 and ns.FOREVER_STANCE_SPELLS and ns.playerClass then
         ns.FOREVER_STANCE_SPELLS[ns.playerClass] = stanceList
     end
-    if not buffList and not debuffList and (#stanceList == 0) then
+    if not buffList and not debuffList and (#stanceList == 0)
+        and not (utilityList and #utilityList > 0) then
         return false
     end
 
@@ -2375,7 +2566,37 @@ function ns.InitForeverAuraIcons()
         end
     end
 
-    if not state.buffContainer and not state.debuffContainer and not state.stanceContainer then
+    -- Class Utility container: long buffs (shouts/blessings/flasks/elixirs)
+    -- at the 7200s cap, stacked above the proc row. Always created when the
+    -- class has utility spells or shared longs exist (casters included).
+    local containerUtilityList = {}
+    if utilityList then
+        AppendUnique(containerUtilityList, utilityList)
+    end
+    AppendUnique(containerUtilityList, ns.FOREVER_SHARED_LONG_BUFFS)
+    if #containerUtilityList > 0 then
+        local container = CreateAuraGroupContainer("forever_utility", "player", "HELPFUL", containerUtilityList, {
+            size = state.buffSize,
+            width = state.buffWidth,
+            height = state.buffHeight,
+            withBar = false,
+            withCooldown = true,
+            withGlow = true,
+            glowGroupKey = "forever_utility",
+            maxDuration = LONG_MAX_DURATION,
+        })
+        if container then
+            state.utilityContainer = container
+            state.utilityWidth = state.buffWidth
+            state.utilityHeight = state.buffHeight
+        else
+            state.initError = (state.initError and (state.initError .. "; ") or "")
+                .. "utility container creation failed"
+        end
+    end
+
+    if not state.buffContainer and not state.debuffContainer and not state.stanceContainer
+        and not state.utilityContainer then
         return false
     end
 
@@ -2452,6 +2673,8 @@ function ns.UpdateForeverAuraIcons(elapsed)
 
     local buffVisible = GetBuffToggle() and ns.IsAuraDataSecret()
     local debuffVisible = GetDebuffToggle()
+    local utilityDb = GetDB()
+    local utilityVisible = (not utilityDb or utilityDb.showUtilityIcons ~= false) and ns.IsAuraDataSecret()
 
     if state.buffContainer then
         pcall(function()
@@ -2461,6 +2684,11 @@ function ns.UpdateForeverAuraIcons(elapsed)
     if state.debuffContainer then
         pcall(function()
             if debuffVisible then state.debuffContainer:Show() else state.debuffContainer:Hide() end
+        end)
+    end
+    if state.utilityContainer then
+        pcall(function()
+            if utilityVisible then state.utilityContainer:Show() else state.utilityContainer:Hide() end
         end)
     end
 
@@ -2502,6 +2730,21 @@ function ns.UpdateForeverAuraIcons(elapsed)
             state.debuffSize = debuffSize --[[@as number]]
             state.debuffWidth = debuffWidth
             state.debuffHeight = debuffHeight
+        end
+    end
+    if state.utilityContainer and (buffWidth ~= state.utilityWidth or buffHeight ~= state.utilityHeight) then
+        local ok = pcall(function()
+            state.utilityContainer:SetAuraGroupLayout("forever_utility", {
+                elementWidth = buffWidth,
+                elementHeight = buffHeight,
+                elementSpacing = 3,
+            })
+            ResizeGroupFrames(state.utilityContainer, "forever_utility", buffWidth, buffHeight)
+            ResizeForeverGlowOverlays("forever_utility", buffWidth, buffHeight)
+        end)
+        if ok then
+            state.utilityWidth = buffWidth
+            state.utilityHeight = buffHeight
         end
     end
 

@@ -111,6 +111,34 @@ local function GetLiveSpellHasteMultiplier()
 	return math_max(hasteMultiplier, buffHasteMult)
 end
 
+-- Cast time in milliseconds via direct probes. ns.GetSpellInfo's 4th slot is
+-- powerCost on the legacy tuple and castTime (seconds) on the C_Spell-backed
+-- tuple, so it can never be read as castTimeMs (the shipped weave math did).
+local function GetSpellCastTimeMs(spellId)
+	local legacyFn = rawget(_G, "GetSpellInfo")
+	if type(legacyFn) == "function" then
+		local ok, _, _, _, _, _, _, castTimeMs = pcall(legacyFn, spellId)
+		if ok then
+			local ms = ns.SafeNumber(castTimeMs)
+			if ms ~= nil and ms >= 0 then
+				return ms
+			end
+		end
+	end
+	local cSpell = rawget(_G, "C_Spell")
+	local cFn = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
+	if type(cFn) == "function" then
+		local ok, info = pcall(cFn, spellId)
+		if ok and type(info) == "table" then
+			local ct = ns.SafeNumber(info.castTime)
+			if ct ~= nil and ct >= 0 then
+				return ct > 20 and ct or ct * 1000
+			end
+		end
+	end
+	return nil
+end
+
 local function GetEffectiveSpellCastTime(spellInfo)
 	if not spellInfo then
 		return 0
@@ -120,9 +148,9 @@ local function GetEffectiveSpellCastTime(spellInfo)
 	local liveCastTime = baseCastTime
 
 	-- Query current spell time directly via GetSpellInfo
-	if spellInfo.spellId and ns.GetSpellInfo then
-		local _, _, _, castTimeMs = ns.GetSpellInfo(spellInfo.spellId)
-		if type(castTimeMs) == "number" and castTimeMs >= 0 then
+	if spellInfo.spellId then
+		local castTimeMs = GetSpellCastTimeMs(spellInfo.spellId)
+		if castTimeMs ~= nil then
 			liveCastTime = castTimeMs / 1000
 		end
 	end
@@ -271,26 +299,36 @@ local function ResolveSpellInfo(group)
 		or type(IsSpellKnown) == "function"
 		or type(IsPlayerSpell) == "function"
 
+	-- A secret boolean must never be compared: treat any secret read as
+	-- "probe unavailable" (nil) and fall through to the next probe.
+	local function ReadKnown(probeFn, spellId)
+		if type(probeFn) ~= "function" then
+			return nil
+		end
+		local ok, known = pcall(probeFn, spellId)
+		if not ok or known == nil then
+			return nil
+		end
+		if ns.IsSecretValue and ns.IsSecretValue(known) then
+			return nil
+		end
+		return known == true
+	end
+
 	local function IsKnownSpellRank(spellId)
-		if type(IsSpellKnownOrOverridesKnown) == "function" then
-			local known = IsSpellKnownOrOverridesKnown(spellId)
-			if known ~= nil then
-				return known == true
-			end
+		local known = ReadKnown(IsSpellKnownOrOverridesKnown, spellId)
+		if known ~= nil then
+			return known
 		end
 
-		if type(IsSpellKnown) == "function" then
-			local known = IsSpellKnown(spellId)
-			if known ~= nil then
-				return known == true
-			end
+		known = ReadKnown(IsSpellKnown, spellId)
+		if known ~= nil then
+			return known
 		end
 
-		if type(IsPlayerSpell) == "function" then
-			local known = IsPlayerSpell(spellId)
-			if known ~= nil then
-				return known == true
-			end
+		known = ReadKnown(IsPlayerSpell, spellId)
+		if known ~= nil then
+			return known
 		end
 
 		return false
@@ -301,12 +339,12 @@ local function ResolveSpellInfo(group)
 	for idx = #group.ids, 1, -1 do
 		local spellId = group.ids[idx]
 		if (not hasKnownCheck) or IsKnownSpellRank(spellId) then
-			local spellName, spellIcon, castTime
+			local spellName, spellIcon = nil, nil
+			local castTime = GetSpellCastTimeMs(spellId)
 			if ns.GetSpellInfo then
 				local spellInfo = { ns.GetSpellInfo(spellId) }
 				spellName = spellInfo[1]
 				spellIcon = spellInfo[3]
-				castTime = spellInfo[4]
 			end
 			-- Data-driven fallback for families that carry a base cast time
 			-- (the Forever table does; the shared table does not).
@@ -342,7 +380,7 @@ local weaveDisplayResult = {}
 local function GetSpellFamilyColor(spellInfo, safe)
 	local baseColor
 	if spellInfo and spellInfo.abbrev and ns.WEAVE_SPELL_FAMILY_COLORS then
-		baseColor = ns.WEAVE_SPELL_FAMILY_COLORS[spellInfo.abbrev]
+		baseColor = (ns.GetWeaveFamilyColor and ns.GetWeaveFamilyColor(spellInfo.abbrev)) or (ns.WEAVE_SPELL_FAMILY_COLORS and ns.WEAVE_SPELL_FAMILY_COLORS[spellInfo.abbrev])
 	end
 	baseColor = baseColor or { r = 0.8, g = 0.8, b = 0.8, a = 1 }
 
@@ -661,7 +699,9 @@ end
 function ns.HandleWeavingSpellcast(event, unit, castGUIDOrSpellName, spellId)
 	-- Classic/BCC spellcast events prefer castGUID + spellID, but keep support for
 	-- older spellName payloads by falling back when no spellID is present.
-	if unit ~= "player" then
+	-- Spellcast unit args are secret-restricted on WoW Forever: compare via
+	-- SafeString, never raw.
+	if not ns.SafeString or ns.SafeString(unit) ~= "player" then
 		return
 	end
 

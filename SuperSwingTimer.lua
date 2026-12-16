@@ -119,6 +119,40 @@ local function MigrateDB(targetDb)
     activeDb.showRogueSinisterAssist = (activeDb.showRogueSinisterAssist ~= false)
     activeDb.showRogueEnergyTick = (activeDb.showRogueEnergyTick ~= false)
     activeDb.showRogueComboPoints = (activeDb.showRogueComboPoints ~= false)
+    activeDb.showDruidComboPoints = (activeDb.showDruidComboPoints ~= false)
+    activeDb.showUtilityIcons = (activeDb.showUtilityIcons ~= false)
+    activeDb.showEnchantIcons = (activeDb.showEnchantIcons ~= false)
+    activeDb.showProcAlerts = (activeDb.showProcAlerts ~= false)
+    activeDb.showTotemIcons = (activeDb.showTotemIcons ~= false)
+    activeDb.showRoguePoolTint = (activeDb.showRoguePoolTint ~= false)
+    activeDb.showDruidShredCountdown = (activeDb.showDruidShredCountdown ~= false)
+    activeDb.showBarEntryFade = (activeDb.showBarEntryFade ~= false)
+    activeDb.showGenericCastBar = (activeDb.showGenericCastBar == true)
+    activeDb.showDKRunes = (activeDb.showDKRunes ~= false)
+    activeDb.showTrapUtilityIcons = (activeDb.showTrapUtilityIcons ~= false)
+    if activeDb.cooldownHudVisibility ~= "combat" and activeDb.cooldownHudVisibility ~= "combat_target"
+        and activeDb.cooldownHudVisibility ~= "always" then
+        activeDb.cooldownHudVisibility = "always"
+    end
+    do
+        local fontScale = ns.SafeNumber(activeDb.cooldownHudFontScale)
+        activeDb.cooldownHudFontScale = (fontScale ~= nil and fontScale >= 0.5 and fontScale <= 2.5) and fontScale or 1
+    end
+    activeDb.cooldownHudManaTint = (activeDb.cooldownHudManaTint ~= false)
+    activeDb.cooldownHudRangeTint = (activeDb.cooldownHudRangeTint ~= false)
+    activeDb.showGCDMarkers = (activeDb.showGCDMarkers ~= false)
+    activeDb.showPowerCostSeg = (activeDb.showPowerCostSeg == true)
+    do
+        local alertScale = ns.SafeNumber(activeDb.procAlertScale)
+        activeDb.procAlertScale = (alertScale ~= nil and alertScale >= 0.5 and alertScale <= 2.5) and alertScale or 1
+    end
+    if activeDb.utilityIconSize == nil then
+        activeDb.utilityIconSize = ns.DB_DEFAULTS.utilityIconSize or 25
+    end
+    if activeDb.comboPointStyle ~= "segments" and activeDb.comboPointStyle ~= "pips"
+        and activeDb.comboPointStyle ~= "bar" then
+        activeDb.comboPointStyle = "segments"
+    end
     activeDb.showRogueSliceAndDice = (activeDb.showRogueSliceAndDice ~= false)
     activeDb.showWeaveAssist = (activeDb.showWeaveAssist ~= false)
     activeDb.showPaladinSealColor = (activeDb.showPaladinSealColor ~= false)
@@ -1273,6 +1307,83 @@ local function MigrateDB(targetDb)
                     db.hunterDeadzoneSound = false
                 end
             end
+        },
+        {
+            version = 72,
+            apply = function (db)
+                -- v0.4.0: combo points resurrect for Rogue + Feral Druid.
+                -- Seed only values the player has never chosen; existing
+                -- showRogueComboPoints / colors.rogueComboPoints are kept.
+                if db.showDruidComboPoints == nil then
+                    db.showDruidComboPoints = true
+                end
+                if db.comboPointStyle == nil then
+                    db.comboPointStyle = "segments"
+                end
+                db.colors = db.colors or {}
+                if db.colors.druidComboPoints == nil then
+                    db.colors.druidComboPoints = { r = 1.0, g = 0.82, b = 0.18, a = 0.95 }
+                end
+            end
+        },
+        {
+            version = 73,
+            apply = function (db)
+                -- v0.4.0: Class Utility icon row (long buffs) for Classic,
+                -- native utility container on Forever, plus weapon-enchant
+                -- presence icons (Rogue poisons / Shaman imbues).
+                -- Seed-if-unset only.
+                if db.showUtilityIcons == nil then
+                    db.showUtilityIcons = true
+                end
+                if db.utilityIconSize == nil then
+                    db.utilityIconSize = 25
+                end
+                if db.showEnchantIcons == nil then
+                    db.showEnchantIcons = true
+                end
+                if db.swingFlashDuration == nil then
+                    db.swingFlashDuration = 0.15
+                end
+                if db.showProcAlerts == nil then
+                    db.showProcAlerts = true
+                end
+                if db.showTotemIcons == nil then
+                    db.showTotemIcons = true
+                end
+                if db.showRoguePoolTint == nil then
+                    db.showRoguePoolTint = true
+                end
+                if db.showDruidShredCountdown == nil then
+                    db.showDruidShredCountdown = true
+                end
+                if db.showBarEntryFade == nil then
+                    db.showBarEntryFade = true
+                end
+                if db.showGenericCastBar == nil then
+                    db.showGenericCastBar = false
+                end
+                if db.showDKRunes == nil then
+                    db.showDKRunes = true
+                end
+                if db.cooldownHudSplitUtility == nil then
+                    db.cooldownHudSplitUtility = false
+                end
+                if db.showTrapUtilityIcons == nil then
+                    db.showTrapUtilityIcons = db.showHunterTrapBar ~= false
+                end
+                if db.procAlertScale == nil then
+                    db.procAlertScale = 1
+                end
+                if db.cooldownHudVisibility == nil then
+                    db.cooldownHudVisibility = db.cooldownHudHideOoc == true and "combat" or "always"
+                end
+                if db.cooldownHudFontScale == nil then db.cooldownHudFontScale = 1 end
+                if db.cooldownHudManaTint == nil then db.cooldownHudManaTint = true end
+                if db.cooldownHudRangeTint == nil then db.cooldownHudRangeTint = true end
+                if db.showGCDMarkers == nil then db.showGCDMarkers = true end
+                if db.showPowerCostSeg == nil then db.showPowerCostSeg = false end
+            end
         }
     }
 
@@ -1293,7 +1404,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 71
+ns.DB_CURRENT_VERSION = 73
 
 -- ============================================================
 -- Initialization
@@ -1525,6 +1636,8 @@ local function RegisterEvents()
     frame:RegisterEvent("SPELLS_CHANGED")
     frame:RegisterEvent("PLAYER_LEVEL_UP")
     RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+    RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SENT", "player")
+    RegisterOptionalEvent(frame, "PLAYER_LOGOUT")
     RegisterOptionalEvent(frame, "SPELL_UPDATE_CHARGES")
     RegisterOptionalEvent(frame, "LEARNED_SPELL_IN_TAB")
     RegisterOptionalEvent(frame, "PLAYER_TALENT_UPDATE")
@@ -1532,10 +1645,16 @@ local function RegisterEvents()
     RegisterOptionalEvent(frame, "RUNE_UPDATED")
     RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
     RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+    -- Item slots (trinkets/consumables) appear/disappear with bags/gear.
+    RegisterOptionalEvent(frame, "BAG_UPDATE_DELAYED")
+    RegisterOptionalEvent(frame, "PLAYER_EQUIPMENT_CHANGED")
+    RegisterOptionalEvent(frame, "ACTIONBAR_UPDATE_COOLDOWN")
+    RegisterOptionalEvent(frame, "DISPLAY_SIZE_CHANGED")
 
     if cfg.melee then
         RegisterUnitEventSafe(frame, "UNIT_AURA", "player", "target")
         frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+        frame:RegisterEvent("WEAPON_SLOT_CHANGED")
         RegisterUnitEventSafe(frame, "UNIT_INVENTORY_CHANGED", "player")
         RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SUCCEEDED", "player")
         RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_START", "player")
@@ -1666,8 +1785,27 @@ frame:SetScript("OnEvent", function (_, event, ...)
         if ns.HandleUnitCombat then
             ns.HandleUnitCombat(unitTarget, combatEvent, flagText, schoolMask)
         end
+    elseif event == "UNIT_SPELLCAST_SENT" then
+        if ns.playerClass == "HUNTER" and ns.NoteTrapCastSent then
+            local sentUnit, _, _, sentSpellId = ...
+            -- Spellcast args are SecretWhenUnitSpellCastRestricted on
+            -- Forever: compare through SafeString, never raw.
+            if ns.SafeString and ns.SafeString(sentUnit) == "player" then
+                ns.NoteTrapCastSent(sentSpellId)
+            end
+        end
+    elseif event == "PLAYER_LOGOUT" then
+        if ns.SaveHunterArmedTraps then
+            ns.SaveHunterArmedTraps()
+        end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         ns.HandleSpellcastSucceeded(...)
+        if ns.RecordHunterHawkCast then
+            local castUnit, _, castSpellId = ...
+            if ns.SafeString and ns.SafeString(castUnit) == "player" then
+                ns.RecordHunterHawkCast(castSpellId)
+            end
+        end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
             ns.HandleWeavingSpellcast(event, ...)
         end
@@ -1901,6 +2039,12 @@ frame:SetScript("OnEvent", function (_, event, ...)
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)
         end
+        if ns.playerClass == "HUNTER" and ns.HandleTrapCooldownEvent then
+            -- Payload: (spellID, baseSpellID, category, ...) - override
+            -- spells report the base ID second.
+            local trapSpellId, trapBaseSpellId = ...
+            ns.HandleTrapCooldownEvent(trapSpellId, trapBaseSpellId)
+        end
         if ns.playerClass == "HUNTER" and ns.GetAutoShotCooldown then
             if ns.IsHunterRangedPinnedByMovement and ns.IsHunterRangedPinnedByMovement() then
                 if ns.UpdateCastZoneVisual then
@@ -1924,13 +2068,29 @@ frame:SetScript("OnEvent", function (_, event, ...)
                 end
             end
         end
-    elseif event == "SPELL_UPDATE_CHARGES" then
+    elseif event == "SPELL_UPDATE_CHARGES" or event == "ACTIONBAR_UPDATE_COOLDOWN" then
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)
+        end
+    elseif event == "DISPLAY_SIZE_CHANGED" then
+        -- Resolution/UI-scale changed: re-apply bar scale and relayout HUD.
+        if ns.ApplyGlobalScale then
+            ns.ApplyGlobalScale()
+        end
+        if ns.RefreshCooldownHUD then
+            ns.RefreshCooldownHUD()
         end
     elseif event == "UNIT_INVENTORY_CHANGED" then
         ns.UpdateOHBar()
         ns.SanityCheckTimers()
+        if ns.UpdateWeaponEnchantIcons then
+            ns.UpdateWeaponEnchantIcons(true)
+        end
+    elseif event == "WEAPON_SLOT_CHANGED" then
+        -- Blizzard resets the swing cycle on weapon swap; mirror it.
+        if ns.HandleWeaponSlotChanged then
+            ns.HandleWeaponSlotChanged()
+        end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         local slot = ...
         ns.UpdateOHBar()
@@ -1951,6 +2111,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
         local isInitialLogin, isReloadingUi = ...
         ns.playerInCombat = false
         ns.OnPlayerEnteringWorld(isInitialLogin, isReloadingUi)
+        if ns.playerClass == "HUNTER" and ns.RestoreHunterArmedTraps then
+            ns.RestoreHunterArmedTraps(isReloadingUi == true)
+        end
         if ns.ApplyBlizzardSwingTimerVisibility then
             ns.ApplyBlizzardSwingTimerVisibility()
         end
@@ -2088,6 +2251,11 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
         if ns.RefreshUpdateLoop then
             ns.RefreshUpdateLoop()
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        -- Item slots (trinkets/consumables) appear/dissolve with bag contents.
+        if ns.OnCooldownHUDEvent then
+            ns.OnCooldownHUDEvent(event)
         end
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         -- Druid form label update: fire for ALL forms, not just Caster.
