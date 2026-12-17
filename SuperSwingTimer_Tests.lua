@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.0", 1, true) ~= nil, "TOC Version must be v0.4.0")
+        IsTrue(content:find("## Version: v0.4.1", 1, true) ~= nil, "TOC Version must be v0.4.1")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -3212,6 +3212,11 @@ local function RegisterSSTTests()
 
         local prevSwingTimer = rawget(_G, 'C_SwingTimer')
         local prevEnum = rawget(_G, 'Enum')
+        local prevGetBuildInfo = rawget(_G, 'GetBuildInfo')
+        local prevProjectId = rawget(_G, 'WOW_PROJECT_ID')
+        -- The probe corroborates C_SwingTimer presence with the Forever build.
+        _G.GetBuildInfo = function() return '1.16.1', '1', 'Jan 1 2026', 16001 end
+        _G.WOW_PROJECT_ID = 18
         rawset(_G, 'C_SwingTimer', {
             IsTargetWithinSwingRange = function() return true end,
         })
@@ -3219,7 +3224,13 @@ local function RegisterSSTTests()
             PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 },
         })
 
-        IsTrue(ns.HasNativeSwingTimer(), 'HasNativeSwingTimer must be true when C_SwingTimer is present')
+        IsTrue(ns.HasNativeSwingTimer(), 'HasNativeSwingTimer must be true on a Forever build with C_SwingTimer')
+        -- Presence alone must not flip the addon into Forever mode on another family.
+        _G.GetBuildInfo = function() return '2.5.6', '70006', 'Oct 25 2026', 20506 end
+        _G.WOW_PROJECT_ID = 5
+        IsFalse(ns.HasNativeSwingTimer(), 'a bare C_SwingTimer on a non-Forever client must not count as native')
+        _G.GetBuildInfo = function() return '1.16.1', '1', 'Jan 1 2026', 16001 end
+        _G.WOW_PROJECT_ID = 18
         -- A native swing timer is not proof that CLEU is restricted; only the
         -- client's C_CombatLog.IsCombatLogRestricted() query may decide that.
         IsFalse(ns.IsRestrictedCombatLog(), 'native C_SwingTimer alone must not disable the combat log')
@@ -3267,6 +3278,8 @@ local function RegisterSSTTests()
 
         rawset(_G, 'C_SwingTimer', prevSwingTimer)
         rawset(_G, 'Enum', prevEnum)
+        _G.GetBuildInfo = prevGetBuildInfo
+        _G.WOW_PROJECT_ID = prevProjectId
         ns.playerClass, ns.classConfig = previousClass, previousConfig
     end
 
@@ -3278,6 +3291,12 @@ local function RegisterSSTTests()
         local previousClass, previousConfig = ns.playerClass, ns.classConfig
         local prevSwingTimer = rawget(_G, 'C_SwingTimer')
         local prevEnum = rawget(_G, 'Enum')
+        -- Own corroboration stubs: this case must pass on its own Forever
+        -- build/project identity, not on globals leaked by earlier cases.
+        local prevGetBuildInfo = rawget(_G, 'GetBuildInfo')
+        local prevProjectId = rawget(_G, 'WOW_PROJECT_ID')
+        _G.GetBuildInfo = function() return '1.16.1', '1', 'Jan 1 2026', 16001 end
+        _G.WOW_PROJECT_ID = 18
         local prevOnMeleeSwing = ns.OnMeleeSwing
         local prevOnRangedSwing = ns.OnRangedSwing
         local prevFlash = ns.TriggerSwingLandingFlash
@@ -3353,6 +3372,8 @@ local function RegisterSSTTests()
         ns.TriggerSwingLandingFlash = prevFlash
         rawset(_G, 'C_SwingTimer', prevSwingTimer)
         rawset(_G, 'Enum', prevEnum)
+        _G.GetBuildInfo = prevGetBuildInfo
+        _G.WOW_PROJECT_ID = prevProjectId
         ns.playerClass, ns.classConfig = previousClass, previousConfig
     end
 
@@ -3407,6 +3428,42 @@ local function RegisterSSTTests()
         ns.ResetTimer('mh')
         ns.FireSwingLanding = prevFire
         ns.playerClass, ns.classConfig = previousClass, previousConfig
+    end
+
+    -- Forever restricts the combat log, so the player's own parry only reaches
+    -- the addon as UNIT_COMBAT("player", "PARRY"): it must grant parry haste to
+    -- the mainhand cycle (the CLEU SWING_MISSED path cannot run there).
+    function Release028:ForeverGate_UnitCombat_PlayerParryAppliesHaste()
+        local prevApply = ns.ApplyParryHaste
+
+        ns.ResetTimer('mh')
+        ns.timers.mh.state = 'swinging'
+        ns.timers.mh.lastSwing = ns.GetAlignedTime()
+        ns.timers.mh.duration = 2.6
+
+        local calls = {}
+        ns.ApplyParryHaste = function(slot, _eventTime) calls[#calls + 1] = slot end
+
+        ns.HandleUnitCombat('player', 'PARRY')
+        AreEqual(#calls, 1, 'an incoming parry applies parry haste')
+        AreEqual(calls[1], 'mh', 'parry haste targets the main hand')
+
+        calls = {}
+        ns.HandleUnitCombat('player', 'WOUND')
+        AreEqual(#calls, 0, 'other incoming combat text must not grant parry haste')
+
+        calls = {}
+        ns.HandleUnitCombat('target', 'PARRY')
+        AreEqual(#calls, 0, 'the target parrying is not the player parrying')
+
+        -- Real helper: a parried cycle shortens the remaining swing.
+        ns.ApplyParryHaste = prevApply
+        local before = ns.timers.mh.lastSwing + ns.timers.mh.duration
+        ns.HandleUnitCombat('player', 'PARRY')
+        local after = ns.timers.mh.lastSwing + ns.timers.mh.duration
+        IsTrue(after < before, 'parry haste moves the cycle end earlier')
+
+        ns.ResetTimer('mh')
     end
 
     function Release028:ForeverGate_UnitCombat_SchoolAndClosestSlot()
@@ -3779,9 +3836,11 @@ local function RegisterSSTTests()
             return "Spell-" .. tostring(id), "", "icon", 0, 0, 30, cast, 0, 0, id
         end
 
-        IsTrue(math.abs(ns.GetEffectiveSpellCastTime({ spellId = 15208, abbrev = "LB", castTime = 2.5 }) - 1.0) < 1e-9,
+        local lbCast = ns.GetEffectiveSpellCastTime({ spellId = 15208, abbrev = "LB", castTime = 2.5 })
+        IsTrue(type(lbCast) == "number" and math.abs(lbCast - 1.0) < 1e-9,
             "Forever LB rank 10 at 3 stacks = 1.0 s")
-        IsTrue(math.abs(ns.GetEffectiveSpellCastTime({ spellId = 10605, abbrev = "CL", castTime = 2.5 }) - 2.5) < 1e-9,
+        local clCast = ns.GetEffectiveSpellCastTime({ spellId = 10605, abbrev = "CL", castTime = 2.5 })
+        IsTrue(type(clCast) == "number" and math.abs(clCast - 2.5) < 1e-9,
             "Forever CL keeps its 2.5 s cast time (no Maelstrom reduction)")
 
         _G.GetSpellInfo = prevGetSpellInfo
@@ -3876,12 +3935,15 @@ local function RegisterSSTTests()
         IsTrue(has(paladinStances, 1311649), "Seal of Fury in stance spells")
         IsFalse(has(paladinBuffs, 20375), "Seal of Command must not be in buff proc spells")
 
-        -- Shaman Shields
+        -- Shaman Shields (left Class Utility row owns Lightning/Water Shield)
         local shamanStances = ns.FOREVER_STANCE_SPELLS and ns.FOREVER_STANCE_SPELLS.SHAMAN
         local shamanBuffs = ns.FOREVER_BUFF_SPELLS and ns.FOREVER_BUFF_SPELLS.SHAMAN
-        IsTrue(has(shamanStances, 324), "Lightning Shield in stance spells")
-        IsTrue(has(shamanStances, 52127), "Water Shield in stance spells")
+        local shamanUtility = ns.FOREVER_UTILITY_SPELLS and ns.FOREVER_UTILITY_SPELLS.SHAMAN
+        IsFalse(has(shamanStances, 324), "Lightning Shield must not be duplicated in stance spells")
+        IsFalse(has(shamanStances, 52127), "Water Shield must not be duplicated in stance spells")
         IsFalse(has(shamanBuffs, 324), "Lightning Shield must not be in buff proc spells")
+        IsTrue(has(shamanUtility, 324), "Lightning Shield in Forever left Class Utility row")
+        IsTrue(has(shamanUtility, 52127), "Water Shield in Forever left Class Utility row")
 
         -- Druid Forms
         local druidStances = ns.FOREVER_STANCE_SPELLS and ns.FOREVER_STANCE_SPELLS.DRUID
@@ -4298,7 +4360,8 @@ local function RegisterSSTTests()
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 403215), "Forever utility flattens Commanding rank")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 6673), "Forever utility flattens Battle Shout")
         IsTrue(not flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165), "Forever utility excludes Hawk (stance slot owns it)")
-        IsTrue(not flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324), "Forever utility excludes Lightning Shield (stance slot owns it)")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324), "Forever utility includes Lightning Shield on left side")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 52127), "Forever utility includes Water Shield on left side")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PALADIN, 25780), "Forever utility has Righteous Fury")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PRIEST, 1243), "Forever utility has priest Fortitude (caster-ready)")
     end
@@ -4391,11 +4454,68 @@ local function RegisterSSTTests()
         AreEqual(ns.NormalizeCastFraction(100, 102, nil), nil, "Missing clock hides the bar")
     end
 
+    function ForeverAura:HunterCastBarColor_ConsumesClipVerdict()
+        local base = { r = 0.35, g = 0.65, b = 0.95, a = 1 }
+        local safeDefault = { r = 0.2, g = 0.78, b = 0.25, a = 0.4 }
+        local zoneDefault = { r = 1, g = 0, b = 0, a = 0.4 }
+        local prevDb = SuperSwingTimerDB
+        SuperSwingTimerDB = { colors = { clipSafe = safeDefault, clipZone = zoneDefault } }
+
+        local r, g, b, a = ns.ResolveHunterCastBarColor(true, base)
+        AreEqual(r, safeDefault.r, "safe verdict paints the safe tint")
+        AreEqual(g, safeDefault.g, "safe verdict paints the safe tint (g)")
+        AreEqual(b, safeDefault.b, "safe verdict paints the safe tint (b)")
+        r, g, b = ns.ResolveHunterCastBarColor(false, base)
+        AreEqual(r, zoneDefault.r, "clipping verdict paints the clip tint")
+        AreEqual(g, zoneDefault.g, "clipping verdict paints the clip tint (g)")
+        AreEqual(b, zoneDefault.b, "clipping verdict paints the clip tint (b)")
+        r, g, b, a = ns.ResolveHunterCastBarColor(nil, base)
+        AreEqual(r, base.r, "unknown verdict keeps the base colour")
+        AreEqual(g, base.g, "unknown verdict keeps the base colour (g)")
+        AreEqual(b, base.b, "unknown verdict keeps the base colour (b)")
+        AreEqual(a, base.a, "unknown verdict keeps the base alpha")
+
+        SuperSwingTimerDB = prevDb
+    end
+
     function ForeverAura:EnchantClassifier_TriState()
         AreEqual(ns.ClassifyEnchantRead(true), "enchanted", "Boolean true is enchanted")
         AreEqual(ns.ClassifyEnchantRead(false), "missing", "Boolean false is missing")
         AreEqual(ns.ClassifyEnchantRead(nil), "unknown", "Nil read is unknown, never missing")
         AreEqual(ns.ClassifyEnchantRead("yes"), "unknown", "Wrong-type read is unknown")
+    end
+
+    function ForeverAura:EnergyTickPredictor_Phase()
+        local st = { prev = nil, prevAt = nil, anchor = nil, unknown = true }
+        local grants = { [15] = true, [25] = true }
+
+        -- Nothing observed yet: unprovable.
+        AreEqual(ns.PredictEnergyTickIn(st, 100.0, 40, 100, 2, 20, grants), nil,
+            "first sample cannot prove a phase")
+        -- A tick gain is observed in phase: re-anchors, next tick in 2s.
+        AreEqual(ns.PredictEnergyTickIn(st, 102.0, 60, 100, 2, 20, grants), 2,
+            "in-phase tick gain re-anchors the cycle")
+        -- Mid-cycle reads count down.
+        AreEqual(ns.PredictEnergyTickIn(st, 103.0, 60, 100, 2, 20, grants), 1,
+            "mid-cycle read counts down to the tick")
+        -- A spend does not re-anchor.
+        AreEqual(ns.PredictEnergyTickIn(st, 103.5, 35, 100, 2, 20, grants), 0.5,
+            "a spend keeps the proven phase")
+        -- The predicted tick passes with no proving gain: ambiguous, drop the anchor.
+        AreEqual(ns.PredictEnergyTickIn(st, 104.6, 35, 100, 2, 20, grants), nil,
+            "a missed proven tick drops the phase")
+        -- A recognised proc grant never moves the phase.
+        st = { prev = 40, prevAt = 100.0, anchor = 100.0, unknown = false }
+        AreEqual(ns.PredictEnergyTickIn(st, 100.5, 65, 100, 2, 20, grants), 1.5,
+            "a known proc grant keeps the phase")
+        -- An unrecognised gain muddies the picture: unknown.
+        AreEqual(ns.PredictEnergyTickIn(st, 100.8, 72, 100, 2, 20, grants), nil,
+            "an unrecognised gain marks the phase unknown")
+        -- At the cap, ticks still land: advance over elapsed boundaries.
+        st = { prev = 100, prevAt = 100.0, anchor = 100.0, unknown = false }
+        local atCap = ns.PredictEnergyTickIn(st, 105.0, 100, 100, 2, 20, grants)
+        IsTrue(atCap ~= nil and atCap >= 0 and atCap <= 2,
+            "at-cap phase advances over elapsed boundaries")
     end
 
     function ForeverAura:EntryFadeFraction_Boundaries()
@@ -5240,6 +5360,38 @@ local function RegisterSSTTests()
         AreEqual(customGap.cooldownHudGap, 18, "v70 preserves custom cooldownHudGap")
     end
 
+    function CooldownHUD:HudGroupLocks_AndOffsets()
+        -- Per-group locks default locked and are independent of the main bars.
+        AreEqual(ns.DB_DEFAULTS.utilityHudLocked, true, "utility group defaults locked")
+        AreEqual(ns.DB_DEFAULTS.classUtilityHudLocked, true, "class utility group defaults locked")
+        IsTrue(type(ns.DB_DEFAULTS.positions.utilityHud) == "table", "utility group position seeded")
+        IsTrue(type(ns.DB_DEFAULTS.positions.classUtilityHud) == "table", "class utility group position seeded")
+
+        local prevDb = SuperSwingTimerDB
+        SuperSwingTimerDB = { lockBars = true, utilityHudLocked = true, classUtilityHudLocked = true }
+        IsTrue(ns.IsHudGroupLocked("utility"), "utility locked by its own toggle")
+        IsTrue(ns.IsHudGroupLocked("classUtility"), "class utility locked by its own toggle")
+        SuperSwingTimerDB.utilityHudLocked = false
+        IsFalse(ns.IsHudGroupLocked("utility"), "utility unlocks independently")
+        IsTrue(ns.IsHudGroupLocked("classUtility"), "class utility stays locked")
+        IsTrue(ns.IsHudGroupLocked("mh"), "main bars still follow the master lock")
+
+        -- Offsets round-trip through positions.*Hud, defaulting to 0,0.
+        local x0, y0 = ns.GetHudGroupOffset("utility")
+        AreEqual(x0, 0, "utility offset defaults x=0")
+        AreEqual(y0, 0, "utility offset defaults y=0")
+        ns.SaveHudGroupOffset("utility", 12.4, -8.6)
+        local x1, y1 = ns.GetHudGroupOffset("utility")
+        AreEqual(x1, 12, "utility x offset persisted and rounded")
+        AreEqual(y1, -9, "utility y offset persisted and rounded")
+        ns.SaveHudGroupOffset("classUtility", -30, 40)
+        local cx, cy = ns.GetHudGroupOffset("classUtility")
+        AreEqual(cx, -30, "class utility x offset persisted")
+        AreEqual(cy, 40, "class utility y offset persisted")
+
+        SuperSwingTimerDB = prevDb
+    end
+
     function Core:MigrateDB_V71_SeedsHunterTrapAndDeadzoneDefaults()
         IsTrue(ns.DB_CURRENT_VERSION >= 71, "DB_CURRENT_VERSION bumped to >= 71")
         local db = { version = 70 }
@@ -5286,6 +5438,49 @@ local function RegisterSSTTests()
         AreEqual(custom.showUtilityIcons, false, "v73 preserves custom showUtilityIcons")
         AreEqual(custom.utilityIconSize, 30, "v73 preserves custom utilityIconSize")
         AreEqual(custom.showEnchantIcons, false, "v73 preserves custom showEnchantIcons")
+    end
+
+    function Core:MigrateDB_V74_SeedsGroupDefaults()
+        IsTrue(ns.DB_CURRENT_VERSION >= 74, "DB_CURRENT_VERSION bumped to >= 74")
+        local db = { version = 73 }
+        ns.MigrateDB(db)
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, "v73 migrates cleanly to v74")
+        AreEqual(db.utilityHudLocked, true, "v74 seeds utilityHudLocked = true")
+        AreEqual(db.classUtilityHudLocked, true, "v74 seeds classUtilityHudLocked = true")
+        AreEqual(db.cooldownHudLocked, true, "v74 seeds cooldownHudLocked = true")
+        AreEqual(db.cooldownHudMatchBarWidth, false, "v74 seeds cooldownHudMatchBarWidth = false")
+        AreEqual(db.cooldownHudZoomIcons, true, "v74 seeds cooldownHudZoomIcons = true")
+        AreEqual(db.cooldownHudBorderSize, 1, "v74 seeds cooldownHudBorderSize = 1")
+        AreEqual(db.utilityIconSpacing, 3, "v74 seeds utilityIconSpacing = 3")
+        AreEqual(db.foreverAuraIconSpacing, 3, "v74 seeds foreverAuraIconSpacing = 3")
+        IsTrue(type(db.utilityIconsHidden) == "table", "v74 seeds utilityIconsHidden = {}")
+        IsTrue(type(db.positions) == "table" and type(db.positions.utilityHud) == "table",
+            "v74 seeds positions.utilityHud")
+        IsTrue(type(db.positions.classUtilityHud) == "table", "v74 seeds positions.classUtilityHud")
+        AreEqual(db.positions.utilityHud.x, 0, "v74 seeds positions.utilityHud at 0,0")
+        AreEqual(db.positions.classUtilityHud.y, 0, "v74 seeds positions.classUtilityHud at 0,0")
+        AreEqual(ns.DB_DEFAULTS.useClassColors, false,
+            "DB_DEFAULTS useClassColors agrees with the migration-enforced false")
+        IsTrue(type(ns.DB_DEFAULTS.utilityIconsHidden) == "table",
+            "DB_DEFAULTS carries utilityIconsHidden so Reset Defaults clears it")
+
+        local custom = { version = 73, utilityHudLocked = false, classUtilityHudLocked = false,
+            cooldownHudLocked = false, cooldownHudMatchBarWidth = true, cooldownHudZoomIcons = false,
+            cooldownHudBorderSize = 2, utilityIconSpacing = 7, foreverAuraIconSpacing = 5,
+            utilityIconsHidden = { [5384] = true },
+            positions = { utilityHud = { x = 5, y = 6 }, classUtilityHud = { x = -3, y = 2 } } }
+        ns.MigrateDB(custom)
+        AreEqual(custom.utilityHudLocked, false, "v74 preserves custom utilityHudLocked")
+        AreEqual(custom.classUtilityHudLocked, false, "v74 preserves custom classUtilityHudLocked")
+        AreEqual(custom.cooldownHudLocked, false, "v74 preserves custom cooldownHudLocked")
+        AreEqual(custom.cooldownHudMatchBarWidth, true, "v74 preserves custom cooldownHudMatchBarWidth")
+        AreEqual(custom.cooldownHudZoomIcons, false, "v74 preserves custom cooldownHudZoomIcons")
+        AreEqual(custom.cooldownHudBorderSize, 2, "v74 preserves custom cooldownHudBorderSize")
+        AreEqual(custom.utilityIconSpacing, 7, "v74 preserves custom utilityIconSpacing")
+        AreEqual(custom.foreverAuraIconSpacing, 5, "v74 preserves custom foreverAuraIconSpacing")
+        IsTrue(custom.utilityIconsHidden[5384] == true, "v74 preserves custom utilityIconsHidden")
+        AreEqual(custom.positions.utilityHud.x, 5, "v74 preserves custom positions.utilityHud")
+        AreEqual(custom.positions.classUtilityHud.x, -3, "v74 preserves custom positions.classUtilityHud")
     end
 
     function CooldownHUD:HunterArcaneShotAndFlushSpacing()
@@ -5513,8 +5708,9 @@ local function RegisterSSTTests()
 
         SetMockTime(1000.0)
         -- Phase 1: Pure GCD (1.5s) must NOT put Adrenaline Rush into dark swipe or glow
+        local gcdProbe = (ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()) or 61304
         _G.GetSpellCooldown = function(id)
-            if id == 61304 or id == 13750 then
+            if id == gcdProbe or id == 13750 then
                 return 999.5, 1.5, 1
             end
             return 0, 0, 1
@@ -5942,6 +6138,38 @@ local function RegisterSSTTests()
         ns.DetectClientFlavor()
     end
 
+    function FlavorSecrets:GcdProbeSpell_PerClientFamily()
+        local prevGetBuildInfo = rawget(_G, "GetBuildInfo")
+        local prevProjectId = rawget(_G, "WOW_PROJECT_ID")
+        local prevCSwing = rawget(_G, "C_SwingTimer")
+        local prevEnum = rawget(_G, "Enum")
+
+        _G.C_SwingTimer = nil
+        _G.Enum = nil
+        _G.GetBuildInfo = function() return "1.15.9", "1", "Jan 1 2026", 11509 end
+        _G.WOW_PROJECT_ID = 2
+        ns.DetectClientFlavor()
+        AreEqual(ns.GetGcdProbeSpellID(), 29515, "Classic Era queries the vanilla GCD probe spell")
+
+        _G.GetBuildInfo = function() return "2.5.6", "70006", "Oct 25 2026", 20506 end
+        _G.WOW_PROJECT_ID = 5
+        ns.DetectClientFlavor()
+        AreEqual(ns.GetGcdProbeSpellID(), 29515, "TBC Anniversary queries the vanilla GCD probe spell")
+
+        _G.GetBuildInfo = function() return "1.16.1", "1", "Jan 1 2026", 16001 end
+        _G.WOW_PROJECT_ID = 18
+        _G.C_SwingTimer = {}
+        _G.Enum = { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+        ns.DetectClientFlavor()
+        AreEqual(ns.GetGcdProbeSpellID(), 61304, "WoW Forever queries the Mainline GCD dummy spell")
+
+        _G.GetBuildInfo = prevGetBuildInfo
+        _G.WOW_PROJECT_ID = prevProjectId
+        _G.C_SwingTimer = prevCSwing
+        _G.Enum = prevEnum
+        ns.DetectClientFlavor()
+    end
+
     function FlavorSecrets:CanAccessHelpers_GuardRestrictedAurasAndTables()
         local prevForever = ns.isForever
         local prevCanVal = rawget(_G, "canaccessvalue")
@@ -6104,6 +6332,492 @@ local function RegisterSSTTests()
         _G.GetSpellCooldown = prevGetSpellCD
         SuperSwingTimerDB.cooldownHudShowReady = prevShowReady
         ns.RefreshCooldownHUD()
+    end
+
+
+    -- ============================================================
+    -- SST-AuditV041: v0.4.1 audit fix pins (H1-H7, M1-M18, cheap lows).
+    -- Behavioral where the seam is reachable headless; source-content
+    -- pins only where the function is file-local and driven by widget
+    -- scripts/config builders that cannot run headless (same precedent
+    -- as ClassModsUsesOnlyWrappedAuraCalls).
+    -- ============================================================
+    local AuditV041 = WoWUnit:New('SST-AuditV041', 'PLAYER_ENTERING_WORLD')
+
+    local function ReadSourceFile(name)
+        local f = io.open(name, 'r')
+        if not f then return nil end
+        local content = f:read('*all')
+        f:close()
+        return content
+    end
+
+    function AuditV041:VersionFallbacks_NoHardcodedVersionLiterals()
+        local shipped = {
+            'SuperSwingTimer_Config.lua', 'SuperSwingTimer_Constants.lua',
+            'SuperSwingTimer.lua', 'SuperSwingTimer_UI.lua', 'SuperSwingTimer_Diag.lua',
+            'SuperSwingTimer_State.lua', 'SuperSwingTimer_ClassMods.lua',
+            'SuperSwingTimer_Forever.lua', 'SuperSwingTimer_CooldownHUD.lua',
+            'SuperSwingTimer_Weaving.lua', 'SuperSwingTimer_SoD.lua',
+        }
+        for _, name in ipairs(shipped) do
+            local source = ReadSourceFile(name)
+            IsTrue(source ~= nil, name .. ' must exist')
+            if source then
+                IsTrue(source:find('or "v?%d') == nil,
+                    name .. ' must not fall back to a hard-coded v<version> literal')
+                IsTrue(source:find('or "%d') == nil,
+                    name .. ' must not fall back to a hard-coded <version> literal')
+            end
+        end
+        local config = ReadSourceFile('SuperSwingTimer_Config.lua')
+        IsTrue(config ~= nil and config:find('or "v?"', 1, true) ~= nil,
+            'Config version fallback is the version-agnostic v?')
+    end
+
+    function AuditV041:BareMathHelpers_AbsentFromClassMods()
+        local source = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        IsTrue(source ~= nil, 'SuperSwingTimer_ClassMods.lua must exist')
+        if not source then return end
+        local function count(pattern)
+            local n = 0
+            for _ in source:gmatch(pattern) do n = n + 1 end
+            return n
+        end
+        AreEqual(count('math_max%s*%('), 0, 'bare math_max() call would be a nil-call in ClassMods')
+        AreEqual(count('math_min%s*%('), 0, 'bare math_min() call would be a nil-call in ClassMods')
+        IsTrue(source:find('math.max(totalWidth, iconSize)', 1, true) ~= nil,
+            'utility group width uses math.max')
+    end
+
+    function AuditV041:ParryHaste_ShiftsLandingExpectedAt()
+        local t = ns.timers.mh
+        t.state = 'swinging'
+        t.lastSwing = 1000.0
+        t.duration = 2.6
+        t.landingExpectedAt = 1002.6
+        ns.ApplyParryHaste('mh', 1001.0)
+        IsTrue(math.abs(t.landingExpectedAt - 1001.56) < 1e-9,
+            'parry haste shifts the scheduled landing with the bar')
+        IsTrue(math.abs((t.lastSwing + t.duration) - t.landingExpectedAt) < 1e-9,
+            'landing stays glued to lastSwing + duration after parry haste')
+        ns.ResetTimer('mh')
+    end
+
+    function AuditV041:EnemySpeedSource_LiveThenResetClears()
+        local prevGUID = ns.enemyTargetGUID
+        ns.ResetTimer('enemy')
+        AreEqual(ns.timers.enemy.speedSource, nil, 'ResetTimer clears speedSource')
+        ns.enemyTargetGUID = ns.SafeString(UnitGUID('target'))
+        ns.StartSwing('enemy', nil, ns.GetAlignedTime())
+        AreEqual(ns.timers.enemy.speedSource, 'live', 'a live enemy speed read stamps provenance')
+        ns.timers.enemy.speedSource = 'cached'
+        ns.SyncMeleeTimerSpeed('enemy', ns.GetAlignedTime(), true)
+        AreEqual(ns.timers.enemy.speedSource, 'live', 'SyncMeleeTimerSpeed re-stamps live enemy speed')
+        ns.ResetTimer('enemy')
+        AreEqual(ns.timers.enemy.speedSource, nil, 'ResetTimer clears speedSource again')
+        ns.enemyTargetGUID = prevGUID
+    end
+
+    function AuditV041:GcdFallbackStamp_RestampsOnceToNumeric()
+        local prevCSpell = rawget(_G, 'C_Spell')
+        local getMockTime = rawget(_G, 'GetMockTime')
+        local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        if setMockTime then setMockTime(5000.0) end
+        local base = ns.GetAlignedTime()
+        local numericStart = base - 0.3
+        local prevStamp, prevDur = ns.lastGcdTime, ns.gcdDuration
+        local prevActive, prevFlag = ns.gcdActive, ns.gcdStampFallback
+        local prevObj = ns.gcdDurationObject
+        rawset(_G, 'C_Spell', {
+            GetSpellCooldown = function()
+                return { startTime = numericStart, duration = 1.5, isEnabled = true }
+            end,
+        })
+        ns.lastGcdTime, ns.gcdDuration, ns.gcdActive, ns.gcdStampFallback = base, 1.5, true, true
+        local okPoll = pc(ns.PollGcd)
+        IsTrue(okPoll, 'PollGcd must not error')
+        IsTrue(math.abs((ns.lastGcdTime or -1) - numericStart) < 1e-9,
+            'a fallback-stamped GCD re-stamps to the numeric start')
+        IsFalse(ns.gcdStampFallback == true, 'numeric success clears the fallback flag')
+        numericStart = base - 0.5
+        ns.PollGcd()
+        IsTrue(math.abs((ns.lastGcdTime or -1) - (base - 0.3)) < 1e-9,
+            'a genuine numeric stamp is never re-stamped while locked')
+        rawset(_G, 'C_Spell', prevCSpell)
+        ns.lastGcdTime, ns.gcdDuration, ns.gcdActive = prevStamp, prevDur, prevActive
+        ns.gcdStampFallback, ns.gcdDurationObject = prevFlag, prevObj
+        if setMockTime then setMockTime(prevNow) end
+    end
+
+    function AuditV041:WeaveCastTime_UnresolvedIsNil()
+        local prevGetSpellInfo = rawget(_G, 'GetSpellInfo')
+        local prevCSpell = rawget(_G, 'C_Spell')
+        local prevMult, prevStacks = ns.maelstromCastTimeMultiplier, ns.maelstromStacks
+        _G.GetSpellInfo = function(id)
+            return "Spell-" .. tostring(id), "", "icon", 0, 0, 30, nil, 0, 0, id
+        end
+        rawset(_G, 'C_Spell', nil)
+        ns.maelstromCastTimeMultiplier = 1.0
+        ns.maelstromStacks = 0
+        local unresolved = ns.GetEffectiveSpellCastTime({ spellId = 999999, abbrev = "LB", castTime = 0 })
+        AreEqual(unresolved, nil, 'unresolved cast time reads nil, not a fake instant')
+        local resolved = ns.GetEffectiveSpellCastTime({ spellId = 999999, abbrev = "LB", castTime = 2.0 })
+        IsTrue(type(resolved) == "number" and resolved > 0, 'a catalog cast time still resolves')
+        _G.GetSpellInfo = prevGetSpellInfo
+        rawset(_G, 'C_Spell', prevCSpell)
+        ns.maelstromCastTimeMultiplier, ns.maelstromStacks = prevMult, prevStacks
+    end
+
+    function AuditV041:MaelstromUnknownCount_ZeroStacks()
+        local prevIsSoD = ns.isSoD
+        local prevGetSoD = ns.GetSoDAuraData
+        local prevUnitBuff = ns.UnitBuff
+        local prevMult, prevStacks = ns.maelstromCastTimeMultiplier, ns.maelstromStacks
+        ns.isSoD = true
+        ns.UnitBuff = function() return nil end
+        ns.GetSoDAuraData = function(_, spellID)
+            if spellID == 408505 then return { count = nil } end
+            return nil
+        end
+        ns.maelstromStacks = 4
+        ns.maelstromCastTimeMultiplier = 0.2
+        ns.GetEffectiveSpellCastTime({ spellId = 403, abbrev = "LB", castTime = 2.0 })
+        AreEqual(ns.maelstromStacks, 0, 'an unknown Maelstrom count clears stacks')
+        AreEqual(ns.maelstromCastTimeMultiplier, 1.0, 'an unknown Maelstrom count clears the multiplier')
+        ns.isSoD = prevIsSoD
+        ns.GetSoDAuraData = prevGetSoD
+        ns.UnitBuff = prevUnitBuff
+        ns.maelstromCastTimeMultiplier, ns.maelstromStacks = prevMult, prevStacks
+    end
+
+    function AuditV041:EnergyPredictor_CombinedDeltaAndCapAdvance()
+        local grants = { [15] = true }
+        local st = { prev = 10, prevAt = 100, anchor = 100, unknown = false }
+        local r1 = ns.PredictEnergyTickIn(st, 102, 45, 200, 2, 20, grants)
+        IsTrue(type(r1) == "number" and math.abs(r1 - 2.0) < 1e-9,
+            'a tick+grant combined delta re-anchors in phase')
+        IsFalse(st.unknown == true, 'a combined delta must not mark the phase unknown')
+        local st2 = { prev = 100, prevAt = 100, anchor = 100, unknown = true }
+        local r2 = ns.PredictEnergyTickIn(st2, 105, 100, 100, 2, 20, grants)
+        IsTrue(type(r2) == "number" and math.abs(r2 - 1.0) < 1e-9,
+            'cap advance over whole periods keeps the phase provable')
+        IsFalse(st2.unknown == true, 'cap advance clears unknown')
+    end
+
+    function AuditV041:EnergyPredictor_AdrenalineRushDoubleTickStaysInPhase()
+        local grants = { [15] = true }
+        local st = { prev = 20, prevAt = 100, anchor = 100, unknown = false }
+        local r1 = ns.PredictEnergyTickIn(st, 102, 60, 100, 2, 20, grants)
+        IsTrue(type(r1) == "number" and math.abs(r1 - 2.0) < 1e-9,
+            'Adrenaline Rush +40 double tick stays anchored in phase')
+        IsFalse(st.unknown == true, 'double tick must not mark the phase unknown')
+        local r2 = ns.PredictEnergyTickIn(st, 104, 115, 200, 2, 20, grants)
+        IsTrue(type(r2) == "number" and math.abs(r2 - 2.0) < 1e-9,
+            'Adrenaline Rush +40 combined with +15 grant stays in phase')
+        IsFalse(st.unknown == true, 'combined double tick must not mark the phase unknown')
+    end
+
+    function AuditV041:GcdPoll_ZeroDurationObjectDoesNotFabricateActiveGcd()
+        local prevCSpell = rawget(_G, 'C_Spell')
+        local prevIsForever = ns.isForever
+        local prevStamp, prevDur = ns.lastGcdTime, ns.gcdDuration
+        local prevActive, prevFlag = ns.gcdActive, ns.gcdStampFallback
+        local prevObj = ns.gcdDurationObject
+        local capturedIgnoreGcd = nil
+        local isZeroResult = true
+        rawset(_G, 'C_Spell', {
+            GetSpellCooldown = function() return { startTime = 0, duration = 0, isEnabled = true } end,
+            GetSpellCooldownDuration = function(_, ignoreGcd)
+                capturedIgnoreGcd = ignoreGcd
+                return { IsZero = function() return isZeroResult end }
+            end,
+        })
+        ns.gcdActive = false
+        ns.gcdDurationObject = nil
+        ns.isForever = false
+        ns.PollGcd()
+        IsFalse(ns.gcdActive == true, 'Classic PollGcd ignores DurationObject when numeric cooldown is 0')
+
+        ns.isForever = true
+        isZeroResult = true
+        ns.PollGcd()
+        AreEqual(capturedIgnoreGcd, false, 'GetSpellCooldownDuration passes ignoreGCD = false')
+        IsFalse(ns.gcdActive == true, 'Forever PollGcd does not fabricate GCD from a zero DurationObject')
+
+        isZeroResult = false
+        ns.PollGcd()
+        IsTrue(ns.gcdActive == true, 'Forever PollGcd activates on a proven non-zero DurationObject')
+        IsTrue(ns.gcdDurationObject ~= nil, 'Forever PollGcd stores the active DurationObject')
+
+        rawset(_G, 'C_Spell', prevCSpell)
+        ns.isForever = prevIsForever
+        ns.lastGcdTime, ns.gcdDuration, ns.gcdActive = prevStamp, prevDur, prevActive
+        ns.gcdStampFallback, ns.gcdDurationObject = prevFlag, prevObj
+    end
+
+    function AuditV041:HunterHiddenWindow_SymmetricDriftInvalidates()
+        local t = ns.timers.ranged
+        local prevState, prevLast, prevDur = t.state, t.lastSwing, t.duration
+        local prevWinStart, prevWinDur = t.hiddenCastWindowStart, t.hiddenCastWindowDuration
+        t.state = 'swinging'
+        t.lastSwing = 3000.0
+        t.duration = 2.9
+        t.hiddenCastWindowStart = 3002.2
+        t.hiddenCastWindowDuration = 0.5
+        local start = ns.GetHunterHiddenCastWindowFromRangedTimer(3002.3)
+        AreEqual(start, nil, 'a cached window drifted >0.05s from the live cycle is invalidated')
+        AreEqual(t.hiddenCastWindowStart, nil, 'the drifted cache is cleared')
+        t.state, t.lastSwing, t.duration = prevState, prevLast, prevDur
+        t.hiddenCastWindowStart, t.hiddenCastWindowDuration = prevWinStart, prevWinDur
+    end
+
+    function AuditV041:HunterHawk_TwoIndependentSlots()
+        local prevClass = ns.playerClass
+        local getMockTime = rawget(_G, 'GetMockTime')
+        local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        ns.playerClass = 'HUNTER'
+        if ns.ResetHunterHawkCasts then ns.ResetHunterHawkCasts() end
+
+        if setMockTime then setMockTime(100.0) end
+        ns.RecordHunterHawkCast(1293527)
+        local a1, r1, s1 = ns.GetHunterHawkSlot(1)
+        local a2 = ns.GetHunterHawkSlot(2)
+        IsTrue(a1 == true and math.abs(r1 - 18) < 1e-9 and s1 == 100.0, 'first hawk occupies slot 1 with 18s')
+        IsFalse(a2 == true, 'slot 2 is inactive with 1 hawk')
+
+        if setMockTime then setMockTime(105.0) end
+        ns.RecordHunterHawkCast(1293527)
+        local b1, br1, bs1 = ns.GetHunterHawkSlot(1)
+        local b2, br2, bs2 = ns.GetHunterHawkSlot(2)
+        IsTrue(b1 == true and math.abs(br1 - 13) < 1e-9 and bs1 == 100.0, 'slot 1 keeps first hawk at 13s remaining')
+        IsTrue(b2 == true and math.abs(br2 - 18) < 1e-9 and bs2 == 105.0, 'slot 2 tracks second hawk at 18s remaining')
+
+        if setMockTime then setMockTime(119.0) end
+        local c1, cr1, cs1 = ns.GetHunterHawkSlot(1)
+        local c2 = ns.GetHunterHawkSlot(2)
+        IsTrue(c1 == true and math.abs(cr1 - 4) < 1e-9 and cs1 == 105.0, 'expired hawk #1 promotes hawk #2 to slot 1 at 4s')
+        IsFalse(c2 == true, 'slot 2 clears once only 1 hawk remains')
+
+        if ns.ResetHunterHawkCasts then ns.ResetHunterHawkCasts() end
+        if setMockTime then setMockTime(prevNow) end
+        ns.playerClass = prevClass
+    end
+
+    function AuditV041:HookFailure_CapturedToDiagAndQuarantined()
+        local calls = 0
+        local throwing = true
+        ns.RegisterNamedOnUpdateHook("audit-throw", function()
+            calls = calls + 1
+            if throwing then error("audit boom") end
+        end)
+        for _ = 1, 30 do ns.OnUpdate(0.016) end
+        AreEqual(calls, 25, 'a hook is quarantined after 25 consecutive throws')
+        local found = false
+        if ns.Diag and ns.Diag.errors then
+            for _, entry in ipairs(ns.Diag.errors) do
+                if entry.message and entry.message:find("audit-throw", 1, true) then
+                    found = true
+                    break
+                end
+            end
+        end
+        IsTrue(found, 'the hook failure reaches /sst diag errors with the hook name')
+        throwing = false
+        ns.OnUpdate(0.016)
+    end
+
+    function AuditV041:HudGroupOffset_UnknownGroupNoOp()
+        local x0, y0 = ns.GetHudGroupOffset("bogus-group")
+        AreEqual(x0, 0, 'unknown group reads offset 0')
+        AreEqual(y0, 0, 'unknown group reads offset 0')
+        local xm = ns.GetHudGroupOffset("main")
+        AreEqual(xm, 0, 'the main group has no saved position-key offset')
+        if SuperSwingTimerDB then
+            local prevPos = SuperSwingTimerDB.positions
+            SuperSwingTimerDB.positions = { classUtilityHud = { x = 1, y = 2 } }
+            ns.SaveHudGroupOffset("bogus-group", 9, 9)
+            AreEqual(SuperSwingTimerDB.positions.classUtilityHud.x, 1,
+                'saving an unknown group is a no-op')
+            AreEqual(SuperSwingTimerDB.positions.utilityHud, nil,
+                'saving an unknown group creates no position key')
+            ns.SaveHudGroupOffset("utility", 3, 4)
+            local xu, yu = ns.GetHudGroupOffset("utility")
+            AreEqual(xu, 3, 'utility offset round-trips')
+            AreEqual(yu, 4, 'utility offset round-trips')
+            SuperSwingTimerDB.positions = prevPos
+        end
+    end
+
+    function AuditV041:NativeSwingTimer_CamelotCorroboratesOutsideTocRange()
+        local prevSwingTimer = rawget(_G, 'C_SwingTimer')
+        local prevEnum = rawget(_G, 'Enum')
+        local prevGetBuildInfo = rawget(_G, 'GetBuildInfo')
+        local prevProjectId = rawget(_G, 'WOW_PROJECT_ID')
+        rawset(_G, 'C_SwingTimer', { IsTargetWithinSwingRange = function() return true end })
+        rawset(_G, 'Enum', { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } })
+        _G.GetBuildInfo = function() return '1.15.0', '1', 'Jan 1 2026', 11509 end
+        _G.WOW_PROJECT_ID = 18
+        IsTrue(ns.HasNativeSwingTimer(),
+            'the CAMELOT project id corroborates even when the TOC is outside [16000, 20000)')
+        rawset(_G, 'C_SwingTimer', prevSwingTimer)
+        rawset(_G, 'Enum', prevEnum)
+        _G.GetBuildInfo = prevGetBuildInfo
+        _G.WOW_PROJECT_ID = prevProjectId
+    end
+
+    -- Source-content pins for file-local seams (drag scripts, layout poll,
+    -- config builders, stance scan): unreachable headless, so the pin is
+    -- on the shipped source text, per the ClassModsUsesOnlyWrappedAuraCalls
+    -- precedent in this suite.
+    function AuditV041:Audit041_SourcePins()
+        local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        local fv = ReadSourceFile('SuperSwingTimer_Forever.lua')
+        local cf = ReadSourceFile('SuperSwingTimer_Config.lua')
+        local cn = ReadSourceFile('SuperSwingTimer_Constants.lua')
+        local st = ReadSourceFile('SuperSwingTimer_State.lua')
+        local ui = ReadSourceFile('SuperSwingTimer_UI.lua')
+        local toc = ReadSourceFile('SuperSwingTimer.toc')
+        IsTrue(cm ~= nil and cd ~= nil and fv ~= nil and cf ~= nil and cn ~= nil
+            and st ~= nil and ui ~= nil and toc ~= nil, 'all shipped sources readable')
+        if not cm or not cd or not fv or not cf or not cn or not st or not ui or not toc then return end
+
+        -- H2: render must not reload offsets mid-drag; grab seeds them once.
+        IsTrue(cm:find('if not groupFrame.isMoving then', 1, true) ~= nil,
+            'utility render does not reload the drag offset while moving')
+        IsTrue(cm:find('self.offsetX, self.offsetY = ns.GetHudGroupOffset', 1, true) ~= nil,
+            'utility drag seeds offsets on mouse-down')
+        -- M11: group icons sit at relY 0 (BOTTOM anchor math).
+        IsTrue(cm:find('local relY = 0', 1, true) ~= nil, 'utility icons use relY = 0')
+        -- M16: empty move-mode surfaces stay grabbable.
+        IsTrue(cm:find('icon-size placeholder', 1, true) ~= nil,
+            'empty class-utility group paints a move-mode placeholder')
+        IsTrue(cd:find('movableEmpty', 1, true) ~= nil,
+            'empty utility split overlay paints a move-mode placeholder')
+        -- M17: trap scan requires a player caster and never runs on Forever.
+        IsTrue(cm:find('if caster == "player" or caster == nil then', 1, true) == nil,
+            'trap scan no longer accepts a nil caster')
+        local trapPos = cm:find('IsTrapSlotTriggered', 1, true)
+        IsTrue(trapPos ~= nil and cm:sub(trapPos, trapPos + 400):find('ns.isForever', 1, true) ~= nil,
+            'trap scan is skipped entirely on WoW Forever')
+        -- M18: UnitCastingInfo 9-return capture through pcall (status + 8 skips).
+        local tupleLine = cm:match('local okC,[^\n]*')
+        IsTrue(tupleLine ~= nil, 'power-cost backstop tuple found')
+        if tupleLine then
+            local lhs = tupleLine:match('^local (.+) = pcall')
+            local commas = 0
+            for _ in lhs:gmatch(',') do commas = commas + 1 end
+            AreEqual(commas, 9, 'backstop captures the 9th UnitCastingInfo return')
+        end
+        IsTrue(cm:find('castingSpellID', 1, true) ~= nil and cm:find('classic_anniversary', 1, true) ~= nil,
+            'backstop comment states the real tuple provenance')
+        -- haveTotem secret guard.
+        IsTrue(cm:find('ns.IsSecretValue(haveTotem)', 1, true) ~= nil,
+            'haveTotem is secret-guarded before the == true test')
+        -- M8: main-group drag/overlay no longer consult the master lock.
+        IsTrue(cd:find('AreBarsLocked', 1, true) == nil,
+            'CooldownHUD drag paths do not consult AreBarsLocked')
+        -- M12: poll keys + table fingerprint + sentinel.
+        for _, key in ipairs({ 'cooldownHudVisibility', 'cooldownHudHideOoc', 'cooldownHudShowReady',
+            'cooldownHudOocAlpha', 'cooldownHudLocked', 'utilityHudLocked', 'classUtilityHudLocked',
+            'positions.cooldownHud' }) do
+            IsTrue(cd:find('"' .. key .. '"', 1, true) ~= nil, 'layout poll covers ' .. key)
+        end
+        IsTrue(cd:find('LayoutPollFingerprint', 1, true) ~= nil, 'poll fingerprints table-valued keys')
+        IsTrue(cd:find('LAYOUT_POLL_MISS', 1, true) ~= nil, 'poll cache-miss sentinel sets drift')
+        -- M13: partition before sizing; dead locals gone.
+        local partPos = cd:find('ns.PartitionCooldownButtons(categories, true)', 1, true)
+        local fullPos = cd:find('fullestCols', 1, true)
+        IsTrue(partPos ~= nil and fullPos ~= nil and partPos < fullPos,
+            'split groups partition before match-bar-width sizing')
+        IsTrue(cd:find('local matchBarWidth = false', 1, true) == nil, 'dead matchBarWidth initializer removed')
+        IsTrue(cd:find('utilRows', 1, true) == nil, 'dead utilRows local removed')
+        IsTrue(cd:find('local function PositionUtilitySplitDragOverlay', 1, true) ~= nil,
+            'PositionUtilitySplitDragOverlay is file-local')
+        IsTrue(cd:find('\nfunction PositionUtilitySplitDragOverlay', 1, true) == nil,
+            'no global PositionUtilitySplitDragOverlay remains')
+        -- GCD probe resolved at query time in all three files.
+        IsTrue(st:find('local GCD_QUERY_SPELL_ID', 1, true) == nil, 'State probe local removed')
+        IsTrue(cd:find('local COOLDOWN_GCD_SPELL_ID', 1, true) == nil, 'CooldownHUD probe local removed')
+        IsTrue(cm:find('local GCD_SPELL_ID', 1, true) == nil, 'ClassMods probe local removed')
+        IsTrue(st:find('GetGcdQuerySpellId()', 1, true) ~= nil, 'State queries the probe at call time')
+        IsTrue(cm:find('ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()', 1, true) ~= nil,
+            'ClassMods queries the probe at call time')
+        IsTrue(cd:find('ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()', 1, true) ~= nil,
+            'CooldownHUD queries the probe at call time')
+        -- PollGcd dead guard + duration-object clear inside the not-locked path.
+        IsTrue(st:find('if type(RefreshGcdWindow)', 1, true) == nil, 'PollGcd dead guard removed')
+        IsTrue(st:find('if not gcdLocked then', 1, true) ~= nil,
+            'gcdDurationObject clears only on the not-locked path')
+        -- Precise-clock named constants + throttle.
+        IsTrue(cn:find('PRECISE_CLOCK_DRIFT_TOLERANCE', 1, true) ~= nil, 'drift tolerance is a named constant')
+        IsTrue(cn:find('PRECISE_CLOCK_CHECK_INTERVAL', 1, true) ~= nil, 'drift check is throttled')
+        -- M1: Forever lockdown deferral, retry gate, maintenance recreation.
+        IsTrue(fv:find('stanceLockdown', 1, true) ~= nil, 'stance creation is lockdown-guarded')
+        IsTrue(fv:find('stance container deferred (combat lockdown)', 1, true) ~= nil,
+            'deferred stance creation is recorded')
+        IsTrue(fv:find('missingContainer', 1, true) ~= nil, 'maintenance recreates nil containers')
+        local retryPos = fv:find('elapsedSinceRetry = elapsedSinceRetry', 1, true)
+        IsTrue(retryPos ~= nil and fv:sub(retryPos - 400, retryPos):find('InCombatLockdown', 1, true) ~= nil,
+            'init retry returns during lockdown before counting attempts')
+        IsTrue(fv:find('spacingLayoutOk', 1, true) ~= nil,
+            'Forever aura spacing is recorded only after layout success')
+        -- M2: stance tri-state built from individually accessible fields.
+        IsTrue(fv:find('scanUnanswerable', 1, true) ~= nil, 'stance scan tracks unanswerable rows')
+        IsTrue(fv:find('ns.SafeNumber(spellID)', 1, true) ~= nil, 'stance spellID is SafeNumber-read')
+        -- H5: Forever-dead controls gated with honest wording; Forever slider stays.
+        IsTrue(cf:find('Per-Spell Utility Icons (Classic/Titanforge)', 1, true) ~= nil,
+            'per-spell utility toggles are Forever-gated')
+        IsTrue(cf:find('class utility group lock forever native', 1, true) ~= nil,
+            'class-utility lock row is Forever-gated')
+        IsTrue(cf:find('class utility icon spacing forever native', 1, true) ~= nil,
+            'utility icon spacing slider is Forever-gated')
+        IsTrue(cf:find('Forever Aura Icon Spacing (px)', 1, true) ~= nil,
+            'the Forever aura spacing slider stays')
+        -- H4: success resets the failure streak; errors reach Diag.
+        IsTrue(ui:find('record.count = 0', 1, true) ~= nil, 'hook success resets the failure count')
+        IsTrue(ui:find('RecordHookFailure', 1, true) ~= nil, 'hook failures forward into Diag capture')
+        -- M10: TOC Notes name WoW Forever.
+        IsTrue(toc:find('Titanforge, and WoW Forever', 1, true) ~= nil, 'TOC Notes include WoW Forever')
+        -- Deep Audit v2 pins.
+        IsTrue(cm:find('entry.cooldown.SetCooldownFromDurationObject', 1, true) ~= nil,
+            'totem cooldown swipe uses Cooldown:SetCooldownFromDurationObject')
+        IsTrue(cm:find('entry.cooldown.SetTimerDuration', 1, true) == nil,
+            'totem cooldown swipe no longer calls non-existent Cooldown:SetTimerDuration')
+        IsTrue(cd:find('groupStartX + (offsetX or 0) - pad', 1, true) ~= nil,
+            'utility split drag overlay applies offsetX')
+        IsTrue(ui:find('ns.IsSecretValue(enemyName)', 1, true) ~= nil,
+            'enemy fallback label checks IsSecretValue before string comparison')
+        IsTrue(st:find('GetSpellCooldownDuration, GetGcdQuerySpellId(), false', 1, true) ~= nil,
+            'GCD DurationObject query passes ignoreGCD = false')
+        IsTrue(cd:find('LAYOUT_POLL_NIL', 1, true) ~= nil,
+            'CooldownHUD layout poll uses zero-alloc nil sentinel for scalars')
+        -- Consolidated buff/proc row: no redundant bespoke badges across any class.
+        IsTrue(cm:find('warriorOverpowerIcon', 1, true) == nil,
+            'Warrior Overpower consolidated into Buff/Proc aura row')
+        IsTrue(cm:find('warriorFlurryIcon', 1, true) == nil,
+            'Warrior Flurry consolidated into Buff/Proc aura row')
+        IsTrue(cm:find('warriorRageAlertIcon', 1, true) == nil,
+            'Warrior Low Rage alert removed (power bar already shows rage)')
+        IsTrue(cm:find('reckoningText', 1, true) == nil,
+            'Paladin Reckoning consolidated into Buff/Proc aura row')
+        IsTrue(cm:find('paladinLibramText', 1, true) == nil,
+            'Paladin redundant Libram text badge removed')
+        IsTrue(cm:find('shamanStormstrikeText', 1, true) == nil,
+            'Shaman redundant Stormstrike text badge removed')
+        IsTrue(cm:find('shamanisticRageText', 1, true) == nil,
+            'Shaman redundant Shamanistic Rage text badge removed')
+        IsTrue(cm:find('spellId = 20178, name = "Reckoning"', 1, true) ~= nil,
+            'Paladin Reckoning is tracked in PALADIN_TRACKED_SPELLS')
+        IsTrue(cm:find('bladeFlurryText', 1, true) == nil,
+            'Rogue Blade Flurry consolidated into Buff/Proc aura row')
+        IsTrue(cm:find('coldBloodIcon', 1, true) == nil,
+            'Rogue Cold Blood consolidated into Buff/Proc aura row')
+        IsTrue(cd:find('summon_hawk_2', 1, true) ~= nil,
+            'CooldownHUD renders a second independent Summon Hawk slot')
     end
 
     local nGroups = 0

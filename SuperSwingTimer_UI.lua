@@ -19,8 +19,10 @@ local function GetSparkBlendMode()
 end
 
 local function GetRangedCastWindow()
-    local baseWindow = ns.CAST_WINDOW or 0
-    local castWindow = baseWindow + (ns.cachedLatency or 0)
+    -- The red zone is the client's fixed 0.5s Auto Shot cast window, not a
+    -- latency-inflated one (SwedgeTimer hunter_window parity: latency only
+    -- enters the SAFETY judgement, never the zone's width).
+    local castWindow = ns.CAST_WINDOW or 0
     if castWindow < 0 then
         return 0
     end
@@ -466,7 +468,15 @@ local function GetHunterHiddenCastWindowFromRangedTimer(now)
     if t.hiddenCastWindowStart and t.hiddenCastWindowDuration and t.hiddenCastWindowDuration > 0 then
         local storedWindowStart = t.hiddenCastWindowStart
         local storedWindowEnd = storedWindowStart + t.hiddenCastWindowDuration
-        if now < storedWindowStart then
+        -- The cache is only trusted while it still describes the live cycle:
+        -- a swing restart (weapon swap, extra attack) moves lastSwing, and a
+        -- stale window would otherwise end on the old cycle's instant.
+        local liveWindowEnd = t.lastSwing + t.duration
+        local windowDrifted = math.abs(storedWindowEnd - liveWindowEnd) > 0.05
+        if windowDrifted then
+            t.hiddenCastWindowStart = nil
+            t.hiddenCastWindowDuration = nil
+        elseif now < storedWindowStart then
             t.hiddenCastWindowStart = nil
             t.hiddenCastWindowDuration = nil
         elseif now <= storedWindowEnd then
@@ -925,6 +935,31 @@ local function UpdateCastZoneVisual(castWindow, isSafeStop)
 end
 ns.UpdateCastZoneVisual = UpdateCastZoneVisual
 
+--- Pick the hunter cast-bar colour for a clip verdict.
+--  Pure: true -> the safe tint, false -> the clip tint, nil (unknown) -> the base
+--  fill colour. Missing colour tables fall back to the shipped defaults so a
+--  half-initialised DB never paints a nil colour.
+--  @param clipSafe (boolean|nil) verdict from the cast-window maths
+--  @param baseColor (table) default cast-bar colour
+--  @return (number) r
+--  @return (number) g
+--  @return (number) b
+--  @return (number) a
+function ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+    local base = type(baseColor) == "table" and baseColor or {}
+    local alpha = base.a ~= nil and base.a or 1
+    if clipSafe == true then
+        local safe = ns.GetBarColor and ns.GetBarColor("clipSafe") or nil
+        local safeAlpha = (safe and safe.a ~= nil) and safe.a or alpha
+        return (safe and safe.r) or 0.2, (safe and safe.g) or 0.78, (safe and safe.b) or 0.25, safeAlpha
+    elseif clipSafe == false then
+        local zone = ns.GetBarColor and ns.GetBarColor("clipZone") or nil
+        local zoneAlpha = (zone and zone.a ~= nil) and zone.a or alpha
+        return (zone and zone.r) or 1, (zone and zone.g) or 0, (zone and zone.b) or 0, zoneAlpha
+    end
+    return base.r or 0.35, base.g or 0.65, base.b or 0.95, alpha
+end
+
 local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
     local f = ns.hunterCastBar
     if not f then
@@ -951,7 +986,10 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
                 -- TBC hunter clip behavior for both spell types.
                 local gracePeriod = isMultiShot and 0 or (ns.STEADY_SHOT_GRACE or 0.5)
                 clipSafe = remainingCastTime <= math.max(timeUntilNextShot + gracePeriod - safetyBuffer, 0)
-                f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
+                -- Paint the verdict: green when the cast lands inside the Auto Shot
+                -- grace, red when it would clip. Unknown (nil) keeps the base color.
+                local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+                f:SetStatusBarColor(r, g, b, a)
                 return clipSafe
             end
         end
@@ -1182,7 +1220,17 @@ local function SavePosition(slot, frame)
             positions = {}
             SuperSwingTimerDB.positions = positions
         end
-        positions[slot] = { point = point, relativePoint = relativePoint, x = x, y = y }
+        -- Store in UIParent space: the frame may be scaled (per-group scale),
+        -- and a raw offset would no longer denote where the user placed it.
+        local frameScale = (frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1
+        local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        local ratio = (uiScale ~= 0) and (frameScale / uiScale) or 1
+        positions[slot] = {
+            point = point,
+            relativePoint = relativePoint,
+            x = (x or 0) * ratio,
+            y = (y or 0) * ratio,
+        }
     end
     if ns.UpdatePowerBarAnchor then
         ns.UpdatePowerBarAnchor()
@@ -1207,8 +1255,12 @@ local function RestorePosition(slot, frame)
     if not positions then return end
     local pos = positions[slot]
     if type(pos) == "table" and pos.point then
+        -- Inverse of SavePosition's UIParent-space conversion.
+        local frameScale = (frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1
+        local uiScale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        local ratio = (frameScale ~= 0) and (uiScale / frameScale) or 1
         frame:ClearAllPoints()
-        frame:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
+        frame:SetPoint(pos.point, UIParent, pos.relativePoint, (pos.x or 0) * ratio, (pos.y or 0) * ratio)
     end
 end
 
@@ -1261,6 +1313,17 @@ function ns.RestoreAllBarPositions()
     end
     if ns.UpdateCooldownHUDAnchor then
         ns.UpdateCooldownHUDAnchor(true)
+    end
+    -- Group drag offsets back to their anchors (positions.*Hud = 0,0).
+    if SuperSwingTimerDB and SuperSwingTimerDB.positions then
+        SuperSwingTimerDB.positions.utilityHud = { x = 0, y = 0 }
+        SuperSwingTimerDB.positions.classUtilityHud = { x = 0, y = 0 }
+    end
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
+    if ns.UpdateUtilityIcons then
+        ns.UpdateUtilityIcons(0)
     end
 end
 
@@ -1323,6 +1386,13 @@ function ns.ApplyLockBars()
             pcall(bar.SetMouseClickEnabled, bar, "RightButton", false)
         end
     end)
+    -- Group drag surfaces follow move mode and their own per-group locks.
+    if ns.UpdateCooldownHUD then
+        ns.UpdateCooldownHUD(true)
+    end
+    if ns.UpdateUtilityIcons then
+        ns.UpdateUtilityIcons(0)
+    end
     if ns.RefreshConfigLockControls then
         ns.RefreshConfigLockControls()
     end
@@ -1338,9 +1408,13 @@ end
 local function AttachDrag(frame, slot)
     local function StartDrag(self)
         if ns.AreBarsLocked() or self.isMoving then return end
+        if type(GetCursorPosition) ~= "function" then return end
         local cursorX, cursorY = GetCursorPosition()
-        if not cursorX then return end
-        local scale = UIParent:GetEffectiveScale()
+        cursorX, cursorY = ns.SafeNumber(cursorX), ns.SafeNumber(cursorY)
+        if not cursorX or not cursorY then return end
+        local scale = (self.GetEffectiveScale and self:GetEffectiveScale())
+            or (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        if scale == 0 then scale = 1 end
         self.isMoving = true
         self.dragData = { cursorX = cursorX / scale, cursorY = cursorY / scale }
     end
@@ -1360,9 +1434,13 @@ local function AttachDrag(frame, slot)
                 StopDrag(self)
                 return
             end
+            if type(GetCursorPosition) ~= "function" then return end
             local cursorX, cursorY = GetCursorPosition()
-            if not cursorX then return end
-            local scale = UIParent:GetEffectiveScale()
+            cursorX, cursorY = ns.SafeNumber(cursorX), ns.SafeNumber(cursorY)
+            if not cursorX or not cursorY then return end
+            local scale = (self.GetEffectiveScale and self:GetEffectiveScale())
+                or (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+            if scale == 0 then scale = 1 end
             cursorX = cursorX / scale
             cursorY = cursorY / scale
 
@@ -1562,6 +1640,9 @@ function ns.StartMoveMode()
     end
     if ns.UpdateCooldownHUD then
         ns.UpdateCooldownHUD(true)
+    end
+    if ns.UpdateUtilityIcons then
+        ns.UpdateUtilityIcons(0)
     end
 
     local hud = EnsureMoveHUD()
@@ -1780,7 +1861,9 @@ local function UpdateRangedBar(elapsed)
     -- Haste rescaling: throttled sync + event fallback
     ns.SyncRangedTimerSpeed(now)
     local rangedWindowLead = GetRangedCastWindow()
-    local safeStop = IsRangedCastWindowSafe(t, rangedWindowLead)
+    -- The painted zone is the fixed client window; the safety judgement
+    -- widens it by latency (a cast started now lands latency later).
+    local safeStop = IsRangedCastWindowSafe(t, rangedWindowLead + (ns.cachedLatency or 0))
     UpdateCastZoneVisual(rangedWindowLead, safeStop)
 
     -- Movement clipping in cast window
@@ -1867,9 +1950,25 @@ local function UpdateMeleeBar(slot, frame)
     if remaining < 0 then remaining = 0 end
 
     local remTenth = math.floor(remaining * 10 + 0.5)
-    if frame._lastRemTenth ~= remTenth then
+    if frame._lastRemTenth ~= remTenth or frame._lastSpeedSource ~= t.speedSource then
         frame._lastRemTenth = remTenth
-        SetBarLabelText(frame, string.format("%.1f", remaining), true)
+        frame._lastSpeedSource = t.speedSource
+        if slot == "enemy" and t.speedSource == "fallback" then
+            -- A guessed speed is not a real countdown: name the target and dim
+            -- the bar instead of pretending the number means something
+            -- (SwedgeTimer enemy_swing parity).
+            local enemyName = ns.enemyTargetName
+            if (ns.IsSecretValue and ns.IsSecretValue(enemyName))
+                or (type(enemyName) == "string" and enemyName ~= "") then
+                SetBarLabelText(frame, enemyName, true)
+            else
+                SetBarLabelText(frame, "Enemy", true)
+            end
+            frame:SetAlpha(0.5)
+        else
+            if slot == "enemy" then frame:SetAlpha(1) end
+            SetBarLabelText(frame, string.format("%.1f", remaining), true)
+        end
     end
 
     if frame._lastMinMaxDuration ~= t.duration then
@@ -2564,6 +2663,10 @@ local function UpdateGcdTicker(elapsed)
             f:SetAlpha(0)
             f:Hide()
         end
+        if f._gcdCooldown then
+            f._gcdCooldown:Hide()
+            f._gcdObjFedFor = nil
+        end
         return
     end
     if not gcdStart or not ns.gcdActive or (now - gcdStart) >= (ns.gcdDuration or 1.5) then
@@ -2571,6 +2674,10 @@ local function UpdateGcdTicker(elapsed)
             f._gcdShown = false
             f:SetAlpha(0)
             f:Hide()
+        end
+        if f._gcdCooldown then
+            f._gcdCooldown:Hide()
+            f._gcdObjFedFor = nil
         end
         return
     end
@@ -2585,6 +2692,7 @@ local function UpdateGcdTicker(elapsed)
             local anchorBar = ns.playerPowerBar or ns.ohBar or ns.mhBar
             if anchorBar then
                 cd:ClearAllPoints()
+                cd:SetHeight(ns.Scale(3))
                 cd:SetPoint("BOTTOMLEFT", anchorBar, "BOTTOMLEFT", 0, -ns.Scale(6))
                 cd:SetPoint("BOTTOMRIGHT", anchorBar, "BOTTOMRIGHT", 0, -ns.Scale(6))
             else
@@ -3236,11 +3344,55 @@ end
 -- added via ns.RegisterOnUpdateHook() in ClassMods.lua.
 -- ============================================================
 
+-- Per-hook failure isolation: a hook that throws is reported once, and
+-- quarantined for the session after repeated throws so one broken hook cannot
+-- flood the error handler every frame or starve the hooks after it.
+local HOOK_QUARANTINE_THROWS = 25
+local hookFailures = {}
+
+local function RunHookGuarded(hook, elapsed)
+    local record = hookFailures[hook]
+    if record and record.quarantined then
+        return
+    end
+    local ok, err = pcall(hook, elapsed)
+    if ok then
+        -- A success clears the failure streak, so intermittent throws
+        -- spaced by healthy frames never accumulate toward quarantine.
+        if record then
+            record.count = 0
+        end
+        return
+    end
+    record = record or { count = 0 }
+    hookFailures[hook] = record
+    record.count = record.count + 1
+    record.lastError = err
+    local hookName = ns.OnUpdateHookNames and ns.OnUpdateHookNames[hook] or nil
+    if ns.Diag and ns.Diag.RecordHookFailure then
+        pcall(ns.Diag.RecordHookFailure, hookName, err)
+    elseif ns.Diag and ns.Diag.Record then
+        pcall(ns.Diag.Record, tostring(err), nil, "hook")
+    end
+    if record.count == 1 then
+        local message = (ns.Diag and ns.Diag.Print) or print
+        message(string.format("|cffff4444Super Swing Timer:|r update hook%s failed: %s",
+            hookName and (" [" .. hookName .. "]") or "", tostring(err)))
+    elseif record.count >= HOOK_QUARANTINE_THROWS then
+        record.quarantined = true
+        local message = (ns.Diag and ns.Diag.Print) or print
+        message("|cffff4444Super Swing Timer:|r update hook" .. (hookName and (" [" .. hookName .. "]") or "")
+            .. " quarantined after repeated failures. Type |cffffffff/sst diag errors|r for details.")
+    end
+end
+
 --- Main OnUpdate dispatcher — iterates all registered hooks.
 --  Hooks are stored in ns.OnUpdateHooks in registration order.
 --  The core bar-render hook is registered first during UI init;
 --  class-specific hooks are added by ClassMods.lua Setup*()
 --  functions via ns.RegisterOnUpdateHook().
+--  Each hook runs isolated (see RunHookGuarded): a throwing hook is reported
+--  once and quarantined after repeated failures, never breaking the rest.
 --  @param elapsed (number) Time since last frame in seconds
 --  @return (nil)
 --  @see ns.RegisterOnUpdateHook
@@ -3255,7 +3407,7 @@ function ns.OnUpdate(elapsed)
             local hook = hooks[i]
             if hook then
                 debugprofilestart()
-                hook(elapsed)
+                RunHookGuarded(hook, elapsed)
                 diag.RecordHookTime(i, debugprofilestop(), names and names[hook] or nil)
             end
         end
@@ -3264,7 +3416,7 @@ function ns.OnUpdate(elapsed)
     end
     for i = 1, n do
         local hook = hooks[i]
-        if hook then hook(elapsed) end
+        if hook then RunHookGuarded(hook, elapsed) end
     end
 end
 

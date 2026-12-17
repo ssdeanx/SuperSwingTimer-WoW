@@ -21,7 +21,6 @@ local math_min = math.min
 
 local COOLDOWN_EXPIRING_GLOW_SECONDS = 5
 local COOLDOWN_UPDATE_INTERVAL = 0.05 -- 20 Hz active refresh; sleeps when idle
-local COOLDOWN_GCD_SPELL_ID = 61304
 local COOLDOWN_GLOW_GOLD = { 1.0, 0.82, 0.15, 1.0 }
 local COOLDOWN_SWIPE_COLOR = { 0.0, 0.0, 0.0, 0.82 }
 local COOLDOWN_HUD_FRAME_STRATA = "MEDIUM"
@@ -329,6 +328,65 @@ local lastAnchorSig = nil
 local cachedGlowCurve = nil
 local cachedGlowCurveSeconds = nil
 local cooldownEventWindowUntil = 0
+
+-- Layout-affecting DB keys polled for self-healing (see UpdateCooldownHUD).
+-- A value change here means the HUD must re-anchor or reflow even when no
+-- dashboard setter pushed the refresh.
+local LAYOUT_POLL_KEYS = {
+    "cooldownHudIconSize", "cooldownHudMatchBarWidth", "cooldownHudIconSpacing",
+    "cooldownHudMaxPerRow", "cooldownHudSplitUtility", "cooldownHudFontScale",
+    "cooldownHudAnchorMode", "cooldownHudGap", "cooldownHudShowCategories",
+    "cooldownHudDisabledSpells", "showCooldownHud", "cooldownHudZoomIcons",
+    "cooldownHudBorderSize", "cooldownHudVisibility", "cooldownHudHideOoc",
+    "cooldownHudShowReady", "cooldownHudOocAlpha", "cooldownHudLocked",
+    "utilityHudLocked", "classUtilityHudLocked", "positions.cooldownHud",
+}
+local layoutPollCache = nil
+local nextLayoutPollAt = 0
+local LAYOUT_POLL_INTERVAL = 0.5
+-- Cache-miss sentinel: a key never polled yet reads as drift on first
+-- sight, so the first update after load always runs one full refresh.
+local LAYOUT_POLL_MISS = {}
+local LAYOUT_POLL_NIL = {}
+local LAYOUT_POLL_PATHS = {
+    ["positions.cooldownHud"] = { "positions", "cooldownHud" },
+}
+
+local function LayoutPollValue(db, key)
+    local path = LAYOUT_POLL_PATHS[key]
+    if path then
+        local node = db
+        for i = 1, #path do
+            if type(node) ~= "table" then
+                return nil
+            end
+            node = node[path[i]]
+        end
+        return node
+    end
+    return db[key]
+end
+
+-- Stable fingerprint for a polled value: table keys are fingerprinted by
+-- sorted key/value content, so in-place mutations of table-valued options
+-- (categories, disabled spells, saved positions) still register as drift.
+local function LayoutPollFingerprint(value, depth)
+    local valueType = type(value)
+    if valueType ~= "table" then
+        return valueType .. ":" .. tostring(value)
+    end
+    if depth > 3 then
+        return "table:deep"
+    end
+    local parts = {}
+    local count = 0
+    for k in pairs(value) do
+        count = count + 1
+        parts[#parts + 1] = tostring(k) .. "=" .. LayoutPollFingerprint(value[k], depth + 1)
+    end
+    table.sort(parts)
+    return "table#" .. count .. "{" .. table.concat(parts, ",") .. "}"
+end
 
 local function GetDB()
     return rawget(_G, "SuperSwingTimerDB") or ns.DB_DEFAULTS
@@ -691,11 +749,16 @@ local function AttachDetachedDrag(container)
 
     container:SetScript("OnMouseDown", function(self, button)
         if button ~= "LeftButton" then return end
-        if ns.AreBarsLocked and ns.AreBarsLocked() then return end
+        -- The main group's own lock is the only gate here (plus detached
+        -- mode below): the master Lock Bars toggle must not veto a group
+        -- the user unlocked on its own toggle.
+        if ns.IsHudGroupLocked("main") == true then return end
         local db = GetDB()
         if (db.cooldownHudAnchorMode or "below_power") ~= "detached" then return end
         if type(GetCursorPosition) ~= "function" or not UIParent or not UIParent.GetEffectiveScale then return end
         local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
         local scale = UIParent:GetEffectiveScale() or 1
         self.isMoving = true
         self.dragData = { cursorX = cx / scale, cursorY = cy / scale }
@@ -709,12 +772,15 @@ local function AttachDetachedDrag(container)
 
     container:HookScript("OnUpdate", function(self)
         if not self.isMoving or not self.dragData then return end
+        if type(GetCursorPosition) ~= "function" then return end
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
             StopDrag(self)
             return
         end
         local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
         local scale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
         cx = cx / scale
         cy = cy / scale
@@ -931,6 +997,151 @@ function ns.UpdateCooldownHUDAnchor(force)
     end
 end
 
+local utilitySplitOverlay = nil
+
+-- Move-mode drag surface over the utility split group (the defensive/utility
+-- icons laid out right of the swing bars). The group's buttons stay children
+-- of hudFrame; only their shared offset moves, saved in positions.utilityHud
+-- and applied in LayoutVisibleButtons.
+local function EnsureUtilitySplitDragOverlay()
+    local f = EnsureHUDContainer()
+    if utilitySplitOverlay then return utilitySplitOverlay end
+    local overlay = CreateFrame("Frame", nil, f)
+    overlay:SetFrameLevel(COOLDOWN_HUD_BASE_LEVEL + 14)
+    overlay:EnableMouse(false)
+
+    local bg = overlay:CreateTexture(nil, "OVERLAY", nil, 5)
+    bg:SetAllPoints(overlay)
+    bg:SetColorTexture(0.03, 0.55, 0.72, 0.25)
+    AddGoldRimEdges(overlay, 1, 1.5, 0.03, 0.85, 1.0, 0.90)
+
+    local text = overlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    text:SetPoint("CENTER", overlay, "CENTER", 0, 0)
+    local fontPath = (ns.GetDefaultFont and ns.GetDefaultFont()) or "Fonts\\FRIZQT__.TTF"
+    if text.SetFont then text:SetFont(fontPath, 9, "OUTLINE") end
+    text:SetTextColor(1, 1, 1, 0.95)
+    text:SetText("UTILITY")
+    overlay.text = text
+    overlay:Hide()
+
+    local function StopDrag(self)
+        if not self.isMoving then return end
+        local dragData = self.dragData
+        self.isMoving = false
+        self.dragData = nil
+        if ns.SaveHudGroupOffset then
+            local offX, offY
+            if dragData then
+                offX, offY = dragData.offX, dragData.offY
+            else
+                offX, offY = ns.GetHudGroupOffset("utility")
+            end
+            ns.SaveHudGroupOffset("utility", offX, offY)
+        end
+    end
+
+    overlay:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        if ns.IsHudGroupLocked("utility") == true then return end
+        if type(GetCursorPosition) ~= "function" or not UIParent then return end
+        local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
+        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        local startOffX, startOffY = 0, 0
+        if ns.GetHudGroupOffset then
+            startOffX, startOffY = ns.GetHudGroupOffset("utility")
+        end
+        self.isMoving = true
+        self.dragData = {
+            cursorX = cx / scale,
+            cursorY = cy / scale,
+            offX = startOffX,
+            offY = startOffY,
+        }
+    end)
+    overlay:SetScript("OnMouseUp", function(self, button)
+        if button == "LeftButton" then StopDrag(self) end
+    end)
+    overlay:HookScript("OnUpdate", function(self)
+        if not self.isMoving or not self.dragData then return end
+        if type(GetCursorPosition) ~= "function" then return end
+        local isDown = rawget(_G, "IsMouseButtonDown")
+        if isDown and not isDown("LeftButton") then
+            StopDrag(self)
+            return
+        end
+        local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
+        local scale = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        cx, cy = cx / scale, cy / scale
+        local dx = cx - self.dragData.cursorX
+        local dy = cy - self.dragData.cursorY
+        self.dragData.offX = self.dragData.offX + dx
+        self.dragData.offY = self.dragData.offY + dy
+        local liveDb = rawget(_G, "SuperSwingTimerDB")
+        if liveDb then
+            liveDb.positions = liveDb.positions or {}
+            local pos = liveDb.positions.utilityHud
+            if type(pos) ~= "table" then
+                pos = {}
+                liveDb.positions.utilityHud = pos
+            end
+            pos.x = self.dragData.offX
+            pos.y = self.dragData.offY
+        end
+        self.dragData.cursorX = cx
+        self.dragData.cursorY = cy
+        ns.UpdateCooldownHUD(false)
+    end)
+
+    utilitySplitOverlay = overlay
+    return overlay
+end
+
+local function HideUtilitySplitDragOverlay()
+    if utilitySplitOverlay and utilitySplitOverlay.Hide then
+        utilitySplitOverlay:Hide()
+    end
+end
+
+--- Place the utility split drag overlay over the split group.
+--  @param groupStartX (number) left edge of the utility group in container space
+--  @param groupW (number) group width
+--  @param groupH (number) group height
+--  @param offsetX (number) current dragged x offset
+--  @param offsetY (number) current dragged y offset
+local function PositionUtilitySplitDragOverlay(groupStartX, groupW, groupH, offsetX, offsetY)
+    if groupW <= 0 or groupH <= 0 then
+        -- Zero utility buttons in move mode: keep an icon-size placeholder
+        -- surface so the group can still be grabbed and dragged.
+        local movableEmpty = ns.isMoveModeActive == true
+            and (ns.IsHudGroupLocked("utility") ~= true)
+        if not movableEmpty then
+            HideUtilitySplitDragOverlay()
+            return
+        end
+        local iconPx = Scale(math_max(16, math_min(64, tonumber(GetDB().cooldownHudIconSize) or 25)))
+        groupW, groupH = iconPx, iconPx
+    end
+    local overlay = EnsureUtilitySplitDragOverlay()
+    local pad = Scale(2)
+    overlay:SetSize(groupW + pad * 2, groupH + pad * 2)
+    overlay:ClearAllPoints()
+    overlay:SetPoint("TOPLEFT", hudFrame, "TOP", groupStartX + (offsetX or 0) - pad, pad + (offsetY or 0))
+    local movable = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("utility") ~= true)
+    if overlay._sstMouseWant ~= movable then
+        overlay._sstMouseWant = movable
+        overlay:EnableMouse(movable)
+    end
+    if movable then
+        overlay:Show()
+    else
+        overlay:Hide()
+    end
+end
+
 --- Lay out visible buttons symmetrically centered per row below the container TOP.
 -- E.g. 3 icons -> [-step, 0, +step]; 5 icons with maxPerRow=4 -> row 1 centered (4), row 2 centered (1).
 local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force, splitUtility)
@@ -945,19 +1156,12 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     local gapPx = (clampedGap == 0) and 0 or Scale(clampedGap)
     local perRow = math_max(1, math_floor(tonumber(maxPerRow) or 8))
 
-    if count == 0 then
-        local sig = string.format("empty:%.2f:%.2f", sizePx, gapPx)
-        if force or lastLayoutSig ~= sig then
-            lastLayoutSig = sig
-            f:SetSize(sizePx, sizePx)
-        end
-        return
-    end
-
-    -- Split mode: defensive/utility buttons form their own group to the
-    -- right of the offensive row (SwedgeTimer utility-HUD separation).
-    -- Buttons stay children of hudFrame (frames do not clip), positioned
-    -- with a center offset; the container grows to include the group.
+    -- Split mode partition runs BEFORE sizing: match-bar-width (below)
+    -- must measure the fullest group's columns, not the combined count.
+    -- Defensive/utility buttons form their own group to the right of the
+    -- offensive row (SwedgeTimer utility-HUD separation). Buttons stay
+    -- children of hudFrame (frames do not clip), positioned with a center
+    -- offset; the container grows to include the group.
     local mainButtons = buttons
     local utilityButtons = nil
     if splitUtility then
@@ -978,6 +1182,34 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         end
     end
 
+    -- Match-bar-width (SwedgeTimer hud_match_bar_width parity): size the icons
+    -- so the fullest row exactly spans the anchor bar as drawn. Fractional
+    -- sizes are kept here (not integer-snapped) so the row ends flush with the
+    -- bar instead of leaving up to `count` px of slack. Off by default.
+    do
+        local layoutDb = GetDB()
+        local fullestCols = math_min(math_max(#mainButtons, utilityButtons and #utilityButtons or 0), perRow)
+        if layoutDb and layoutDb.cooldownHudMatchBarWidth == true and fullestCols > 0 then
+            local anchor = ResolveAnchorTarget()
+            local barW = anchor and anchor.GetWidth and ns.SafeNumber(anchor:GetWidth()) or nil
+            if barW and barW > 0 then
+                local matched = (barW - (fullestCols - 1) * gapPx) / fullestCols
+                if matched and matched >= 8 then
+                    sizePx = matched
+                end
+            end
+        end
+    end
+
+    if count == 0 then
+        local sig = string.format("empty:%.2f:%.2f", sizePx, gapPx)
+        if force or lastLayoutSig ~= sig then
+            lastLayoutSig = sig
+            f:SetSize(sizePx, sizePx)
+        end
+        return
+    end
+
     local function groupMetrics(list)
         local n = #list
         local rows = math_ceil(n / perRow)
@@ -987,9 +1219,9 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         return rows, w, h
     end
     local _, mainW, mainH = groupMetrics(mainButtons)
-    local utilRows, utilW, utilH = 0, 0, 0
+    local utilW, utilH = 0, 0
     if utilityButtons then
-        utilRows, utilW, utilH = groupMetrics(utilityButtons)
+        _, utilW, utilH = groupMetrics(utilityButtons)
     end
     local splitGapPx = Scale(72)
     -- Container stays main-group sized (anchors center the offensive row
@@ -999,7 +1231,15 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     local containerH = math_max(mainH, utilH)
 
     -- Include ordered spellIDs in layout signature so visible list changes reflow smoothly
-    local parts = { count, perRow, math_floor(sizePx * 10), math_floor(gapPx * 10), splitUtility and 1 or 0 }
+    -- (the utility group's drag offset is part of it too: a drag reflows at once).
+    local utilSigX, utilSigY = 0, 0
+    if splitUtility and ns.GetHudGroupOffset then
+        utilSigX, utilSigY = ns.GetHudGroupOffset("utility")
+    end
+    local parts = { count, perRow, math_floor(sizePx * 10), math_floor(gapPx * 10), splitUtility and 1 or 0,
+        math_floor(utilSigX + 0.5), math_floor(utilSigY + 0.5),
+        (GetDB().cooldownHudZoomIcons == false) and 0 or 1,
+        math_floor((ns.SafeNumber(GetDB().cooldownHudBorderSize) or 1) * 10) }
     for i = 1, count do
         parts[#parts + 1] = buttons[i]._entryKey or buttons[i]._spellID or i
     end
@@ -1020,7 +1260,7 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     local numFontSize = math_max(8, math_floor(sizePx * 0.36 * fontScale + 0.5))
     local chgFontSize = math_max(8, math_floor(sizePx * 0.28 * fontScale + 0.5))
 
-    local function layoutGroup(list, centerX)
+    local function layoutGroup(list, centerX, offsetY)
         local n = #list
         local rows = math_ceil(n / perRow)
         for rowIdx = 0, rows - 1 do
@@ -1029,7 +1269,7 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
             local rowCount = endIdx - startIdx + 1
             local rowWidth = rowCount * sizePx + (rowCount - 1) * gapPx
             local startX = centerX - rowWidth / 2 + sizePx / 2
-            local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx)
+            local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx) + (offsetY or 0)
 
             for colIdx = 0, rowCount - 1 do
                 local btn = list[startIdx + colIdx]
@@ -1037,6 +1277,26 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
                 btn:SetSize(sizePx, sizePx)
                 btn:ClearAllPoints()
                 btn:SetPoint("CENTER", f, "TOP", xOffset, yOffset)
+                -- Border thickness (0 hides the hairlines entirely).
+                if btn.border and btn.border.top then
+                    local borderPx = ns.SafeNumber(GetDB().cooldownHudBorderSize)
+                    if borderPx == nil then borderPx = 1 end
+                    if borderPx < 0 then borderPx = 0 end
+                    if borderPx > 4 then borderPx = 4 end
+                    btn.border.top:SetHeight(math_max(borderPx, 0))
+                    btn.border.bottom:SetHeight(math_max(borderPx, 0))
+                    btn.border.left:SetWidth(math_max(borderPx, 0))
+                    btn.border.right:SetWidth(math_max(borderPx, 0))
+                end
+                -- Icon zoom: strip the Blizzard bevel by default; off shows the
+                -- full texture (SwedgeTimer hud_zoom parity).
+                if btn.icon and btn.icon.SetTexCoord then
+                    if GetDB().cooldownHudZoomIcons == false then
+                        btn.icon:SetTexCoord(0, 1, 0, 1)
+                    else
+                        btn.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+                    end
+                end
                 if btn.countText and btn.countText.SetFont then
                     btn.countText:SetFont(fontPath, numFontSize, "OUTLINE")
                 end
@@ -1050,9 +1310,25 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     if utilityButtons then
         -- Main group stays centered on the container; utility group sits
         -- right of the swing bars, starting one gap past the main width.
+        -- A dragged offset (move mode, utility group unlocked) shifts the
+        -- whole split group from that anchor.
+        local utilOffX, utilOffY = 0, 0
+        if ns.GetHudGroupOffset then
+            utilOffX, utilOffY = ns.GetHudGroupOffset("utility")
+        end
         layoutGroup(mainButtons, 0)
-        layoutGroup(utilityButtons, mainW / 2 + splitGapPx + utilW / 2)
+        layoutGroup(utilityButtons, mainW / 2 + splitGapPx + utilW / 2 + utilOffX, utilOffY)
+        PositionUtilitySplitDragOverlay(mainW / 2 + splitGapPx, utilW, utilH, utilOffX, utilOffY)
     else
+        if splitUtility then
+            local emptyOffX, emptyOffY = 0, 0
+            if ns.GetHudGroupOffset then
+                emptyOffX, emptyOffY = ns.GetHudGroupOffset("utility")
+            end
+            PositionUtilitySplitDragOverlay(mainW / 2 + splitGapPx, 0, 0, emptyOffX, emptyOffY)
+        else
+            HideUtilitySplitDragOverlay()
+        end
         layoutGroup(mainButtons, 0)
     end
 end
@@ -1324,13 +1600,19 @@ local function UpdateItemButton(btn, entry, db, now)
     return true, remaining > 0
 end
 
--- Summon Hawk paint (SwedgeTimer utility_hud paint_live_slot hawk branch):
--- active-hawk count as the icon count text (gold at 2), duration sweep
--- from the soonest hawk's start over the 18s hawk duration.
-local function UpdateHawkButton(btn, db, now)
-    if not ns.GetHunterHawkCount then return false, false end
-    local count, remaining, startT, dur = ns.GetHunterHawkCount()
-    if not count or count == 0 then return false, false end
+-- Summon Hawk paint (one dedicated icon per active hawk cast):
+-- each slot tracks its own 18s duration sweep and expiring glow independently.
+local function UpdateHawkButton(btn, db, now, slotIndex)
+    local slot = slotIndex or 1
+    local active, remaining, startT, dur = false, 0, nil, 18
+    if ns.GetHunterHawkSlot then
+        active, remaining, startT, dur = ns.GetHunterHawkSlot(slot)
+    elseif slot == 1 and ns.GetHunterHawkCount then
+        local count
+        count, remaining, startT, dur = ns.GetHunterHawkCount()
+        active = (count or 0) > 0
+    end
+    if not active then return false, false end
     local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
     local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
     local showNumbers = (db.cooldownHudShowNumbers ~= false)
@@ -1343,15 +1625,7 @@ local function UpdateHawkButton(btn, db, now)
         btn.cooldown:Clear()
     end
     if btn.countText then
-        btn.countText:SetText(tostring(count))
-        if btn.countText.SetTextColor then
-            if count >= 2 then
-                btn.countText:SetTextColor(1.0, 0.90, 0.30, 1)
-            else
-                btn.countText:SetTextColor(1, 1, 1, 1)
-            end
-        end
-        btn.countText:Show()
+        btn.countText:Hide()
     end
     SetClassicGlowState(btn, glowEnabled and remaining ~= nil and remaining > 0 and remaining <= glowSec)
     return true, remaining ~= nil and remaining > 0
@@ -1398,13 +1672,24 @@ function ns.RebuildKnownCooldowns()
                 local resolvedName = ResolveSpellName(knownId) or entry.name
                 if not seenNames[resolvedName] then
                     seenNames[resolvedName] = true
+                    local resolvedTex = ResolveSpellTexture(knownId)
                     knownEntries[#knownEntries + 1] = {
                         key = entry.key,
                         name = resolvedName,
                         spellID = knownId,
                         category = entry.category or "offensive",
-                        texture = ResolveSpellTexture(knownId),
+                        texture = resolvedTex,
                     }
+                    if entry.key == "summon_hawk" then
+                        knownEntries[#knownEntries + 1] = {
+                            key = "summon_hawk_2",
+                            name = resolvedName .. " #2",
+                            spellID = knownId,
+                            category = entry.category or "offensive",
+                            texture = resolvedTex,
+                            hawkSlot = 2,
+                        }
+                    end
                 end
             end
         end
@@ -1885,8 +2170,11 @@ end
 function ns.SetCooldownHUDMoveOverlay(show)
     local f = EnsureHUDContainer()
     local db = GetDB()
-    local unlocked = show and not (ns.AreBarsLocked and ns.AreBarsLocked())
-    local detached = (db.cooldownHudAnchorMode or "below_power") == "detached"
+    -- The main group's own lock alone gates the overlay and the detached
+    -- drag; the swing bars' master Lock Bars toggle does not veto it.
+    local mainUnlocked = ns.IsHudGroupLocked("main") ~= true
+    local unlocked = show and mainUnlocked
+    local detached = mainUnlocked and (db.cooldownHudAnchorMode or "below_power") == "detached"
     if unlocked and db.showCooldownHud ~= false then
         if f._dragOverlay then
             if f._dragOverlay.text then
@@ -1963,6 +2251,48 @@ function ns.UpdateCooldownHUD(force)
     local db = GetDB()
     local f = EnsureHUDContainer()
 
+    -- Self-healing layout poll: the dashboard setters push refreshes, but a DB
+    -- write that bypasses them (profile switch, external edit, a new option
+    -- added without wiring) would otherwise leave the HUD stale until an
+    -- event forces a full update. Compare the layout-affecting keys cheaply
+    -- and force one full refresh when any of them moved.
+    local pollCache = layoutPollCache
+    local pollNow = (ns.GetAlignedTime and ns.GetAlignedTime()) or 0
+    if force == true or pollCache == nil or pollNow >= nextLayoutPollAt then
+        nextLayoutPollAt = pollNow + LAYOUT_POLL_INTERVAL
+        local layoutPollKeys = LAYOUT_POLL_KEYS
+        if pollCache == nil then
+            pollCache = {}
+            layoutPollCache = pollCache
+        end
+        local drifted = false
+        for i = 1, #layoutPollKeys do
+            local key = layoutPollKeys[i]
+            local val = LayoutPollValue(db, key)
+            local token
+            if type(val) == "table" then
+                token = LayoutPollFingerprint(val, 0)
+            elseif val == nil then
+                token = LAYOUT_POLL_NIL
+            else
+                token = val
+            end
+            local cached = pollCache[key]
+            if cached == nil then
+                cached = LAYOUT_POLL_MISS
+            end
+            if cached ~= token then
+                drifted = true
+                pollCache[key] = token
+            end
+        end
+        if drifted then
+            force = true
+            lastLayoutSig = nil
+            lastAnchorSig = nil
+        end
+    end
+
     if db.showCooldownHud == false or (ns.IsMinimalMode and ns.IsMinimalMode()) then
         for i = 1, #buttonPool do
             ClearButtonVisuals(buttonPool[i])
@@ -1988,7 +2318,7 @@ function ns.UpdateCooldownHUD(force)
     -- Query GCD once per update tick (non-secret mode only)
     local gcdStart, gcdDur = 0, 0
     if not previewActive and not ShouldUseSecretCooldowns() then
-        gcdStart, gcdDur = QueryStandardCooldown(COOLDOWN_GCD_SPELL_ID)
+        gcdStart, gcdDur = QueryStandardCooldown((ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()) or 61304)
     end
 
     for i = #visibleButtons, 1, -1 do
@@ -2008,11 +2338,17 @@ function ns.UpdateCooldownHUD(force)
 
         local shouldShow, onCd
         if previewActive then
-            shouldShow, onCd = UpdateButtonPreview(btn, idx, db, now)
+            if entry.key == "summon_hawk_2" then
+                shouldShow, onCd = false, false
+            else
+                shouldShow, onCd = UpdateButtonPreview(btn, idx, db, now)
+            end
         elseif entry.kind == "item" then
             shouldShow, onCd = UpdateItemButton(btn, entry, db, now)
-        elseif entry.key == "summon_hawk" and ns.GetHunterHawkCount and ns.GetHunterHawkCount() > 0 then
-            shouldShow, onCd = UpdateHawkButton(btn, db, now)
+        elseif entry.key == "summon_hawk_2" then
+            shouldShow, onCd = UpdateHawkButton(btn, db, now, 2)
+        elseif entry.key == "summon_hawk" and ns.GetHunterHawkSlot and ns.GetHunterHawkSlot(1) then
+            shouldShow, onCd = UpdateHawkButton(btn, db, now, 1)
         elseif IsSpellSecret(entry.spellID) then
             shouldShow, onCd = UpdateButtonSecret(btn, entry.spellID, db, now)
         else
@@ -2024,7 +2360,7 @@ function ns.UpdateCooldownHUD(force)
         end
 
         if shouldShow then
-            if entry.kind ~= "item" and entry.key ~= "summon_hawk" then
+            if entry.kind ~= "item" and entry.key ~= "summon_hawk" and entry.key ~= "summon_hawk_2" then
                 ApplyButtonResourceTints(btn, entry, db)
             end
             visibleButtons[#visibleButtons + 1] = btn
@@ -2115,6 +2451,10 @@ function ns.RefreshCooldownHUD()
     cachedGlowCurveSeconds = nil
     lastLayoutSig = nil
     lastAnchorSig = nil
+    -- Re-seed the self-healing poll so this deliberate refresh is not
+    -- immediately repeated as a "drift" on the next tick.
+    layoutPollCache = nil
+    nextLayoutPollAt = 0
     ns.RebuildKnownCooldowns()
     ns.UpdateCooldownHUD(true)
 end

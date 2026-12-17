@@ -1384,6 +1384,31 @@ local function MigrateDB(targetDb)
                 if db.showGCDMarkers == nil then db.showGCDMarkers = true end
                 if db.showPowerCostSeg == nil then db.showPowerCostSeg = false end
             end
+        },
+        {
+            version = 74,
+            apply = function (db)
+                -- v0.4.1: per-group HUD locks/offsets, match-bar-width, icon
+                -- zoom/border, class-utility spacing + per-spell hides, and
+                -- Forever aura-row spacing. Seed-if-unset only; existing
+                -- custom values are preserved.
+                if db.utilityHudLocked == nil then db.utilityHudLocked = true end
+                if db.classUtilityHudLocked == nil then db.classUtilityHudLocked = true end
+                if db.cooldownHudLocked == nil then db.cooldownHudLocked = true end
+                if db.cooldownHudMatchBarWidth == nil then db.cooldownHudMatchBarWidth = false end
+                if db.cooldownHudZoomIcons == nil then db.cooldownHudZoomIcons = true end
+                if db.cooldownHudBorderSize == nil then db.cooldownHudBorderSize = 1 end
+                if db.utilityIconSpacing == nil then db.utilityIconSpacing = 3 end
+                if db.utilityIconsHidden == nil then db.utilityIconsHidden = {} end
+                if db.foreverAuraIconSpacing == nil then db.foreverAuraIconSpacing = 3 end
+                db.positions = db.positions or {}
+                if db.positions.utilityHud == nil then
+                    db.positions.utilityHud = { x = 0, y = 0 }
+                end
+                if db.positions.classUtilityHud == nil then
+                    db.positions.classUtilityHud = { x = 0, y = 0 }
+                end
+            end
         }
     }
 
@@ -1404,7 +1429,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 73
+ns.DB_CURRENT_VERSION = 74
 
 -- ============================================================
 -- Initialization
@@ -2039,6 +2064,10 @@ frame:SetScript("OnEvent", function (_, event, ...)
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)
         end
+        -- Item uses and GCDs that raise no cast event are only visible here.
+        if ns.PollGcd then
+            ns.PollGcd()
+        end
         if ns.playerClass == "HUNTER" and ns.HandleTrapCooldownEvent then
             -- Payload: (spellID, baseSpellID, category, ...) - override
             -- spells report the base ID second.
@@ -2103,9 +2132,6 @@ frame:SetScript("OnEvent", function (_, event, ...)
                 ns.timers.ranged.speed = nil
                 ns.timers.ranged.hastePercent = nil
             end
-        end
-        if ns.playerClass == "PALADIN" and slot == 18 and ns.HandlePaladinLibramEquipmentChanged then
-            ns.HandlePaladinLibramEquipmentChanged(slot)
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         local isInitialLogin, isReloadingUi = ...

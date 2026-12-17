@@ -95,9 +95,17 @@ ns.enemyTargetName = nil
 --  Called every 0.05s from UpdateFrameOnUpdate. Stores the worst of
 --  homeLatency / worldLatency in ns.cachedLatency for use by weave
 --  safe-window and clip calculations.
---  @return (nil) Side-effect: updates ns.cachedLatency
+--  @return (number) the cached latency in seconds (unchanged when unreadable)
 function ns.RefreshLatencyCache()
-    local _, _, homeLatency, worldLatency = GetNetStats()
+    if type(GetNetStats) ~= "function" then
+        return ns.cachedLatency
+    end
+    local ok, _, _, homeLatency, worldLatency = pcall(GetNetStats)
+    if not ok then
+        return ns.cachedLatency
+    end
+    homeLatency = ns.SafeNumber(homeLatency)
+    worldLatency = ns.SafeNumber(worldLatency)
     local activeLatency = (worldLatency and worldLatency > 0) and worldLatency or homeLatency or 0
     ns.cachedLatency = math.max(activeLatency / 1000, 0)
     return ns.cachedLatency
@@ -637,6 +645,7 @@ function ns.RefreshEnemyTarget()
     local targetSpeed = GetEnemySwingSpeed()
     if enemyTimer and targetSpeed and targetSpeed > 0 then
         enemyTimer.speed = targetSpeed
+        enemyTimer.speedSource = "live"
         if enemyTimer.state ~= "swinging" then
             enemyTimer.duration = targetSpeed
         end
@@ -795,6 +804,9 @@ function ns.SyncMeleeTimerSpeed(slot, now, force)
     end
     if currentSpeed and currentSpeed > 0 then
         ns.RescaleTimer(slot, currentSpeed)
+        if slot == "enemy" then
+            t.speedSource = "live"
+        end
     end
 end
 
@@ -922,7 +934,16 @@ function ns.StartSwing(slot, _, startTime, explicitDuration)
         t.hiddenCastWindowDuration = nil
     elseif slot == "enemy" then
         local enemySpeed = GetEnemySwingSpeed()
-        speed = (enemySpeed and enemySpeed > 0) and enemySpeed or ((t.speed and t.speed > 0) and t.speed or 2.0)
+        if enemySpeed and enemySpeed > 0 then
+            speed = enemySpeed
+            t.speedSource = "live"
+        elseif t.speed and t.speed > 0 then
+            speed = t.speed
+            t.speedSource = "cached"
+        else
+            speed = 2.0
+            t.speedSource = "fallback"
+        end
         t.lastSwing = now
     else
         if not explicitSpeed then
@@ -1206,11 +1227,16 @@ end
 local HUNTER_FEIGN_DEATH_ID = 5384
 local HUNTER_FEIGN_DEATH_NAME = ns.GetSpellInfo and (ns.GetSpellInfo(HUNTER_FEIGN_DEATH_ID) or "Feign Death")
     or "Feign Death"
-local GCD_QUERY_SPELL_ID = 61304
+-- Resolved at query time (not cached at load) so the probe always matches
+-- the client family detected for this session.
+local function GetGcdQuerySpellId()
+    return (ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()) or 61304
+end
 
 local function QuerySpellCooldown(spellToken)
-    if C_Spell and type(C_Spell.GetSpellCooldown) == "function" then
-        local ok, cooldownInfo = pcall(C_Spell.GetSpellCooldown, spellToken)
+    local cSpell = rawget(_G, "C_Spell")
+    if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
+        local ok, cooldownInfo = pcall(cSpell.GetSpellCooldown, spellToken)
         if ok and type(cooldownInfo) == "table" and not ns.IsSecretValue(cooldownInfo) then
             local startTime = ns.SafeNumber(cooldownInfo.startTime or cooldownInfo.start_time)
             local duration = ns.SafeNumber(cooldownInfo.duration)
@@ -1247,35 +1273,76 @@ end
 
 local function RefreshGcdWindow(now, allowFallback)
     local queryNow = now or ns.GetAlignedTime()
-    local startTime, duration = QuerySpellCooldown(GCD_QUERY_SPELL_ID)
+    -- Never re-arm a GCD that is still running (SwedgeTimer's LibGlobalCooldown
+    -- rule): cast events fire several times per GCD (start, success, stop), and
+    -- re-stamping lastGcdTime on each one stretched the displayed window.
+    local gcdLocked = ns.gcdActive == true
+        and type(ns.lastGcdTime) == "number"
+        and type(ns.gcdDuration) == "number"
+        and queryNow < ns.lastGcdTime + ns.gcdDuration
+    local startTime, duration = QuerySpellCooldown(GetGcdQuerySpellId())
     if type(startTime) == "number" and type(duration) == "number" and duration > 0 then
-        ns.lastGcdTime = (startTime > 0 and startTime) or queryNow
+        local startedAt = (startTime > 0 and startTime) or queryNow
+        -- A fallback/object stamp may be re-stamped to the numeric start;
+        -- a genuine numeric stamp is never re-stamped while locked.
+        local prevGcdTime = ns.lastGcdTime
+        if gcdLocked and ns.gcdStampFallback ~= true and type(prevGcdTime) == "number" and startedAt <= prevGcdTime then
+            return
+        end
+        ns.lastGcdTime = startedAt
         ns.gcdDuration = duration
         ns.gcdActive = true
         ns.gcdDurationObject = nil
+        ns.gcdStampFallback = false
         return
     end
 
     -- WoW Forever shrouds the numeric GCD read; the opaque DurationObject
     -- is the secret-safe source (widget sink in the UI GCD ticker).
+    -- On Classic/Anniversary/Titanforge, numeric QuerySpellCooldown is
+    -- authoritative, so nil there genuinely means no active GCD.
     local cSpell = rawget(_G, "C_Spell")
-    if type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
-        local ok, durObj = pcall(cSpell.GetSpellCooldownDuration, GCD_QUERY_SPELL_ID, true)
+    if ns.isForever == true and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
+        local ok, durObj = pcall(cSpell.GetSpellCooldownDuration, GetGcdQuerySpellId(), false)
         if ok and durObj ~= nil then
-            ns.gcdDurationObject = durObj
-            ns.lastGcdTime = queryNow
-            ns.gcdDuration = 1.5
-            ns.gcdActive = true
-            return
+            local durKnownZero = false
+            local durKnownActive = false
+            if type(durObj.IsZero) == "function" then
+                local okZ, isZero = pcall(durObj.IsZero, durObj)
+                if okZ and not ns.IsSecretValue(isZero) then
+                    if isZero == true then
+                        durKnownZero = true
+                    elseif isZero == false then
+                        durKnownActive = true
+                    end
+                end
+            end
+            if not durKnownZero and (allowFallback == true or durKnownActive) then
+                if gcdLocked then
+                    return
+                end
+                ns.gcdDurationObject = durObj
+                ns.lastGcdTime = queryNow
+                ns.gcdDuration = ns.GetPhysicalGcdDuration and ns.GetPhysicalGcdDuration() or 1.5
+                ns.gcdActive = true
+                ns.gcdStampFallback = true
+                return
+            end
         end
     end
-    ns.gcdDurationObject = nil
+    if not gcdLocked then
+        ns.gcdDurationObject = nil
+    end
 
     if allowFallback then
+        if gcdLocked then
+            return
+        end
         ns.lastGcdTime = queryNow
-        ns.gcdDuration = 1.5
+        ns.gcdDuration = ns.GetPhysicalGcdDuration and ns.GetPhysicalGcdDuration() or 1.5
         ns.gcdActive = true
-    else
+        ns.gcdStampFallback = true
+    elseif not gcdLocked then
         ns.gcdActive = false
     end
 end
@@ -1394,14 +1461,36 @@ function ns.HandleSpellcastStart(unit, castGUIDOrSpellName, spellId)
 end
 
 -- Track GCD for the GCD ticker bar.
--- Prefer the live cooldown query for spell 61304, with a 1.5s fallback when
--- the client has not populated the cooldown yet.
+-- Prefer the live cooldown query for the client's GCD probe spell, with a 1.5s
+-- fallback when the client has not populated the cooldown yet.
 local GCD_DURATION = 1.5
 function ns.GetGcdDuration()
     -- Prefer the duration measured from the client cooldown query; the constant
     -- is only the pre-query fallback. Returning the constant unconditionally let
     -- the GCD ticker and the state machine disagree about the current GCD.
     return ns.gcdDuration or GCD_DURATION
+end
+
+--- GCD length that actually governs an instant cast.
+--  Rogues and cat-form druids have a 1-second physical GCD; every caster
+--  (and every other melee) is on the 1.5s spell GCD. Used for the swing-bar
+--  markers and the fallback window, so a rogue's marker is not 0.5s late.
+--  @return (number) GCD length in seconds
+function ns.GetPhysicalGcdDuration()
+    local short = ns.playerClass == "ROGUE"
+        or (ns.playerClass == "DRUID" and ns.IsDruidCatFormActive and ns.IsDruidCatFormActive())
+    if short then
+        return 1.0
+    end
+    return GCD_DURATION
+end
+
+--- Re-read the GCD from the client on a cooldown update.
+--  Item uses and any GCD that does not raise a cast event are only visible
+--  through SPELL_UPDATE_COOLDOWN. No fallback: a read that returns nothing
+--  leaves the previous window alone instead of inventing a new one.
+function ns.PollGcd()
+    RefreshGcdWindow(ns.GetAlignedTime(), false)
 end
 
 function ns.HandleSpellcastChannelStart(unit, castGUIDOrSpellName, spellId)
@@ -1553,6 +1642,11 @@ function ns.ApplyParryHaste(slot, eventTime)
     local newRemaining = math.max(remaining - reduction, floor)
     -- Shift lastSwing so the bar reflects the new remaining time
     t.lastSwing = now + newRemaining - t.duration
+    if t.landingExpectedAt ~= nil then
+        -- Keep the scheduled landing in step with the hastened bar
+        -- (same rule as RescaleTimer; Forever native landings only).
+        t.landingExpectedAt = t.lastSwing + t.duration
+    end
     t.nextSpeedCheckAt = now
 end
 
@@ -1565,6 +1659,7 @@ function ns.ResetTimer(slot)
     t.duration = 0.0
     t.speed = 0.0
     t.hastePercent = nil
+    t.speedSource = nil
     t.nextSpeedCheckAt = 0.0
     t.hiddenCastWindowStart = nil
     t.hiddenCastWindowDuration = nil
@@ -1666,7 +1761,20 @@ local UNIT_COMBAT_MAX_WINDOW = 0.35
 --  @see ns.FireSwingLanding, ns.UpdatePendingSwingLandings
 function ns.HandleUnitCombat(unitTarget, combatEvent, _flagText, schoolMask)
     local unit, tag, rawMask = ns.Scrub(unitTarget, combatEvent, schoolMask)
-    if unit ~= "target" or type(tag) ~= "string" then
+    if type(tag) ~= "string" then
+        return
+    end
+    -- Incoming parry: the player parried, so the mainhand cycle gains parry
+    -- haste. On WoW Forever the combat log is restricted, so this
+    -- UNIT_COMBAT tag is the only parry signal that reaches the addon
+    -- (SwedgeTimer handles the same case through its own UNIT_COMBAT hook).
+    if unit == "player" then
+        if tag == "PARRY" and ns.ApplyParryHaste then
+            ns.ApplyParryHaste("mh", ns.GetAlignedTime())
+        end
+        return
+    end
+    if unit ~= "target" then
         return
     end
     if not ns.UNIT_COMBAT_MELEE_EVENTS[tag] then
@@ -1769,8 +1877,9 @@ function ns.HandleCLEU()
     local eventTime = ns.GetAlignedTime()
 
     -- When the client exposes PLAYER_SWING, that event owns swing restarts and
-    -- landing flashes. The combat log still supplies extra attacks, parry haste
-    -- and queued-spell bookkeeping, but must not double-start the same swing.
+    -- landing flashes. The combat log still supplies extra attacks and
+    -- queued-spell bookkeeping (parry haste arrives via UNIT_COMBAT on
+    -- native clients), but must not double-start the same swing.
     local nativeSwingOwnsSwings = ns.HasNativeSwingTimer and ns.HasNativeSwingTimer()
 
     -- Expire a stale extra-attack credit. Without this, an extra attack whose
@@ -1893,7 +2002,10 @@ function ns.HandleCLEU()
     elseif targetGUID == currentPlayerGUID then
         if subEvent == "SWING_MISSED" then
             local missType = cleuArg12
-            if missType == "PARRY" then
+            -- Gated like the swing-restart branches above: on native-swing
+            -- clients UNIT_COMBAT owns parry haste, and applying both would
+            -- hasten the same swing twice.
+            if not nativeSwingOwnsSwings and missType == "PARRY" then
                 ns.ApplyParryHaste("mh", eventTime)
             end
         end

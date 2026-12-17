@@ -392,10 +392,8 @@ ns.FOREVER_STANCE_SPELLS = {
         20357, 20356, 20166, 20349, 20348, 20347, 20165, 20164,
     },
     SHAMAN = {
-        -- Lightning Shield r1-r7 (shows remaining orb charges in corner)
-        10432, 10431, 8134, 945, 905, 325, 324,
-        -- Water Shield
-        52127,
+        -- Lightning Shield and Water Shield live in the left Class Utility
+        -- container (FOREVER_UTILITY_SPELLS.SHAMAN) so they are never double-shown.
     },
     DRUID = {
         9634,  -- Dire Bear Form
@@ -870,7 +868,9 @@ local BUFF_SIZE_BY_CLASS = {
 }
 
 local AURA_FRAME_STRATA = "DIALOG"
-local PROC_MAX_DURATION = 180
+-- Proc-row cap with a one-second margin: a 180s aura read a moment after it was
+-- applied would otherwise be filtered out by a strict 180 cap.
+local PROC_MAX_DURATION = 181
 -- Utility (long buff) row cap: flasks run 7200s, elixirs 1800-3600s.
 -- Anything longer than the proc cap belongs here, never in the buff row.
 local LONG_MAX_DURATION = 7200
@@ -1611,7 +1611,17 @@ end
 --  @param spellList (table) array of spell IDs to match
 --  @param options (table) size / withBar / withCooldown / maxDuration
 --  @return (Frame|nil) the container, or nil when creation failed
+-- Forward declaration: the spacing reader lives with the maintenance pass
+-- below, but container creation (above it) also needs the configured gap.
+local GetAuraIconSpacing
+
 local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, options)
+    -- Aura container frames are secure: creating them in combat is refused by
+    -- the client. The 0.5s init retry loop picks this up once combat ends
+    -- (SwedgeTimer aura_icons defers the same way).
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then
+        return nil
+    end
     local container = CreateAuraContainerFrame()
     if not container then
         return nil
@@ -1647,7 +1657,7 @@ local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, 
             layout = {
                 elementWidth = options.width or options.size,
                 elementHeight = options.height or options.size,
-                elementSpacing = 3,
+                elementSpacing = (GetAuraIconSpacing and GetAuraIconSpacing()) or 3,
             },
             initializeFrame = function(frame)
                 StyleAuraButton(frame, options)
@@ -2068,7 +2078,12 @@ end
 --  (texture, isActive, isCastable, spellID), so the 4th return is the active
 --  form's spell ID — allowing the cheetah-glow path to detect "Aspect of the
 --  Cheetah" (5118) even when the texture is secret in combat.
---  @return (table|nil) { texture = string|number|nil, spellID = number|nil }
+--  Returns a tri-state so "cannot answer" never reads as "no stance":
+--    * a table                      - a verified active form was identified
+--    * false                        - the scan ran and found no active form
+--    * nil                          - the client could not answer (missing API,
+--                                     secret count, or a secret isActive flag)
+--  @return (table|boolean|nil) { texture = string|number|nil, spellID = number|nil } | false | nil
 local function GetActiveStanceState()
     local getNumForms = GetGlobal("GetNumShapeshiftForms")
     local getFormInfo = GetGlobal("GetShapeshiftFormInfo")
@@ -2080,23 +2095,40 @@ local function GetActiveStanceState()
         or type(numForms) ~= "number" or numForms <= 0 then
         return nil
     end
+    -- Only a scan where every row answered readably may conclude "no
+    -- stance" (false). Any failed or unanswerable row means the scan as a
+    -- whole cannot prove it, so the result is unknown (nil) unless a
+    -- verified active form was already found.
+    local scanUnanswerable = false
     for i = 1, numForms do
-        local ok, texture, isActive, isCastable, spellID = pcall(getFormInfo, i)
-        if ok and ns.CanAccessAllValues(texture, isActive, isCastable, spellID)
-            and not ns.IsSecretValue(isActive) and isActive == true then
+        local ok, texture, isActive, _, spellID = pcall(getFormInfo, i)
+        if not ok then
+            scanUnanswerable = true
+        elseif ns.IsSecretValue(isActive) or not ns.CanAccessValue(isActive) then
+            -- Gate only on the isActive readability; the other fields are
+            -- read individually below.
+            scanUnanswerable = true
+        elseif isActive == true then
             local state = {}
-            if not ns.IsSecretValue(texture) and texture and texture ~= QUESTION_MARK_ICON then
+            if texture ~= nil and not ns.IsSecretValue(texture) and ns.CanAccessValue(texture)
+                and texture ~= QUESTION_MARK_ICON then
                 state.texture = texture
             end
-            if type(spellID) == "number" and spellID > 0 and not ns.IsSecretValue(spellID) then
-                state.spellID = spellID
+            local safeSpellID = ns.SafeNumber and ns.SafeNumber(spellID) or nil
+            if safeSpellID ~= nil and safeSpellID > 0 then
+                state.spellID = safeSpellID
             end
             if state.texture ~= nil or state.spellID ~= nil then
                 return state
             end
+            -- Active but unidentifiable on either field: unknown, not "no stance".
+            scanUnanswerable = true
         end
     end
-    return nil
+    if scanUnanswerable then
+        return nil
+    end
+    return false
 end
 
 --- Position the stance container. Hoisted so the 150 ms maintenance pass does
@@ -2240,9 +2272,14 @@ local function UpdateLeftStanceIcon(bar)
     -- not confirmed shown, so the stance icon reads in and out of combat even
     -- when aura data is restricted. Uses strictly non-secret flags; on Forever
     -- the 4th GetShapeshiftFormInfo return is the active form's spell ID.
+    -- Unknown (nil): keep the last confirmed stance instead of blanking the
+    -- icon, so a secret read never flashes as "no stance".
     local stanceState = GetActiveStanceState()
-    local stanceTexture = stanceState and stanceState.texture or nil
-    local stanceSpellID = stanceState and stanceState.spellID or nil
+    if stanceState == nil and (state.stanceIconTexture ~= nil or state.stanceIconSpellID ~= nil) then
+        stanceState = { texture = state.stanceIconTexture, spellID = state.stanceIconSpellID }
+    end
+    local stanceTexture = type(stanceState) == "table" and stanceState.texture or nil
+    local stanceSpellID = type(stanceState) == "table" and stanceState.spellID or nil
 
     -- Skip every widget write when the layout and icon selection are unchanged.
     -- ClearAllPoints/SetPoint/SetSize each invalidate the anchor graph, so
@@ -2285,7 +2322,7 @@ local function UpdateLeftStanceIcon(bar)
     -- Verified active form (Warrior stances, Druid forms, and clients where
     -- Hunter Aspects are exposed as ShapeshiftForms). The stance slot itself
     -- never gets a glow; the cheetah pulses separately.
-    if stanceState then
+    if type(stanceState) == "table" then
         local iconFrame = EnsureShapeshiftIcon()
         if iconFrame then
             pcall(PositionShapeshiftIcon, iconFrame, targetFrame, relPoint, xOff, yOff, stanceSize, stanceTexture)
@@ -2447,7 +2484,7 @@ end
 --  Safe to call repeatedly; only the first successful call creates frames.
 function ns.InitForeverAuraIcons()
     local state = ns.foreverAura
-    if ns.foreverNativeAuraIcons then
+    if ns.foreverNativeAuraIcons and state.initComplete then
         return true
     end
     if not ns.isForever or not ns.hasAuraContainer then
@@ -2489,7 +2526,8 @@ function ns.InitForeverAuraIcons()
         end
     end
 
-    if containerBuffList and #containerBuffList > 0 then
+    state.needsBuff = containerBuffList ~= nil and #containerBuffList > 0
+    if state.needsBuff and not state.buffContainer then
         local container = CreateAuraGroupContainer("forever_buffs", "player", "HELPFUL", containerBuffList, {
             size = state.buffSize,
             width = state.buffWidth,
@@ -2508,8 +2546,23 @@ function ns.InitForeverAuraIcons()
     end
 
     -- Add native single-slot stance icon in its own container if available (zero glow).
-    if stanceList and #stanceList > 0 then
-        local stanceContainer = CreateAuraContainerFrame()
+    state.needsStance = stanceList ~= nil and #stanceList > 0
+    if state.needsStance and not state.stanceContainer then
+        -- Secure container: creation is refused in combat lockdown, the
+        -- same deferral CreateAuraGroupContainer applies; the bounded
+        -- retry / maintenance recreation picks it up out of lockdown.
+        local stanceLockdown = false
+        if type(InCombatLockdown) == "function" then
+            local lockOk, lockVal = pcall(InCombatLockdown)
+            stanceLockdown = lockOk and lockVal == true
+        end
+        local stanceContainer = nil
+        if not stanceLockdown then
+            stanceContainer = CreateAuraContainerFrame()
+        else
+            state.initError = (state.initError and (state.initError .. "; ") or "")
+                .. "stance container deferred (combat lockdown)"
+        end
         if stanceContainer then
             local stanceSize = ns.GetForeverStanceIconSize(GetAnchorBar())
             pcall(function()
@@ -2543,7 +2596,8 @@ function ns.InitForeverAuraIcons()
         end
     end
 
-    if debuffList and #debuffList > 0 then
+    state.needsDebuff = debuffList ~= nil and #debuffList > 0
+    if state.needsDebuff and not state.debuffContainer then
         -- "PLAYER" is the client's own-caster filter (AuraUtil.lua:274:
         -- "Include only auras that were cast by the player, or by the player's
         -- pet or vehicle"). That is what keeps another hunter's Serpent Sting
@@ -2574,7 +2628,8 @@ function ns.InitForeverAuraIcons()
         AppendUnique(containerUtilityList, utilityList)
     end
     AppendUnique(containerUtilityList, ns.FOREVER_SHARED_LONG_BUFFS)
-    if #containerUtilityList > 0 then
+    state.needsUtility = #containerUtilityList > 0
+    if state.needsUtility and not state.utilityContainer then
         local container = CreateAuraGroupContainer("forever_utility", "player", "HELPFUL", containerUtilityList, {
             size = state.buffSize,
             width = state.buffWidth,
@@ -2600,15 +2655,21 @@ function ns.InitForeverAuraIcons()
         return false
     end
 
-    ns.foreverNativeAuraIcons = true
-    ns.WrapLegacyIconUpdaters()
+    state.initComplete = (not state.needsBuff or state.buffContainer ~= nil)
+        and (not state.needsDebuff or state.debuffContainer ~= nil)
+        and (not state.needsUtility or state.utilityContainer ~= nil)
+        and (not state.needsStance or state.stanceContainer ~= nil)
+    if not ns.foreverNativeAuraIcons then
+        ns.foreverNativeAuraIcons = true
+        ns.WrapLegacyIconUpdaters()
+    end
     -- The native containers drive their own updates. Zero the classic counter
     -- so ns.HasActiveTimers does not keep the swing loop alive for icons that
     -- are no longer rendered by the legacy path.
     ns.activeBuffIconCount = 0
     ApplyContainerAnchors()
     ns.UpdateForeverAuraIcons(0)
-    return true
+    return state.initComplete == true
 end
 
 --- Resize every frame the container has allocated for a group.
@@ -2646,6 +2707,20 @@ end
 local maintainTimer = 0
 local MAINTAIN_INTERVAL = 0.15
 
+--- Gap between native aura icons, from the settings (3 px shipped default).
+--  Clamped to 0..12 so a corrupted DB value cannot collapse or explode the row.
+--  @return (number) spacing in pixels
+GetAuraIconSpacing = function()
+    local db = GetDB()
+    local spacing = db and ns.SafeNumber(db.foreverAuraIconSpacing)
+    if spacing == nil then
+        return 3
+    end
+    if spacing < 0 then return 0 end
+    if spacing > 12 then return 12 end
+    return spacing
+end
+
 --- Per-frame maintenance for the native groups and left stance slot.
 --  Accumulates elapsed time to throttle periodic maintenance passes.
 --  Pass 0 or nil to force an immediate un-throttled update.
@@ -2671,6 +2746,27 @@ function ns.UpdateForeverAuraIcons(elapsed)
 
     ns.WrapLegacyIconUpdaters()
 
+    -- Recreate any container whose first creation failed or was deferred
+    -- (combat lockdown) once creation is safe again. Init is idempotent
+    -- per container; _recreating stops its trailing maintenance pass from
+    -- recursing back into this check.
+    if not state._recreating then
+        local lockdownNow = false
+        if type(InCombatLockdown) == "function" then
+            local lockOk, lockVal = pcall(InCombatLockdown)
+            lockdownNow = lockOk and lockVal == true
+        end
+        local missingContainer = (state.needsBuff and not state.buffContainer)
+            or (state.needsDebuff and not state.debuffContainer)
+            or (state.needsUtility and not state.utilityContainer)
+            or (state.needsStance and not state.stanceContainer)
+        if missingContainer and not lockdownNow then
+            state._recreating = true
+            ns.InitForeverAuraIcons()
+            state._recreating = false
+        end
+    end
+
     local buffVisible = GetBuffToggle() and ns.IsAuraDataSecret()
     local debuffVisible = GetDebuffToggle()
     local utilityDb = GetDB()
@@ -2692,19 +2788,24 @@ function ns.UpdateForeverAuraIcons(elapsed)
         end)
     end
 
-    -- Size changes require a fresh layout definition. Both rows share the same
-    -- 30x25 icon shape, so each row resizes with its own width/height pair.
+    -- Size or spacing changes require a fresh layout definition. Both rows share
+    -- the same 30x25 icon shape, so each row resizes with its own width/height pair.
     local buffSize = GetBuffSize()
     local buffWidth, buffHeight = ns.GetForeverBuffIconDimensions(buffSize)
     local debuffSize = GetDebuffSize()
     local debuffWidth, debuffHeight = ns.GetForeverIconDimensions(debuffSize)
-    if (buffWidth ~= state.buffWidth or buffHeight ~= state.buffHeight)
+    local auraSpacing = GetAuraIconSpacing()
+    local spacingChanged = auraSpacing ~= state.auraIconSpacing
+    -- Recorded as applied only after every layout branch below succeeds;
+    -- a failed pcall must retry next pass instead of looking applied.
+    local spacingLayoutOk = true
+    if (buffWidth ~= state.buffWidth or buffHeight ~= state.buffHeight or spacingChanged)
             and state.buffContainer then
         local ok = pcall(function()
             state.buffContainer:SetAuraGroupLayout("forever_buffs", {
                 elementWidth = buffWidth,
                 elementHeight = buffHeight,
-                elementSpacing = 3,
+                elementSpacing = auraSpacing,
             })
             ResizeGroupFrames(state.buffContainer, "forever_buffs", buffWidth, buffHeight)
             ResizeForeverGlowOverlays("forever_buffs", buffWidth, buffHeight)
@@ -2713,15 +2814,17 @@ function ns.UpdateForeverAuraIcons(elapsed)
             state.buffSize = buffSize --[[@as number]]
             state.buffWidth = buffWidth
             state.buffHeight = buffHeight
+        else
+            spacingLayoutOk = false
         end
     end
-    if (debuffWidth ~= state.debuffWidth or debuffHeight ~= state.debuffHeight)
+    if (debuffWidth ~= state.debuffWidth or debuffHeight ~= state.debuffHeight or spacingChanged)
             and state.debuffContainer then
         local ok = pcall(function()
             state.debuffContainer:SetAuraGroupLayout("forever_debuffs", {
                 elementWidth = debuffWidth,
                 elementHeight = debuffHeight,
-                elementSpacing = 3,
+                elementSpacing = auraSpacing,
             })
             ResizeGroupFrames(state.debuffContainer, "forever_debuffs", debuffWidth, debuffHeight)
             ResizeForeverGlowOverlays("forever_debuffs", debuffWidth, debuffHeight)
@@ -2730,14 +2833,16 @@ function ns.UpdateForeverAuraIcons(elapsed)
             state.debuffSize = debuffSize --[[@as number]]
             state.debuffWidth = debuffWidth
             state.debuffHeight = debuffHeight
+        else
+            spacingLayoutOk = false
         end
     end
-    if state.utilityContainer and (buffWidth ~= state.utilityWidth or buffHeight ~= state.utilityHeight) then
+    if state.utilityContainer and (buffWidth ~= state.utilityWidth or buffHeight ~= state.utilityHeight or spacingChanged) then
         local ok = pcall(function()
             state.utilityContainer:SetAuraGroupLayout("forever_utility", {
                 elementWidth = buffWidth,
                 elementHeight = buffHeight,
-                elementSpacing = 3,
+                elementSpacing = auraSpacing,
             })
             ResizeGroupFrames(state.utilityContainer, "forever_utility", buffWidth, buffHeight)
             ResizeForeverGlowOverlays("forever_utility", buffWidth, buffHeight)
@@ -2745,7 +2850,12 @@ function ns.UpdateForeverAuraIcons(elapsed)
         if ok then
             state.utilityWidth = buffWidth
             state.utilityHeight = buffHeight
+        else
+            spacingLayoutOk = false
         end
+    end
+    if spacingLayoutOk then
+        state.auraIconSpacing = auraSpacing
     end
 
     -- Re-anchor only when something that affects the layout changed. The
@@ -2809,6 +2919,14 @@ if ns.isForever and ns.hasAuraContainer then
         if ns.foreverNativeAuraIcons then
             ns.UpdateForeverAuraIcons(elapsed)
             return
+        end
+        -- Secure containers cannot be created in combat lockdown; defer
+        -- before counting this as an init attempt.
+        if type(InCombatLockdown) == "function" then
+            local lockOk, lockVal = pcall(InCombatLockdown)
+            if lockOk and lockVal == true then
+                return
+            end
         end
         elapsedSinceRetry = elapsedSinceRetry + (elapsed or 0)
         if elapsedSinceRetry < 0.5 then

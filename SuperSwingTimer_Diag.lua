@@ -221,6 +221,18 @@ function D.Record(message, stack, source)
     return entry
 end
 
+--- Record an OnUpdate hook failure captured by the UI dispatcher guard.
+--  Routed through Record (deduped by signature) so `/sst diag errors`
+--  shows the failure with the hook name attached instead of only a
+--  one-off chat line.
+--  @param hookName (string|nil) registered hook name, when known
+--  @param err (any) the value thrown by the hook
+--  @return (table) stored entry
+function D.RecordHookFailure(hookName, err)
+    local label = hookName and ("update hook [" .. tostring(hookName) .. "]") or "update hook"
+    return D.Record(label .. " failed: " .. tostring(err), nil, "hook")
+end
+
 --- Wrap the Blizzard/client error handler so SST can observe errors that
 -- reach the top level without replacing the user's normal error display.
 -- Safe to call more than once; pass forceRewrap=true to re-chain if another
@@ -551,11 +563,9 @@ addCheck("secrets", "secrets", function()
 
     local detail = string_format("restrictions=%s | %s", buildFlag, table_concat(samples, " "))
     local cSec = rawget(_G, "C_Secrets")
-    local canAccess = rawget(_G, "canaccesssecrets")
     local extra = {}
-    if type(canAccess) == "function" then
-        local ok, v = pcall(canAccess)
-        if ok then extra[#extra + 1] = "canAccess=" .. tostring(v) end
+    if ns.CanAccessSecrets then
+        extra[#extra + 1] = "canAccess=" .. tostring(ns.CanAccessSecrets())
     end
     if type(cSec) == "table" then
         if type(cSec.ShouldCooldownsBeSecret) == "function" then

@@ -1564,7 +1564,7 @@ function ns.ResetConfigDefaults()
     if ns.blizzardCanvasFrame and ns.blizzardCanvasFrame.OnRefresh then
         ns.blizzardCanvasFrame.OnRefresh()
     end
-    print("|cffCEFD02Super Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "0.4.0"):gsub("^v", "") .. " defaults.")
+    print("|cffCEFD02Super Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"):gsub("^v", "") .. " defaults.")
 end
 
 -- ============================================================
@@ -1591,7 +1591,7 @@ local function CreateBlizzardOptionsCanvas()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 14, -8)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.4.0"
+    local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"
     title:SetText("SUPER SWING TIMER  |cffCEFD02" .. verText .. "|r")
 
     local sub = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1812,7 +1812,7 @@ local function BuildGeneralTab(addRow, content)
     addRow("general", CreateNoticeBox(
         content,
         SST_THEME.accentLime,
-        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.4.0"),
+        "Super Swing Timer  |  " .. GetClientLabelText() .. "  |  " .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"),
         "Use /sst to toggle this dashboard, /sst unlock to drag bars, /sst test to preview swings, or /sst diag for live addon telemetry."
     ), "overview welcome slash sst")
 
@@ -1837,6 +1837,60 @@ local function BuildGeneralTab(addRow, content)
     )
     panel.lockBarsRow = lockRow
     panel.lockBarsQuickRow = lockRow
+
+    local mainHudLockRow = CreatePillToggleCard(
+        content,
+        "Lock Main Cooldown Group",
+        "Locks the main Cooldown HUD group for detached dragging. Fully independent of the master Lock Bars toggle above: unlock this group (Detached anchor + Move Mode) to drag it even while the swing bars stay locked.",
+        function() return GetDBVal("cooldownHudLocked") ~= false end,
+        function(val)
+            SetDBVal("cooldownHudLocked", val)
+            if ns.SetCooldownHUDMoveOverlay and ns.isMoveModeActive then
+                ns.SetCooldownHUDMoveOverlay(true)
+            end
+            if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
+        end,
+        "Main cooldown HUD group lock, independent of the utility and class-utility groups."
+    )
+    addRow("general", mainHudLockRow, "main cooldown group lock move drag")
+
+    local utilityLockRow = CreatePillToggleCard(
+        content,
+        "Lock Utility Cooldown Group",
+        "Locks the defensive/utility cooldown group that sits right of the swing bars. Unlock it in move mode to drag the group on its own.",
+        function() return GetDBVal("utilityHudLocked") ~= false end,
+        function(val)
+            SetDBVal("utilityHudLocked", val)
+            if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
+        end,
+        "Utility cooldown group lock, independent of the main bars."
+    )
+    addRow("general", utilityLockRow, "utility cooldown group lock move drag")
+
+    if ns.isForever == true then
+        -- The Forever class-utility surface is the native aura container,
+        -- which cannot be rebuilt or dragged in v0.4.1; a lock toggle here
+        -- would be inert, so say so instead of offering a dead control.
+        addRow("general", CreateNoticeBox(
+            content,
+            SST_THEME.accentLime,
+            "Lock Class Utility Group (Classic/Titanforge)",
+            "On WoW Forever the class-utility row is the native aura container and cannot be rebuilt or dragged in v0.4.1, so this lock has no effect there. The Forever Aura Icon Spacing slider (Forever tab) still applies."
+        ), "class utility group lock forever native")
+    else
+        local classUtilityLockRow = CreatePillToggleCard(
+            content,
+            "Lock Class Utility Group",
+            "Locks the class utility icon row (shouts, blessings, shields, aspects). Unlock it in move mode to drag the group on its own.",
+            function() return GetDBVal("classUtilityHudLocked") ~= false end,
+            function(val)
+                SetDBVal("classUtilityHudLocked", val)
+                if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
+            end,
+            "Class utility icon row lock, independent of the main bars."
+        )
+        addRow("general", classUtilityLockRow, "class utility group lock move drag")
+    end
     addRow("general", lockRow, "lock bars unlock move drag")
 
     local minimalRow = CreatePillToggleCard(
@@ -2661,12 +2715,7 @@ local function BuildClassModulesTab(addRow, content)
         function(v) SetDBVal("showWarriorRageBar", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
     ), "warrior rage bar")
     addRow("class", CreatePillToggleCard(
-        content, "Warrior Rage Protection Alert", "Highlight when queued Heroic Strike / Cleave may starve Bloodthirst or Mortal Strike.",
-        function() return GetDBVal("showWarriorRageProtection") ~= false end,
-        function(v) SetDBVal("showWarriorRageProtection", v) end
-    ), "warrior rage protection hs")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Flurry Stack Counter", "Display remaining Flurry charges beside the Main Hand bar.",
+        content, "Show Warrior Flurry Stack Counter", "Display remaining Flurry stacks on the Flurry buff/proc aura icon.",
         function() return GetDBVal("showWarriorFlurryCounter") ~= false end,
         function(v) SetDBVal("showWarriorFlurryCounter", v) end
     ), "warrior flurry counter")
@@ -2745,16 +2794,25 @@ local function BuildClassModulesTab(addRow, content)
         function() return GetDBVal("showRogueSinisterAssist") ~= false end,
         function(v) SetDBVal("showRogueSinisterAssist", v); if ns.UpdateRogueSinisterAssistVisual then ns.UpdateRogueSinisterAssistVisual() end end
     ), "rogue sinister assist")
-    panel.showRogueEnergyRow = addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Energy Tick Bar", "2.0s server Energy tick marker bar on the left side.",
-        function() return GetDBVal("showRogueEnergyTick") ~= false end,
-        function(v) SetDBVal("showRogueEnergyTick", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
-    ), "rogue energy tick bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Energy Tick Countdown Text", "Overlay numeric countdown seconds on the Rogue energy tick strip.",
-        function() return GetDBVal("showRogueEnergyCountdown") ~= false end,
-        function(v) SetDBVal("showRogueEnergyCountdown", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
-    ), "rogue energy tick countdown text")
+    if ns.isForever == true then
+        panel.showRogueEnergyRow = addRow("class", CreateNoticeBox(
+            content,
+            SST_THEME.accentLime,
+            "Rogue Energy Tick Bar (Classic/Titanforge)",
+            "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s energy tick bar and countdown are Classic/Titanforge only."
+        ), "rogue energy tick bar forever continuous")
+    else
+        panel.showRogueEnergyRow = addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Energy Tick Bar", "2.0s server Energy tick marker bar on the left side.",
+            function() return GetDBVal("showRogueEnergyTick") ~= false end,
+            function(v) SetDBVal("showRogueEnergyTick", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
+        ), "rogue energy tick bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Energy Tick Countdown Text", "Overlay numeric countdown seconds on the Rogue energy tick strip.",
+            function() return GetDBVal("showRogueEnergyCountdown") ~= false end,
+            function(v) SetDBVal("showRogueEnergyCountdown", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
+        ), "rogue energy tick countdown text")
+    end
     addRow("class", CreatePillToggleCard(
         content, "Show Rogue Combo Point Strip", "5-segment Combo Point indicator anchored tightly with swing bars.",
         function() return GetDBVal("showRogueComboPoints") ~= false end,
@@ -2771,11 +2829,63 @@ local function BuildClassModulesTab(addRow, content)
         function() return GetDBVal("showUtilityIcons") ~= false end,
         function(v) SetDBVal("showUtilityIcons", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end end
     ), "class utility icons long buffs shouts blessings")
+    -- Per-spell switches for the class-utility row (SwedgeTimer per-slot
+    -- show_<key> parity): each entry toggles one spell's icon in
+    -- db.utilityIconsHidden, keyed by spell ID so it survives rank learning.
+    do
+        local classSpells = ns.CLASS_UTILITY_SPELLS and ns.CLASS_UTILITY_SPELLS[pClass]
+        if ns.isForever == true then
+            addRow("class", CreateNoticeBox(
+                content,
+                SST_THEME.accentLime,
+                "Per-Spell Utility Icons (Classic/Titanforge)",
+                "On WoW Forever the class-utility row is the native aura container; per-spell show/hide switches have no effect there in v0.4.1 because the container cannot be rebuilt live. Use the Forever tab aura toggles instead."
+            ), "utility icon forever native per spell")
+        elseif type(classSpells) == "table" then
+            for _, entry in ipairs(classSpells) do
+                local spellId = entry.spellId
+                local spellLabel = entry.name or entry.label or tostring(spellId)
+                addRow("class", CreatePillToggleCard(
+                    content,
+                    "Show Utility Icon: " .. spellLabel,
+                    "Show this spell's icon on the class-utility row.",
+                    function()
+                        local hidden = GetDBVal("utilityIconsHidden")
+                        return not (type(hidden) == "table" and hidden[spellId] == true)
+                    end,
+                    function(v)
+                        local db = EnsureDB()
+                        db.utilityIconsHidden = db.utilityIconsHidden or {}
+                        if v then
+                            db.utilityIconsHidden[spellId] = nil
+                        else
+                            db.utilityIconsHidden[spellId] = true
+                        end
+                        if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end
+                    end
+                ), "utility icon show " .. spellLabel:lower() .. " per spell", true)
+            end
+        end
+    end
     addRow("class", CreateDashboardSliderCard(
         content, "Utility Icon Size", 16, 40, 1,
         function() return GetDBVal("utilityIconSize") or 25 end,
         function(v) SetDBVal("utilityIconSize", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end end
     ), "utility icon size", true)
+    if ns.isForever == true then
+        addRow("class", CreateNoticeBox(
+            content,
+            SST_THEME.accentLime,
+            "Class Utility Icon Spacing (Classic/Titanforge)",
+            "On WoW Forever, spacing for the native aura rows is the Forever Aura Icon Spacing slider on the Forever tab; this Classic scan-row spacing has no effect there."
+        ), "class utility icon spacing forever native", true)
+    else
+        addRow("class", CreateDashboardSliderCard(
+            content, "Class Utility Icon Spacing (px)", 0, 16, 1,
+            function() return GetDBVal("utilityIconSpacing") or 3 end,
+            function(v) SetDBVal("utilityIconSpacing", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end end
+        ), "class utility icon spacing gap", true)
+    end
     addRow("class", CreateDashboardSliderCard(
         content, "Proc Alert Scale", 0.5, 2.5, 0.05,
         function() return GetDBVal("procAlertScale") or 1 end,
@@ -2849,11 +2959,20 @@ local function BuildClassModulesTab(addRow, content)
 
     -- DRUID
     addRow("class", CreateSectionBanner(content, "DRUID — CAT ENERGY TICK & BLEED BARS", "Powershifting 2.0s Energy tick marker, Mangle, Rip, Rake, and Feral buff icons."), "druid feral energy tick mangle rip rake")
-    panel.showDruidEnergyRow = addRow("class", CreatePillToggleCard(
-        content, "Show Druid Energy Tick Bar", "Cat Form 2.0s Energy tick indicator strip for clean powershifts.",
-        function() return GetDBVal("showDruidEnergyTickBar") ~= false end,
-        function(v) SetDBVal("showDruidEnergyTickBar", v); if ns.UpdateDruidEnergyTickVisual then ns.UpdateDruidEnergyTickVisual() end end
-    ), "druid energy tick bar")
+    if ns.isForever == true then
+        panel.showDruidEnergyRow = addRow("class", CreateNoticeBox(
+            content,
+            SST_THEME.accentLime,
+            "Druid Energy Tick Bar (Classic/Titanforge)",
+            "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s Cat Form energy tick bar is Classic/Titanforge only."
+        ), "druid energy tick bar forever continuous")
+    else
+        panel.showDruidEnergyRow = addRow("class", CreatePillToggleCard(
+            content, "Show Druid Energy Tick Bar", "Cat Form 2.0s Energy tick indicator strip for clean powershifts.",
+            function() return GetDBVal("showDruidEnergyTickBar") ~= false end,
+            function(v) SetDBVal("showDruidEnergyTickBar", v); if ns.UpdateDruidEnergyTickVisual then ns.UpdateDruidEnergyTickVisual() end end
+        ), "druid energy tick bar")
+    end
     addRow("class", CreatePillToggleCard(
         content, "Show Druid Combo Point Strip", "Feral Cat Form Combo Point indicator above the swing bar.",
         function() return GetDBVal("showDruidComboPoints") ~= false end,
@@ -2924,15 +3043,26 @@ local function BuildForeverTab(addRow, content)
         end
     ), "forever stance form aspect icon")
 
+    local foreverGlowSec = (ns.GetForeverAuraGlowSeconds and ns.GetForeverAuraGlowSeconds()) or 5
+    local foreverGlowLabel = string.format("%gs Expiring Aura Gold Glow (Forever)", foreverGlowSec)
     addRow("forever", CreatePillToggleCard(
-        content, "5s Expiring Aura Gold Glow (Forever)",
-        "Highlight player buffs/procs and target debuffs gold during their final 5 seconds.",
+        content, foreverGlowLabel,
+        string.format("Highlight player buffs/procs and target debuffs gold during their final %g seconds.", foreverGlowSec),
         function() return GetDBVal("showForeverAuraGlow") ~= false end,
         function(v)
             SetDBVal("showForeverAuraGlow", v)
             if ns.RefreshForeverAuraGlows then ns.RefreshForeverAuraGlows() end
         end
     ), "forever aura glow 5s expiring")
+
+    addRow("forever", CreateDashboardSliderCard(
+        content, "Forever Aura Icon Spacing (px)", 0, 12, 1,
+        function() return GetDBVal("foreverAuraIconSpacing") or 3 end,
+        function(v)
+            SetDBVal("foreverAuraIconSpacing", v)
+            if ns.UpdateForeverAuraIcons then ns.UpdateForeverAuraIcons(0) end
+        end
+    ), "forever aura icon spacing gap buffs debuffs utility")
 
     addRow("forever", CreateDashboardSliderCard(
         content, "Forever Target Debuff Icon Size (px)", 12, 48, 2,
@@ -3059,6 +3189,38 @@ local function BuildCooldownsTab(addRow, content)
             RefreshCooldownHudNow(false)
         end
     ), "cooldown icon size px")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Match Icon Size To Bar Width",
+        "Resize the cooldown icons so the fullest row spans the power bar exactly (SwedgeTimer hud_match_bar_width). Overrides the icon size slider while on.",
+        function() return GetDBVal("cooldownHudMatchBarWidth") == true end,
+        function(v)
+            SetDBVal("cooldownHudMatchBarWidth", v)
+            RefreshCooldownHudNow(false)
+        end
+    ), "cooldown match bar width size icons fit power")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Zoom Cooldown Icons",
+        "Crop the Blizzard icon bevel (0.07) so icons fill their cells. Off shows the full texture edge to edge.",
+        function() return GetDBVal("cooldownHudZoomIcons") ~= false end,
+        function(v)
+            SetDBVal("cooldownHudZoomIcons", v)
+            RefreshCooldownHudNow(false)
+        end
+    ), "cooldown zoom icons texcoord bevel")
+
+    addRow("cooldowns", CreateDashboardSliderCard(
+        content, "Cooldown Icon Border (px)", 0, 4, 1,
+        function()
+            local v = GetDBVal("cooldownHudBorderSize")
+            return v ~= nil and v or 1
+        end,
+        function(v)
+            SetDBVal("cooldownHudBorderSize", v)
+            RefreshCooldownHudNow(false)
+        end
+    ), "cooldown icon border size thickness")
 
     addRow("cooldowns", CreateDashboardSliderCard(
         content, "Horizontal Icon Spacing (px)", 0, 20, 1,
@@ -3297,7 +3459,7 @@ local function BuildResetTab(addRow, content)
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 18, -14)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.4.0") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
 
     local client = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     client:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -3591,7 +3753,7 @@ local function BuildConfigPanel()
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -8)
     ApplyFont(title, 16, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v0.4.0") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
 
     local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)

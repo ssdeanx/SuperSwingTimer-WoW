@@ -6,17 +6,40 @@ local GetTime = rawget(_G, "GetTime")
 local UnitCastingInfo = rawget(_G, "UnitCastingInfo")
 local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
 
-local function EnsurePreciseClockOffset()
-    if ns.preciseClockOffset == nil and GetTimePreciseSec and GetTime then
-        local preciseNow = GetTimePreciseSec()
-        ns.preciseClockOffset = (GetTime() or 0) - preciseNow
+--- Precise-clock offset, re-anchored whenever the two clocks drift apart.
+--  GetTimePreciseSec and GetTime share one domain, but a loading screen (or
+--  any long hitch) desyncs them; a one-shot offset would then stay wrong for
+--  the rest of the session. 0.05s of tolerated drift matches SwedgeTimer's
+--  CLOCK_RENEW.
+local PRECISE_CLOCK_DRIFT_TOLERANCE = 0.05
+local PRECISE_CLOCK_CHECK_INTERVAL = 0.25
+
+local function EnsurePreciseClockOffset(preciseNow)
+    if ns.preciseClockOffset ~= nil and preciseNow ~= nil then
+        local lastCheck = ns._preciseClockLastCheck
+        if lastCheck ~= nil and (preciseNow - lastCheck) < PRECISE_CLOCK_CHECK_INTERVAL then
+            return ns.preciseClockOffset
+        end
+        if GetTime then
+            local now = GetTime()
+            ns._preciseClockLastCheck = preciseNow
+            local drift = now ~= nil and ((preciseNow + ns.preciseClockOffset) - now) or nil
+            if drift ~= nil and drift > -PRECISE_CLOCK_DRIFT_TOLERANCE and drift < PRECISE_CLOCK_DRIFT_TOLERANCE then
+                return ns.preciseClockOffset
+            end
+        end
+    end
+    if GetTimePreciseSec and GetTime then
+        local pNow = preciseNow or GetTimePreciseSec()
+        ns.preciseClockOffset = (GetTime() or 0) - pNow
+        ns._preciseClockLastCheck = pNow
     end
 
     return ns.preciseClockOffset or 0
 end
 
 if GetTimePreciseSec and GetTime then
-    EnsurePreciseClockOffset()
+    EnsurePreciseClockOffset(GetTimePreciseSec())
 end
 
 --- Return the addon's canonical clock time.
@@ -28,7 +51,8 @@ end
 --  @see ns.RefreshLatencyCache
 local function GetAlignedTime()
     if GetTimePreciseSec and GetTime then
-        return GetTimePreciseSec() + EnsurePreciseClockOffset()
+        local preciseNow = GetTimePreciseSec()
+        return preciseNow + EnsurePreciseClockOffset(preciseNow)
     end
 
     return GetTime and GetTime() or 0
@@ -57,15 +81,37 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.0"
+    return "v0.4.1"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
+--  Presence alone is not enough: a future client could ship the namespace for
+--  something else. Require the Forever interface range or project id to
+--  corroborate it (the same rule SwedgeTimer's compat detection applies), so a
+--  stray global can never flip the whole addon into Forever mode.
 --  @return (boolean) true if C_SwingTimer and Enum.PlayerSwingType are available
 function ns.HasNativeSwingTimer()
     local cSwing = rawget(_G, "C_SwingTimer")
     local enumTbl = rawget(_G, "Enum")
-    return type(cSwing) == "table" and type(enumTbl) == "table" and type(enumTbl.PlayerSwingType) == "table"
+    if not (type(cSwing) == "table" and type(enumTbl) == "table" and type(enumTbl.PlayerSwingType) == "table") then
+        return false
+    end
+    local toc = nil
+    local getBuildInfo = rawget(_G, "GetBuildInfo")
+    if type(getBuildInfo) == "function" then
+        local ok, _, _, _, buildToc = pcall(getBuildInfo)
+        if ok and type(buildToc) == "number" then
+            toc = buildToc
+        end
+    end
+    if type(toc) == "number" and toc >= 16000 and toc < 20000 then
+        return true
+    end
+    -- The CAMELOT project id corroborates on its own: a Forever-lineage
+    -- client whose reported TOC falls outside [16000, 20000) is still native.
+    local projectId = rawget(_G, "WOW_PROJECT_ID")
+    local camelotProjectId = rawget(_G, "WOW_PROJECT_CAMELOT") or 18
+    return projectId == camelotProjectId
 end
 
 --- Detect which of the four supported WoW client families is running.
@@ -149,6 +195,20 @@ end
 --  @return (boolean)
 function ns.IsStandardClassic()
     return not ns.IsForeverClient()
+end
+
+--- GCD probe spell id for the current client.
+--  The probe spell has no cooldown of its own, so its cooldown reading mirrors
+--  the global cooldown. 29515 ("TEST Scorch") exists on every classic client;
+--  61304 ("Global Cooldown") is Blizzard's dummy on Mainline-derived clients
+--  (WoW Forever). Querying the wrong one silently returns nothing and every
+--  GCD consumer falls back to a constant.
+--  @return (number) spell id to query
+function ns.GetGcdProbeSpellID()
+    if ns.IsForeverClient() then
+        return 61304
+    end
+    return 29515
 end
 
 local function ShouldCheckSecrets()
@@ -1564,11 +1624,14 @@ ns.CLASS_UTILITY_SPELLS = {
         { spellId = 13165, name = "Aspect of the Hawk", label = "HAWK", foreverExclude = true,
           altSpellIds = { [14318] = true, [14319] = true, [14320] = true, [14321] = true, [14322] = true, [25296] = true, [27044] = true } },
         { spellId = 19506, name = "Trueshot Aura", label = "TS" },
+        -- Feign Death: 360s owner aura (SwedgeTimer long-buff list parity);
+        -- paints on both the Classic scan row and the Forever utility container.
+        { spellId = 5384, name = "Feign Death", label = "FD" },
     },
     SHAMAN = {
-        { spellId = 324, name = "Lightning Shield", label = "LS", foreverExclude = true,
+        { spellId = 324, name = "Lightning Shield", label = "LS",
           altSpellIds = { [325] = true, [905] = true, [945] = true, [8134] = true, [10431] = true, [10432] = true } },
-        { spellId = 52127, name = "Water Shield", label = "WS", foreverExclude = true },
+        { spellId = 52127, name = "Water Shield", label = "WS" },
     },
     PRIEST = {
         { spellId = 588, name = "Inner Fire", label = "IF",
@@ -1619,6 +1682,8 @@ ns.DB_DEFAULTS = {
     comboPointStyle = "segments",
     showUtilityIcons = true,
     utilityIconSize = 25,
+    utilityIconsHidden = {},
+    foreverAuraIconSpacing = 3,
     showEnchantIcons = true,
     showProcAlerts = true,
     showTotemIcons = true,
@@ -1687,7 +1752,11 @@ ns.DB_DEFAULTS = {
     hunterDeadzoneSound = false,
     showWarriorSunderArmorBar = true,
     showRogueExposeArmorBar = true,
-    useClassColors = true,
+    -- Off by default: SuperSwingTimer.lua's post-migration pass enforces
+    -- "false unless explicitly true" (a custom per-bar color is the shipped
+    -- look). Keep this table in agreement so ResetConfigDefaults cannot flip
+    -- it behind the toggle's back.
+    useClassColors = false,
     weaveSpellFamilies = {
 
         LB = true,
@@ -1747,6 +1816,10 @@ ns.DB_DEFAULTS = {
     showCooldownHud = true,
     cooldownHudAnchorMode = "below_power",
     cooldownHudIconSize = 25,
+    cooldownHudMatchBarWidth = false,
+    cooldownHudZoomIcons = true,
+    cooldownHudBorderSize = 1,
+    utilityIconSpacing = 3,
     cooldownHudIconSpacing = 0,
     cooldownHudGap = 4,
     cooldownHudMaxPerRow = 8,
@@ -1828,8 +1901,16 @@ ns.DB_DEFAULTS = {
         oh = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -145 },
         ranged = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -100 },
         enemy = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -50 },
-        cooldownHud = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -165 }
-    }
+        cooldownHud = { point = "CENTER", relativePoint = "CENTER", x = 0, y = -165 },
+        -- Group offsets are relative to the group's normal anchor (the CD HUD
+        -- container for the utility split, the reference bar for the class
+        -- utility row): 0,0 keeps the shipped layout byte-identical.
+        utilityHud = { x = 0, y = 0 },
+        classUtilityHud = { x = 0, y = 0 }
+    },
+    utilityHudLocked = true,
+    classUtilityHudLocked = true,
+    cooldownHudLocked = true
 }
 
 -- Shared font resolution for all class-mod overlay text, labels, and badges.
@@ -2358,6 +2439,66 @@ function ns.AreBarsLocked()
         return true
     end
     return db and db.lockBars == true
+end
+
+--- Lock state of one HUD group ("main" | "utility" | "classUtility").
+--  A group is movable only in move mode, out of combat, with its own lock
+--  off. The main bars keep the master `lockBars` toggle; the Cooldown HUD
+--  ("main" group) has its own finer lock for detached dragging.
+--  @param group (string) group key
+--  @return (boolean) true when the group cannot be dragged
+function ns.IsHudGroupLocked(group)
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if ns.combatLocked == true then
+        return true
+    end
+    if group == "main" then
+        return not db or db.cooldownHudLocked ~= false
+    elseif group == "utility" then
+        return not db or db.utilityHudLocked ~= false
+    elseif group == "classUtility" then
+        return not db or db.classUtilityHudLocked ~= false
+    end
+    return ns.AreBarsLocked()
+end
+
+--- Read a group's saved drag offset from the anchor.
+--  @param group (string) group key
+--  @return (number) x offset
+--  @return (number) y offset
+local HUD_GROUP_POSITION_KEYS = {
+    utility = "utilityHud",
+    classUtility = "classUtilityHud",
+}
+
+function ns.GetHudGroupOffset(group)
+    local key = HUD_GROUP_POSITION_KEYS[group]
+    if key == nil then
+        return 0, 0
+    end
+    local db = rawget(_G, "SuperSwingTimerDB")
+    local positions = db and db.positions
+    local pos = positions and positions[key]
+    if type(pos) ~= "table" then
+        return 0, 0
+    end
+    return ns.SafeNumber(pos.x) or 0, ns.SafeNumber(pos.y) or 0
+end
+
+--- Persist a group's drag offset.
+--  @param group (string) group key
+--  @param x (number) x offset from the anchor
+--  @param y (number) y offset from the anchor
+function ns.SaveHudGroupOffset(group, x, y)
+    local key = HUD_GROUP_POSITION_KEYS[group]
+    if key == nil then return end
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if not db then return end
+    db.positions = db.positions or {}
+    db.positions[key] = {
+        x = math.floor((ns.SafeNumber(x) or 0) + 0.5),
+        y = math.floor((ns.SafeNumber(y) or 0) + 0.5),
+    }
 end
 
 function ns.GetBarTexture()

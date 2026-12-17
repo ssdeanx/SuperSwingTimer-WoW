@@ -141,17 +141,21 @@ end
 
 local function GetEffectiveSpellCastTime(spellInfo)
 	if not spellInfo then
-		return 0
+		return nil
 	end
 
-	local baseCastTime = spellInfo.castTime or 0
+	local baseCastTime = tonumber(spellInfo.castTime) or 0
 	local liveCastTime = baseCastTime
+	-- Resolved only by a positive catalog cast time or a live probe hit;
+	-- instant-cast buffs below still return a hard 0.0.
+	local resolved = baseCastTime > 0
 
 	-- Query current spell time directly via GetSpellInfo
 	if spellInfo.spellId then
 		local castTimeMs = GetSpellCastTimeMs(spellInfo.spellId)
 		if castTimeMs ~= nil then
 			liveCastTime = castTimeMs / 1000
+			resolved = true
 		end
 	end
 
@@ -240,11 +244,18 @@ local function GetEffectiveSpellCastTime(spellInfo)
 	elseif useSoD or type(ns.UnitBuff) == "function" then
 		local mswData = (useSoD and ns.GetSoDAuraData and ns.GetSoDAuraData("player", 408505, "HELPFUL"))
 		if mswData then
-			local count = mswData.count or 1
-			local stacks = math_max(0, math_min(count, 5))
-			maelstromMult = math_max(1.0 - (0.20 * stacks), 0.0)
-			ns.maelstromStacks = stacks
-			ns.maelstromCastTimeMultiplier = maelstromMult
+			-- Unknown stack count (secret or absent) must not invent a 20%
+			-- reduction: leave the multiplier at 1.0 for this tick.
+			local count = ns.SafeNumber(mswData.count)
+			if count ~= nil then
+				local stacks = math_max(0, math_min(count, 5))
+				maelstromMult = math_max(1.0 - (0.20 * stacks), 0.0)
+				ns.maelstromStacks = stacks
+				ns.maelstromCastTimeMultiplier = maelstromMult
+			else
+				ns.maelstromStacks = 0
+				ns.maelstromCastTimeMultiplier = 1.0
+			end
 		elseif type(ns.UnitBuff) == "function" then
 			local idx = 1
 			local found = false
@@ -275,6 +286,12 @@ local function GetEffectiveSpellCastTime(spellInfo)
 	-- If Maelstrom is 5 stacks, it's instant cast (0 cast time)
 	if maelstromMult <= 0 then
 		return 0.0
+	end
+
+	-- Unresolved cast time (no positive catalog time, no live probe):
+	-- nil, so callers hide markers instead of treating the cast as free.
+	if not resolved then
+		return nil
 	end
 
 	local hasteMult = GetLiveSpellHasteMultiplier()
@@ -405,6 +422,8 @@ ns.weaveState = ns.weaveState or {
 	spellExpirationTime = nil,
 	castStartTime = nil,
 	castStartSwingFraction = nil,
+	castSwingStart = nil,
+	castSwingDuration = nil,
 	spellHaste = 0,
 	cachedLatency = 0,
 }
@@ -555,14 +574,30 @@ local function CaptureWeaveCastTiming(state, spellInfo)
 		state.spellExpirationTime = endTime
 	else
 		local effectiveCastTime = GetEffectiveSpellCastTime(spellInfo)
-		state.spellExpirationTime = castStartTime + effectiveCastTime
+		state.spellExpirationTime = type(effectiveCastTime) == "number"
+			and (castStartTime + effectiveCastTime) or nil
 	end
 
 	local timer = ns.timers and ns.timers.mh
 	if timer and timer.state == "swinging" and timer.duration and timer.duration > 0 then
-		state.castStartSwingFraction = ClampFraction((castStartTime - timer.lastSwing) / timer.duration)
+		-- Hold the swing anchor for the whole cast: after a swing rollover the
+		-- live lastSwing belongs to the NEXT swing, and recomputing against it
+		-- made the projected impact go negative (spark jumped back to 0).
+		-- Anchor once per cast: DELAYED recaptures must not move the anchor
+		-- to a later swing mid-cast.
+		if state.castSwingStart == nil then
+			state.castSwingStart = timer.lastSwing
+		end
+		if state.castSwingDuration == nil then
+			state.castSwingDuration = timer.duration
+		end
+		if state.castStartSwingFraction == nil then
+			state.castStartSwingFraction = ClampFraction((castStartTime - state.castSwingStart) / state.castSwingDuration)
+		end
 	else
 		state.castStartSwingFraction = nil
+		state.castSwingStart = nil
+		state.castSwingDuration = nil
 	end
 end
 
@@ -600,16 +635,24 @@ local function BuildDisplayInfo(spellInfo)
 			castRemaining = math_max(liveCastEnd - now, 0)
 			liveCastDuration = math_max(liveCastEnd - liveCastStart, 0)
 			effectiveCastTime = liveCastDuration
-		elseif type(state.baseSpellCastTime) == "number" and state.baseSpellCastTime > 0 then
+		elseif type(state.baseSpellCastTime) == "number" and state.baseSpellCastTime > 0
+			and type(effectiveCastTime) == "number" then
 			castRemaining = math_max(effectiveCastTime - castElapsed, 0)
 		elseif type(state.spellExpirationTime) == "number" then
 			castRemaining = math_max(0, state.spellExpirationTime - now)
+		else
+			castRemaining = nil
 		end
 	end
 
-	local safeStartIn = nextSwingExpiration - now - latency - effectiveCastTime
-	local clipAmount = math_max(0, (now + latency + castRemaining) - nextSwingExpiration)
-	local safe = safeStartIn > 0 and clipAmount <= 0
+	local safeStartIn = type(effectiveCastTime) == "number"
+		and (nextSwingExpiration - now - latency - effectiveCastTime) or nil
+	local clipAmount = type(castRemaining) == "number"
+		and math_max(0, (now + latency + castRemaining) - nextSwingExpiration) or nil
+	local safe = nil
+	if type(safeStartIn) == "number" and type(clipAmount) == "number" then
+		safe = safeStartIn > 0 and clipAmount <= 0
+	end
 	local castProgress = 0
 	if isCasting then
 		local progressDuration = liveCastDuration or effectiveCastTime
@@ -618,16 +661,37 @@ local function BuildDisplayInfo(spellInfo)
 		end
 	end
 
-	local markerFraction = ClampFraction((timer.duration - (effectiveCastTime + latency)) / timer.duration)
+	-- Unresolved cast time (unknown rank, secret data) has no honest marker
+	-- position: hide it instead of drawing at the swing end as if it were free.
+	local markerFraction = nil
+	if type(effectiveCastTime) == "number" and timer.duration and timer.duration > 0 then
+		markerFraction = ClampFraction((timer.duration - (effectiveCastTime + latency)) / timer.duration)
+	end
 	local currentSwingFraction = ClampFraction((now - timer.lastSwing) / timer.duration)
-	local projectedImpactFraction = ClampFraction(((now + castRemaining + latency) - timer.lastSwing) / timer.duration)
+	-- While a cast is in flight, both ends of the projection use the anchor
+	-- captured at cast start: the live swing may already have rolled over.
+	local anchorStart = state.castSwingStart
+	local anchorDuration = state.castSwingDuration
+	local projAnchorStart = timer.lastSwing
+	local projAnchorDuration = timer.duration
+	if isCasting and type(anchorStart) == "number"
+		and type(anchorDuration) == "number" and anchorDuration > 0 then
+		projAnchorStart = anchorStart
+		projAnchorDuration = anchorDuration
+		currentSwingFraction = ClampFraction((now - anchorStart) / anchorDuration)
+	end
+	local projectedImpactFraction = nil
+	if type(castRemaining) == "number" then
+		projectedImpactFraction = ClampFraction(((now + castRemaining + latency)
+			- projAnchorStart) / projAnchorDuration)
+	end
 	local castStartSwingFraction = state.castStartSwingFraction
 	if castStartSwingFraction == nil and type(state.castStartTime) == "number" then
 		castStartSwingFraction = ClampFraction((state.castStartTime - timer.lastSwing) / timer.duration)
 	end
 
 	local sparkFraction = nil
-	if isCasting then
+	if isCasting and type(projectedImpactFraction) == "number" then
 		local liveStartFraction = castStartSwingFraction or currentSwingFraction
 		sparkFraction = ClampFraction(liveStartFraction + ((projectedImpactFraction - liveStartFraction) * castProgress))
 	end
@@ -636,7 +700,8 @@ local function BuildDisplayInfo(spellInfo)
 
 	-- Spark color: Shaman class color if cast before breakpoint (safe, won't clip),
 	-- bright red if cast after breakpoint (will clip MH swing)
-	local isClipped = (clipAmount > 0) or (castStartSwingFraction and castStartSwingFraction > markerFraction)
+	local isClipped = (type(clipAmount) == "number" and clipAmount > 0)
+		or (markerFraction ~= nil and castStartSwingFraction and castStartSwingFraction > markerFraction)
 	local shamanClassColor = (ns.GetPlayerClassColor and ns.GetPlayerClassColor())
 		or (rawget(_G, "RAID_CLASS_COLORS") and rawget(_G, "RAID_CLASS_COLORS")["SHAMAN"])
 		or { r = 0.0, g = 0.44, b = 0.87, a = 1.0 }
@@ -738,6 +803,8 @@ function ns.HandleWeavingSpellcast(event, unit, castGUIDOrSpellName, spellId)
 			state.spellCastTime = 0
 			state.castStartTime = nil
 			state.castStartSwingFraction = nil
+			state.castSwingStart = nil
+			state.castSwingDuration = nil
 			state.spellExpirationTime = nil
 			state.baseSpellCastTime = 0
 		end
@@ -757,6 +824,8 @@ function ns.HandleWeavingSpellcast(event, unit, castGUIDOrSpellName, spellId)
 		state.spellCastTime = 0
 		state.castStartTime = nil
 		state.castStartSwingFraction = nil
+		state.castSwingStart = nil
+		state.castSwingDuration = nil
 		state.spellExpirationTime = nil
 		state.baseSpellCastTime = 0
 	elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
@@ -769,6 +838,8 @@ function ns.HandleWeavingSpellcast(event, unit, castGUIDOrSpellName, spellId)
 		state.spellCastTime = 0
 		state.castStartTime = nil
 		state.castStartSwingFraction = nil
+		state.castSwingStart = nil
+		state.castSwingDuration = nil
 		state.spellExpirationTime = nil
 		state.baseSpellCastTime = 0
 	end
@@ -794,6 +865,8 @@ function ns.ClearWeavePreview()
 	ns.weaveState.spellExpirationTime = nil
 	ns.weaveState.castStartTime = nil
 	ns.weaveState.castStartSwingFraction = nil
+	ns.weaveState.castSwingStart = nil
+	ns.weaveState.castSwingDuration = nil
 	for _, texture in ipairs({ ns.weaveSpark, ns.weaveTriangleTop, ns.weaveTriangleBottom }) do
 		if texture then
 			texture:Hide()

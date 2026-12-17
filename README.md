@@ -1,4 +1,4 @@
-# **Super Swing Timer <span style="color:#00ccff">v0.3.9</span>**
+# **Super Swing Timer <span style="color:#00ccff">v0.4.1</span>**
 
 ---
 
@@ -11,6 +11,25 @@ A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swin
 ---
 
 **<span style="color:#2ecc71">16,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.
+
+---
+
+## What's New in v0.4.1
+
+- **Independently draggable HUD groups.** The main cooldown row, the utility split group (right of the bars), and the class-utility long-buff row (left of the bars) each have their own dashboard lock toggle and can be dragged on their own overlay in Move Mode, keeping their own saved offsets.
+- **Cooldown sizing controls.** Match the icon size to the power-bar width, toggle the bevel zoom, adjust the icon border thickness, space the class-utility row, hide individual utility spells, and space the Forever native aura rows.
+- **Rogue energy-tick phase is proved, not guessed.** The 2s tick bar now derives its phase from observed gains (known proc grants never re-anchor it) and hides while the phase is unprovable.
+- **Correctness pass across the engines.** A running GCD is no longer re-stamped by later casts and is polled on cooldown updates (with the right probe spell on classic clients); parry haste fires on WoW Forever; the hunter no-clip verdict now actually tints the cast bar; an unresolved weave cast hides its markers; a guessed enemy speed names the target instead of faking a countdown; traps clear by detecting their effect aura; a failed combo-point read shows the unknown face; and a throwing update hook can no longer break the rest of the frame.
+
+---
+
+## What's New in v0.4.0
+
+- **Class Utility row + Hunter Trap icons.** Long class buffs (shouts, blessings, caster self-buffs, flasks) moved into a dedicated utility row left of the bars, with a native Forever container hand-over; Hunter fire/frost trap icons joined the row with cooldown sweeps, a vertical placed-duration bar, and Forever spring detection via `TrapCooldownVerdict`.
+- **Combo points resurrected, weapon enchants, centre proc alerts.** Rogue + Feral combo-point strip (segments/pips/bar styles), poison/imbue icons beside the Main Hand bar, and icon-only centre proc callouts (Overpower, Riposte, missing poison/imbue, pet reminders) each gained their own toggles.
+- **Cooldown HUD items, completeness, and visuals.** Trinket and consumable slots, the full racial/utility catalog, split-utility mode, a power-cost ghost segment, GCD expiry markers, and resource/range tints — with the decision logic pinned by boundary tests.
+- **Totems, pooling tint, Shred icon, cast bar, DK runes.** Shaman totem duration icons, Rogue pooling wash, Feral Shred affordability icon (Classic), an opt-in generic cast/channel bar, and a six-pip DK rune row.
+- **Correctness pass.** Cast-time API misuse fixed (slam + weave read the real cast-time fields), a nil-global glow call forward-declared, Forever utility hand-over restored, weapon-swap swing restarts, swing landing-drift fixes, and secret-value guards throughout — Classic Era behavior kept byte-identical where the fix was Forever-only.
 
 ---
 
@@ -150,7 +169,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.3.9          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.1          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -167,7 +186,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 ```
 
 - **Global Scale (`0.5x` – `3.0x`)**: Proportionally scales swing bars, class bars, cooldown icons, sparks, borders, and fonts in real time.
-- **Power Bar & Cooldown HUD Layout**: Resize your unified Rage / Energy / Mana bar (`14px` default) and keep centered **Class Cooldown** icons tucked neatly below it (`25×25px`, `0px` spacing, `4px` gap) or drag them anywhere in Move Mode.
+- **Power Bar & Cooldown HUD Layout**: Resize your unified Rage / Energy / Mana bar (`14px` default) and keep centered **Class Cooldown** icons tucked neatly below it (`25×25px`, `0px` spacing, `4px` gap), match the icons to the bar width, or drag the main, utility, and class-utility groups anywhere in Move Mode (each with its own lock toggle).
 - **Built-in & SharedMedia Textures**: Ships with custom statusbar textures and auto-discovers installed `LibSharedMedia` or `WeakAuras` textures.
 - **Interactive Move Mode (`/sst move`)**: Left-click and drag any bar group while right-click preserves camera mouselook. Automatically locks if combat begins.
 - **Per-class toggles**: Enable or hide individual buff rows, debuff rows, stance icons, class helper bars, and per-spell cooldown icons independently.
@@ -191,6 +210,17 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#00ccff">v0.4.1</span> (2026-12-17)
+
+- **<span style="color:#2ecc71">Independently Draggable HUD Groups & Sizing Controls</span>**: Main, utility split, and class-utility groups each have their own dashboard lock toggle and saved Move Mode offset, alongside **Match Icon Size To Bar Width**, **Zoom Cooldown Icons**, **Cooldown Icon Border (px)**, class-utility/Forever spacing sliders, and per-spell utility icon toggles.
+- **<span style="color:#2ecc71">Rogue Energy-Tick Phase Predictor</span>**: Derives the 2s tick phase from observed gains (known proc grants never re-anchor it) and hides the bar while the phase is unprovable.
+- **<span style="color:#2ecc71">Cross-Client Engine & Safety Hardening</span>**: Added per-hook `OnUpdate` quarantine + `/sst diag errors` capture, family-aware GCD probe and fallback re-stamping, Forever `UNIT_COMBAT` parry haste, hunter no-clip cast-bar tinting, Shaman weave marker/anchor fixes, aura-based trap spring detection, stance tri-state, Classic totem painter, DB schema `v74`, and **290/290** headless tests.
+
+### <span style="color:#00ccff">v0.4.0</span> (2026-12-16)
+
+- **<span style="color:#2ecc71">Class Utility Row, Trap Icons & Centre Proc Callouts</span>**: Added the dedicated class-utility long-buff row (with Forever native hand-over), Fire/Frost trap icons with cooldown sweeps and vertical placed-duration bars (`TrapCooldownVerdict` on Forever), resurrected Rogue/Druid combo points, weapon-enchant icons, and icon-only centre proc alerts.
+- **<span style="color:#2ecc71">Cooldown HUD & Class Expansions</span>**: Added trinket/consumable slots, full racial/utility catalog, split-utility mode, power-cost ghost segment, GCD expiry markers, Shaman totem icons, Rogue pooling wash, Feral Shred icon, generic cast/channel bar, and DK rune row.
 
 ### <span style="color:#00ccff">v0.3.9</span> (2026-12-08)
 
