@@ -1409,6 +1409,16 @@ local function MigrateDB(targetDb)
                     db.positions.classUtilityHud = { x = 0, y = 0 }
                 end
             end
+        },
+        {
+            version = 75,
+            apply = function (db)
+                -- v0.4.1: split defensive/utility cooldowns into the standalone
+                -- Utility Cooldown HUD by default and disable entry alpha fade so
+                -- swing bars stay full-alpha immediately on combat entry.
+                db.cooldownHudSplitUtility = true
+                db.showBarEntryFade = false
+            end
         }
     }
 
@@ -1429,7 +1439,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 74
+ns.DB_CURRENT_VERSION = 75
 
 -- ============================================================
 -- Initialization

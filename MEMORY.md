@@ -5,7 +5,7 @@
 ## Overview & Addon Identity
 
 - **Name**: SuperSwingTimer
-- **Current Version**: `v0.4.1` (DB schema migration `v74`)
+- **Current Version**: `v0.4.1` (DB schema migration `v75`)
 - **Author**: AcidBomb
 - **Target Clients**: Classic Era / SoD (`11509`), TBC Anniversary (`20506`), Titanforge WotLK (`38002`), and WoW Forever (`16001`).
 - **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/trap bars, spell-weaving assistance, centered Class Cooldowns HUD, native Forever aura rows, and Obsidian Studio `800×1100` settings dashboard.
@@ -26,11 +26,11 @@
 | [SuperSwingTimer_ClassMods.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_ClassMods.lua) | Class modules, unified 14px power bar, debuff bars, Hunter 2-slot Armed Trap Bar & deadzone cue, buff icons. |
 | [SuperSwingTimer_CooldownHUD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_CooldownHUD.lua) | Centered dynamic Class Cooldowns HUD, 5s ready glow, reactive `C_SpellActivationOverlay` proc glow, secret-safe DurationObject path. |
 | [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `800×1100` 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
-| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, DB migrations (`v74`), event registration and dispatch. |
+| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, DB migrations (`v75`), event registration and dispatch. |
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |
 | [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/stance rows, 5s curve glow, Cheetah/Pack warning, Maelstrom & Slam rules. |
 | [SuperSwingTimer_Tests.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Tests.lua) | Headless-suite test cases loaded by `run_tests.lua` (not loaded by production TOC). |
-| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**290 tests**). |
+| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**291 tests**). |
 
 ## Key Architectural Decisions
 

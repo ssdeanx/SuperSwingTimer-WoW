@@ -986,10 +986,7 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
                 -- TBC hunter clip behavior for both spell types.
                 local gracePeriod = isMultiShot and 0 or (ns.STEADY_SHOT_GRACE or 0.5)
                 clipSafe = remainingCastTime <= math.max(timeUntilNextShot + gracePeriod - safetyBuffer, 0)
-                -- Paint the verdict: green when the cast lands inside the Auto Shot
-                -- grace, red when it would clip. Unknown (nil) keeps the base color.
-                local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
-                f:SetStatusBarColor(r, g, b, a)
+                f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
                 return clipSafe
             end
         end
@@ -2562,38 +2559,63 @@ function ns.BarEntryFadeFraction(remaining, total)
     return frac
 end
 
+local BAR_ENTRY_FADE_SLOTS = { "mh", "oh", "ranged", "enemy" }
+
+local function GetBarForFadeSlot(slot)
+    if slot == "mh" then return ns.mhBar
+    elseif slot == "oh" then return ns.ohBar
+    elseif slot == "ranged" then return ns.rangedBar
+    elseif slot == "enemy" then return ns.enemyBar
+    end
+    return nil
+end
+
 local function UpdateBarEntryFades(elapsed)
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     if db and db.showBarEntryFade == false then return end
-    local bars = {
-        mh = ns.mhBar,
-        oh = ns.ohBar,
-        ranged = ns.rangedBar,
-        enemy = ns.enemyBar,
-    }
-    for slot, bar in pairs(bars) do
+    for i = 1, #BAR_ENTRY_FADE_SLOTS do
+        local slot = BAR_ENTRY_FADE_SLOTS[i]
+        local bar = GetBarForFadeSlot(slot)
         if bar then
             local state = barEntryFadeState[slot]
             if not state then
-                state = { wasVisible = false, remaining = 0 }
+                state = { wasVisible = false, active = false, remaining = 0, targetAlpha = 1 }
                 barEntryFadeState[slot] = state
             end
             local alpha = bar:GetAlpha() or 0
-            local visible = alpha > 0.01 and bar:IsShown()
-            if visible and not state.wasVisible then
-                state.remaining = BAR_ENTRY_FADE_SECONDS
-            end
-            state.wasVisible = visible
-            if state.remaining > 0 then
-                state.remaining = math.max(state.remaining - (elapsed or 0), 0)
-                local frac = ns.BarEntryFadeFraction(state.remaining, BAR_ENTRY_FADE_SECONDS)
-                if frac < 1 then
-                    bar:SetAlpha(alpha * frac)
+            local shown = bar:IsShown() == true
+            if state.active then
+                if not shown or alpha <= 0 then
+                    state.active = false
+                    state.remaining = 0
+                    state.wasVisible = false
+                else
+                    state.remaining = math.max(state.remaining - (elapsed or 0), 0)
+                    if state.remaining <= 0 then
+                        bar:SetAlpha(state.targetAlpha)
+                        state.active = false
+                    else
+                        local frac = ns.BarEntryFadeFraction(state.remaining, BAR_ENTRY_FADE_SECONDS)
+                        bar:SetAlpha(math.max(state.targetAlpha * frac, 0.01))
+                    end
+                end
+            else
+                local visible = shown and alpha > 0.01
+                if visible and not state.wasVisible then
+                    state.active = true
+                    state.targetAlpha = alpha
+                    state.remaining = BAR_ENTRY_FADE_SECONDS
+                    state.wasVisible = true
+                    local frac = ns.BarEntryFadeFraction(state.remaining, BAR_ENTRY_FADE_SECONDS)
+                    bar:SetAlpha(math.max(state.targetAlpha * frac, 0.01))
+                else
+                    state.wasVisible = visible
                 end
             end
         end
     end
 end
+ns._UpdateBarEntryFades = UpdateBarEntryFades
 
 local function RenderSwingFlash()
     for slot, state in pairs(ns.swingFlash) do

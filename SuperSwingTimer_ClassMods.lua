@@ -439,8 +439,9 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
         end
     end
 
+    local inGroup = (ctx.toggleKey == "showUtilityIcons")
     local referenceBar = (ctx.getReferenceBar and ctx.getReferenceBar()) or ns.mhBar
-    if not referenceBar or not referenceBar.GetWidth then
+    if not inGroup and (not referenceBar or not referenceBar.GetWidth) then
         for i = 1, numActive do
             HideTrackedBuffIcon(buffScratchIcons[i], setIconGlow)
             buffScratchIcons[i] = nil
@@ -451,7 +452,8 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
     if ctx.fillDebuffBars then
         ctx.fillDebuffBars(ctx.debuffBars)
     end
-    local iconY = ComputeBuffIconOffset(ctx.debuffBars, referenceBar, nil, ctx.debuffCount)
+    local iconY = (referenceBar and referenceBar.GetWidth)
+        and ComputeBuffIconOffset(ctx.debuffBars, referenceBar, nil, ctx.debuffCount) or 2
     -- The class-utility row's gap is user-tunable; other tracked rows keep
     -- their shipped static gap. Values are clamped so a corrupted setting
     -- cannot collapse or explode the row.
@@ -471,11 +473,10 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
     local totalWidth = numActive > 0 and (numActive * iconSize + (numActive - 1) * gap) or 0
     local now = nil
 
-    -- The Class Utility row lives in its own container (draggable group in
-    -- move mode). The frame carries the anchor + saved drag offset; icons
-    -- anchor relative to it, so one overlay moves the whole group.
+    -- Standalone Class Utility group anchored directly to UIParent (never
+    -- anchored to swing bars). The frame carries its own saved drag offset
+    -- in positions.classUtilityHud.
     local groupFrame = nil
-    local inGroup = (ctx.toggleKey == "showUtilityIcons")
     if inGroup then
         groupFrame = EnsureUtilityGroupFrame()
         WireUtilityGroupDrag()
@@ -484,26 +485,18 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
         if not groupFrame.isMoving then
             groupFrame.offsetX, groupFrame.offsetY = ns.GetHudGroupOffset("classUtility")
         end
-        local barW = ns.SafeNumber(referenceBar:GetWidth()) or 240
-        local separation = (ns.Scale and ns.Scale(72)) or 72
-        if ctx.extraSeparation then
-            separation = separation + (ns.SafeNumber(ctx.extraSeparation()) or 0)
-        end
-        local halfW = totalWidth / 2
         local groupW = math.max(totalWidth, iconSize)
         local groupH = math.max(iconSize, 1)
-        local anchorX = -(barW / 2) - separation - halfW + (groupFrame.offsetX or 0)
-        local anchorY = iconY + (groupFrame.offsetY or 0)
+        local anchorX = -280 + (groupFrame.offsetX or 0)
+        local anchorY = -50 + (groupFrame.offsetY or 0)
         if groupFrame._lastW ~= groupW or groupFrame._lastH ~= groupH then
             groupFrame._lastW = groupW
             groupFrame._lastH = groupH
             groupFrame:SetSize(groupW, groupH)
         end
         groupFrame:ClearAllPoints()
-        groupFrame:SetPoint("BOTTOM", referenceBar, "TOP", anchorX, anchorY)
+        groupFrame:SetPoint("CENTER", UIParent, "CENTER", anchorX, anchorY)
         groupFrame:Show()
-    elseif utilityGroupFrame then
-        utilityGroupFrame:Hide()
     end
 
     for idx = 1, numActive do
@@ -2367,7 +2360,7 @@ local function GetUtilitySpellRemaining(info)
             if type(expirationTime) == "number" and expirationTime > 0 then
                 return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
             end
-            return nil, nil, nil
+            return 99999, 99999, count or 0
         end
     end
     return nil, nil, nil
@@ -2587,11 +2580,28 @@ local function SetupUtilityIcons()
         debuffBars = {},
         debuffCount = 0,
         getReferenceBar = function()
+            if ns.playerClass == "HUNTER" then
+                if ns.mhBar and ns.mhBar.GetAlpha and (ns.mhBar:GetAlpha() or 0) > 0 then
+                    return ns.mhBar
+                end
+                if ns.rangedBar then
+                    return ns.rangedBar
+                end
+            end
             -- Casters have no swing/power bar: anchor to the Cooldown HUD
             -- frame so their utility row still paints (above the HUD).
             return ns.mhBar or ns.playerPowerBar or ns.cooldownHudFrame
         end,
     }
+    function ns.HideUtilityIconsForForever()
+        if utilityGroupFrame and utilityGroupFrame.Hide then
+            utilityGroupFrame:Hide()
+        end
+        for i = 1, #utilityIcons do
+            HideTrackedBuffIcon(utilityIcons[i])
+        end
+    end
+
     ns.UpdateUtilityIcons = function(elapsed, force)
         if utilityContext then
             RenderTrackedBuffIcons(utilityContext, elapsed, force)
@@ -7815,6 +7825,14 @@ local function SetupHunter()
         hunterAspectTimer = 0
 
         local aspectName, aspectToken, auraIcon = GetCurrentAspectData()
+        if aspectName and not (db and db.showUtilityIcons == false) then
+            -- Active Aspects display in the left Class Utility group; keep only
+            -- the in-combat missing-aspect alert here so Aspect never duplicates.
+            if icon.SetAlpha then
+                icon:SetAlpha(0)
+            end
+            return
+        end
         if not aspectName then
             local inCombat = (ns.playerInCombat == true)
                 or (type(UnitAffectingCombat) == "function" and UnitAffectingCombat("player"))
@@ -8992,8 +9010,9 @@ local function SetupHunter()
         local existing = trapIconFrames[slot]
         if existing then return existing end
         local isFire = (slot == "fire")
-        local frame = CreateFrame("Frame", nil, ns.mhBar)
+        local frame = CreateFrame("Frame", nil, UIParent)
         frame:SetSize(25, 25)
+        frame:SetFrameStrata("DIALOG")
         frame:EnableMouse(false)
         local texture = frame:CreateTexture(nil, "ARTWORK")
         texture:SetAllPoints()
@@ -9088,6 +9107,46 @@ local function SetupHunter()
         return false
     end
 
+    local FIRE_TRAP_KNOWN_IDS = { 13795, 14302, 14303, 14304, 14305, 13813, 14316, 14317, 27025 }
+    local FROST_TRAP_KNOWN_IDS = { 1499, 14310, 14311, 13809 }
+
+    local function IsTrapSpellKnown(spellID)
+        local cSpellBook = rawget(_G, "C_SpellBook")
+        local enumTbl = rawget(_G, "Enum")
+        local playerBank = enumTbl and enumTbl.SpellBookSpellBank and enumTbl.SpellBookSpellBank.Player or 0
+        if type(cSpellBook) == "table" then
+            if type(cSpellBook.IsSpellKnownOrInSpellBook) == "function" then
+                local ok, known = pcall(cSpellBook.IsSpellKnownOrInSpellBook, spellID, playerBank, true)
+                if ok and known == true then return true end
+            end
+            if type(cSpellBook.IsSpellKnown) == "function" then
+                local ok, known = pcall(cSpellBook.IsSpellKnown, spellID, playerBank)
+                if ok and known == true then return true end
+            end
+        end
+        local isPlayerSpell = rawget(_G, "IsPlayerSpell")
+        if type(isPlayerSpell) == "function" then
+            local ok, known = pcall(isPlayerSpell, spellID)
+            if ok and known == true then return true end
+        end
+        local isSpellKnown = rawget(_G, "IsSpellKnown")
+        if type(isSpellKnown) == "function" then
+            local ok, known = pcall(isSpellKnown, spellID)
+            if ok and known == true then return true end
+        end
+        return false
+    end
+
+    local function IsTrapSlotKnown(slot)
+        local ids = (slot == "fire") and FIRE_TRAP_KNOWN_IDS or FROST_TRAP_KNOWN_IDS
+        for i = 1, #ids do
+            if IsTrapSpellKnown(ids[i]) then
+                return true
+            end
+        end
+        return false
+    end
+
     local function UpdateSingleTrapIcon(slot, entry, now, previewActive)
         local iconEntry = trapIconFrames[slot]
         local db = SuperSwingTimerDB or ns.DB_DEFAULTS
@@ -9111,7 +9170,7 @@ local function SetupHunter()
             cdRemaining = math.max((cdStart + cdDur) - now, 0)
         end
         local triggered = (not previewActive) and entry ~= nil and IsTrapSlotTriggered(slot)
-        local visible = previewActive == true or entry ~= nil or cdRemaining > 0
+        local visible = previewActive == true or entry ~= nil or cdRemaining > 0 or IsTrapSlotKnown(slot)
         if not visible then
             if iconEntry then iconEntry.frame:Hide() end
             return false
@@ -9201,27 +9260,16 @@ local function SetupHunter()
             SetTrapIconGlow(iconEntry, 0)
         end
 
-        -- Position: utility-row height, left of the bars past the trap
-        -- zone. Forever anchors to the utility container's left edge when
-        -- shown; otherwise the bar-edge math mirrors the classic row.
+        -- Position beside the standalone Class Utility group on UIParent (never
+        -- anchored to swing bars or Forever's native AuraContainer).
         local slotIdx = (slot == "fire") and 0 or 1
         frame:ClearAllPoints()
-        local foreverUtil = ns.foreverAura and ns.foreverAura.utilityContainer or nil
-        if ns.isForever == true and foreverUtil ~= nil and foreverUtil.IsShown
-            and foreverUtil:IsShown() then
-            frame:SetPoint("BOTTOMRIGHT", foreverUtil, "BOTTOMLEFT",
-                -4 - slotIdx * (iconSize + gap), 0)
-        else
-            -- Classic row: same reference bar and debuff-stack lift as the
-            -- proc icons, so the trap icons never paint over a visible bar.
-            local anchorRef = GetDebuffAnchorBar() or ns.mhBar
-            if anchorRef then
-                local separation = (ns.Scale and ns.Scale(72)) or 72
-                local yOff = ComputeBuffIconOffset(hunterRestackBars, anchorRef, nil, 7)
-                frame:SetPoint("BOTTOMRIGHT", anchorRef, "TOPLEFT",
-                    -(separation + slotIdx * (iconSize + gap)), (yOff or 2))
-            end
+        local offX, offY = 0, 0
+        if ns.GetHudGroupOffset then
+            offX, offY = ns.GetHudGroupOffset("classUtility")
         end
+        frame:SetPoint("RIGHT", UIParent, "CENTER",
+            -280 + offX - 24 - slotIdx * (iconSize + gap), -50 + offY)
         frame._trapTriggeredHidden = triggered == true
         frame:Show()
         if triggered then

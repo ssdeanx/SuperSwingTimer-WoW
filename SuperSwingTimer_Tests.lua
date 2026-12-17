@@ -930,6 +930,7 @@ local function RegisterSSTTests()
         if not icon or not ns.rangedBar then return end
 
         local savedAlpha = ns.rangedBar:GetAlpha()
+        local savedUtil = SuperSwingTimerDB and SuperSwingTimerDB.showUtilityIcons
         ns.rangedBar:SetAlpha(1)
 
         -- Mock active Aspect of the Hawk returning numeric FileID 136006
@@ -940,11 +941,19 @@ local function RegisterSSTTests()
             return nil
         end)
 
+        -- With Class Utility active (default), active Aspect lives there and never duplicates
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = true end
         ns.UpdateHunterAspect(1.0)
-        AreEqual(icon:GetAlpha(), 1, "Aspect icon must be shown (alpha 1)")
+        AreEqual(icon:GetAlpha(), 0, "Active aspect must not duplicate while Class Utility is enabled")
+
+        -- When Class Utility is off, fallback aspect icon paints numeric FileID
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = false end
+        ns.UpdateHunterAspect(1.0)
+        AreEqual(icon:GetAlpha(), 1, "Aspect icon must be shown when Class Utility is disabled")
         AreEqual(icon.texture:GetTexture(), 136006, "Aspect icon texture must accept numeric FileID 136006")
 
         ClearReplaces()
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = savedUtil end
         ns.rangedBar:SetAlpha(savedAlpha)
     end
 
@@ -954,7 +963,9 @@ local function RegisterSSTTests()
         if not icon or not ns.rangedBar then return end
 
         local savedAlpha = ns.rangedBar:GetAlpha()
+        local savedUtil = SuperSwingTimerDB and SuperSwingTimerDB.showUtilityIcons
         ns.rangedBar:SetAlpha(1)
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = true end
 
         -- No auras active
         Replace('UnitAura', function() return nil end)
@@ -977,7 +988,7 @@ local function RegisterSSTTests()
             IsTrue(r > 0.8 and g < 0.2 and b < 0.2, "Warning alert border should be red")
         end
 
-        -- 3. Gain Aspect of the Hawk during combat: alert clears to standard aspect display
+        -- 3. Gain Aspect of the Hawk during combat: alert clears (Class Utility owns the active aspect)
         Replace('UnitAura', function(u, i)
             if u == "player" and i == 1 then
                 return 'Aspect of the Hawk', 136006, 0, nil, 0, 0, 'player', false, false, 13165
@@ -985,10 +996,10 @@ local function RegisterSSTTests()
             return nil
         end)
         ns.UpdateHunterAspect(1.0)
-        AreEqual(icon:GetAlpha(), 1, "Icon remains shown with active aspect")
-        AreEqual(icon.texture:GetTexture(), 136006, "Icon texture updates to Hawk")
+        AreEqual(icon:GetAlpha(), 0, "Missing-aspect alert clears once Aspect is active in Class Utility")
 
         ClearReplaces()
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = savedUtil end
         ns.playerInCombat = false
         ns.rangedBar:SetAlpha(savedAlpha)
     end
@@ -3887,6 +3898,9 @@ local function RegisterSSTTests()
             for _, list in pairs(ns.FOREVER_STANCE_SPELLS or {}) do
                 if has(list, id) then return true end
             end
+            for _, list in pairs(ns.FOREVER_UTILITY_SPELLS or {}) do
+                if has(list, id) then return true end
+            end
             for _, list in pairs(ns.FOREVER_NEW_ABILITY_CANDIDATES or {}) do
                 if has(list, id) then return true end
             end
@@ -3912,11 +3926,10 @@ local function RegisterSSTTests()
             end
             return false
         end
-        -- Aspects must be in FOREVER_STANCE_SPELLS and not in FOREVER_BUFF_SPELLS
+        -- Aspects live in FOREVER_UTILITY_SPELLS.HUNTER (left Class Utility) and must not be in buff procs or double-shown in stance
         local hunterStances = ns.FOREVER_STANCE_SPELLS and ns.FOREVER_STANCE_SPELLS.HUNTER
         local hunterBuffs = ns.FOREVER_BUFF_SPELLS and ns.FOREVER_BUFF_SPELLS.HUNTER
-        IsTrue(has(hunterStances, 13165), "Aspect of the Hawk rank 1 in stance spells")
-        IsTrue(has(hunterStances, 27044), "Aspect of the Hawk rank 8 in stance spells")
+        AreEqual(#(hunterStances or {}), 0, "Hunter stance table is empty (Aspects live in Class Utility)")
         IsFalse(has(hunterBuffs, 13165), "Aspect of the Hawk rank 1 must not be in buff proc spells")
         IsFalse(has(hunterBuffs, 27044), "Aspect of the Hawk rank 8 must not be in buff proc spells")
 
@@ -4058,6 +4071,8 @@ local function RegisterSSTTests()
             spellID = state.stanceIconSpellID,
         }
 
+        local prevUtil = SuperSwingTimerDB and SuperSwingTimerDB.showUtilityIcons
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = false end
         ns.playerClass = "HUNTER"
         local bar = { GetHeight = function() return 15 end }
         state.stanceSlot = {
@@ -4091,6 +4106,7 @@ local function RegisterSSTTests()
         -- Restore.
         _G.GetNumShapeshiftForms = prevNumForms
         _G.GetShapeshiftFormInfo = prevFormInfo
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = prevUtil end
         ns.playerClass = prevClass
         state.stanceSlot = prevStanceSlot
         state.cheetahGlow = prevCheetahGlow
@@ -4359,11 +4375,16 @@ local function RegisterSSTTests()
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.SHAMAN, 324) ~= nil, "Lightning Shield in CLASS_UTILITY_SPELLS")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 403215), "Forever utility flattens Commanding rank")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 6673), "Forever utility flattens Battle Shout")
-        IsTrue(not flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165), "Forever utility excludes Hawk (stance slot owns it)")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165), "Forever utility includes Aspect of the Hawk in Class Utility")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324), "Forever utility includes Lightning Shield on left side")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 52127), "Forever utility includes Water Shield on left side")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PALADIN, 25780), "Forever utility has Righteous Fury")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PRIEST, 1243), "Forever utility has priest Fortitude (caster-ready)")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.MAGE, 1459) ~= nil, "Arcane Intellect in Mage CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.DRUID, 16864) ~= nil, "Omen of Clarity in Druid CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PRIEST, 14752) ~= nil, "Divine Spirit in Priest CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PRIEST, 15473) ~= nil, "Shadowform in Priest CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PALADIN, 1038) ~= nil, "Blessing of Salvation in Paladin CLASS_UTILITY_SPELLS")
     end
 
     function ForeverAura:RoguePoolBand_FamilyValues()
@@ -5088,6 +5109,8 @@ local function RegisterSSTTests()
             spellID = state.stanceIconSpellID,
         }
 
+        local prevUtil = SuperSwingTimerDB and SuperSwingTimerDB.showUtilityIcons
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = false end
         ns.playerClass = "HUNTER"
         local bar = { GetHeight = function() return 15 end }
         state.stanceSlot = { IsShown = function() return true end }
@@ -5116,6 +5139,7 @@ local function RegisterSSTTests()
         state.stanceIconSpellID = prevCache.spellID
         rawset(_G, "GetNumShapeshiftForms", prevNumForms)
         rawset(_G, "GetShapeshiftFormInfo", prevFormInfo)
+        if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = prevUtil end
         ns.playerClass = prevClass
 
         IsTrue(packShown, "Aspect of the Pack (13159) must trigger warning glow")
@@ -5616,6 +5640,7 @@ local function RegisterSSTTests()
         local prevSpacing = SuperSwingTimerDB.cooldownHudIconSpacing
         local prevGap = SuperSwingTimerDB.cooldownHudGap
         local prevScale = SuperSwingTimerDB.globalScale
+        local prevSplit = SuperSwingTimerDB.cooldownHudSplitUtility
 
         ns.playerClass = "WARRIOR"
         SuperSwingTimerDB.showCooldownHud = true
@@ -5625,6 +5650,7 @@ local function RegisterSSTTests()
         SuperSwingTimerDB.cooldownHudIconSpacing = 6
         SuperSwingTimerDB.cooldownHudGap = 12
         SuperSwingTimerDB.globalScale = 1.0
+        SuperSwingTimerDB.cooldownHudSplitUtility = false
         _G.C_SpellBook = nil
         _G.C_Spell = nil
         _G.GetSpellCooldown = function() return 0, 0, 1 end
@@ -5678,6 +5704,7 @@ local function RegisterSSTTests()
         SuperSwingTimerDB.cooldownHudIconSpacing = prevSpacing
         SuperSwingTimerDB.cooldownHudGap = prevGap
         SuperSwingTimerDB.globalScale = prevScale
+        SuperSwingTimerDB.cooldownHudSplitUtility = prevSplit
         ns.RefreshCooldownHUD()
     end
 
@@ -5870,6 +5897,7 @@ local function RegisterSSTTests()
         local prevCSpell = rawget(_G, "C_Spell")
         local prevCats = SuperSwingTimerDB.cooldownHudShowCategories
         local prevDis = SuperSwingTimerDB.cooldownHudDisabledSpells
+        local prevSplit = SuperSwingTimerDB.cooldownHudSplitUtility
         local prevTest = ns.barTestActive
 
         ns.playerClass = "WARRIOR"
@@ -5884,6 +5912,7 @@ local function RegisterSSTTests()
         SuperSwingTimerDB.cooldownHudShowReady = true
         SuperSwingTimerDB.cooldownHudShowCategories = { offensive = true, defensive = true, utility = true }
         SuperSwingTimerDB.cooldownHudDisabledSpells = {}
+        SuperSwingTimerDB.cooldownHudSplitUtility = false
         SuperSwingTimerDB.cooldownHudIconSize = 30
         SuperSwingTimerDB.cooldownHudIconSpacing = 6
         SuperSwingTimerDB.globalScale = 1.0
@@ -5926,6 +5955,7 @@ local function RegisterSSTTests()
         _G.C_Spell = prevCSpell
         SuperSwingTimerDB.cooldownHudShowCategories = prevCats
         SuperSwingTimerDB.cooldownHudDisabledSpells = prevDis
+        SuperSwingTimerDB.cooldownHudSplitUtility = prevSplit
         ns.RefreshCooldownHUD()
     end
 
@@ -5952,8 +5982,11 @@ local function RegisterSSTTests()
         for _, entry in ipairs(hunterCat) do
             keys[entry.key] = entry.spellIDs
         end
-        for _, k in ipairs({ "strider_kick", "mongoose_bite", "counterattack", "summon_hawk", "volley", "immolation_trap", "explosive_trap", "frost_trap" }) do
+        for _, k in ipairs({ "strider_kick", "mongoose_bite", "counterattack", "summon_hawk", "volley" }) do
             Exists(keys[k], "Hunter CooldownHUD catalog must include " .. k)
+        end
+        for _, trapKey in ipairs({ "immolation_trap", "explosive_trap", "freezing_trap", "frost_trap" }) do
+            AreEqual(keys[trapKey], nil, "Hunter trap " .. trapKey .. " must not be in CooldownHUD catalog")
         end
         local shamanCat = ns._CooldownHUDTest.BuildClassCatalog("SHAMAN")
         local hasForeverFireNova = false
@@ -6606,6 +6639,180 @@ local function RegisterSSTTests()
         ns.playerClass = prevClass
     end
 
+    function AuditV041:BarEntryFade_ReachesFullAlphaOverMultipleFrames()
+        local prevDb = SuperSwingTimerDB
+        local bar = ns.rangedBar
+        Exists(bar, 'rangedBar must exist')
+        if not bar or not ns._UpdateBarEntryFades then return end
+
+        SuperSwingTimerDB = SuperSwingTimerDB or {}
+        local prevFade = SuperSwingTimerDB.showBarEntryFade
+        SuperSwingTimerDB.showBarEntryFade = true
+
+        -- Reset fade state to hidden, then reveal the bar cleanly.
+        bar:SetAlpha(0)
+        bar:Hide()
+        ns._UpdateBarEntryFades(0.016)
+
+        bar:Show()
+        bar:SetAlpha(1)
+        for _ = 1, 20 do
+            ns._UpdateBarEntryFades(0.016)
+        end
+        IsTrue(math.abs((bar:GetAlpha() or 0) - 1) < 1e-6,
+            'rangedBar reaches full alpha 1.0 after 0.25s entry fade instead of decaying to 0')
+
+        -- Hiding mid-fade cancels the fade without restoring alpha back to 1.
+        bar:SetAlpha(0)
+        bar:Hide()
+        ns._UpdateBarEntryFades(0.016)
+        bar:Show()
+        bar:SetAlpha(1)
+        ns._UpdateBarEntryFades(0.016)
+        bar:SetAlpha(0)
+        ns._UpdateBarEntryFades(0.30)
+        AreEqual(bar:GetAlpha(), 0, 'hiding mid-fade cancels cleanly and stays at alpha 0')
+
+        SuperSwingTimerDB.showBarEntryFade = prevFade
+        SuperSwingTimerDB = prevDb
+    end
+
+    function AuditV041:CooldownHUD_RotationVsUtilityAndFilters()
+        local prevClass = ns.playerClass
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSpellBook = rawget(_G, "C_SpellBook")
+        local prevGetBaseCd = rawget(_G, "GetSpellBaseCooldown")
+        local prevCItem = rawget(_G, "C_Item")
+        local prevGetInvLink = rawget(_G, "GetInventoryItemLink")
+        local prevGetInvTex = rawget(_G, "GetInventoryItemTexture")
+        local prevGetItemCd = rawget(_G, "GetInventoryItemCooldown")
+        local prevCats = SuperSwingTimerDB and SuperSwingTimerDB.cooldownHudShowCategories
+        local prevDis = SuperSwingTimerDB and SuperSwingTimerDB.cooldownHudDisabledSpells
+        local prevSplit = SuperSwingTimerDB and SuperSwingTimerDB.cooldownHudSplitUtility
+
+        local hunterCat = ns._CooldownHUDTest.BuildClassCatalog("HUNTER")
+        local catByKey = {}
+        for _, entry in ipairs(hunterCat) do
+            catByKey[entry.key] = entry.category
+        end
+        AreEqual(catByKey.kill_command, "offensive", "Kill Command stays in main offensive HUD")
+        AreEqual(catByKey.aimed_shot, "offensive", "Aimed Shot stays in main offensive HUD")
+        AreEqual(catByKey.blood_fury, "utility", "Blood Fury racial splits to Utility HUD")
+        AreEqual(catByKey.berserking, "utility", "Berserking racial splits to Utility HUD")
+        AreEqual(catByKey.rapid_fire, "utility", "Rapid Fire splits to Utility HUD")
+        AreEqual(catByKey.bestial_wrath, "utility", "Bestial Wrath splits to Utility HUD")
+        AreEqual(catByKey.volley, "utility", "Volley splits to Utility HUD")
+        AreEqual(catByKey.raptor_strike, "utility", "Raptor Strike splits to Utility HUD")
+
+        local expectedSplits = {
+            WARRIOR = {
+                short = { "mortal_strike", "bloodthirst", "shield_slam", "whirlwind", "raging_blow" },
+                long  = { "death_wish", "recklessness", "bladestorm", "sweeping_strikes", "reckless_swings" },
+            },
+            PALADIN = {
+                short = { "judgement", "holy_strike", "holy_shock", "crusader_strike", "divine_storm", "consecration", "exorcism", "hammer_of_wrath", "hammer_righteous" },
+                long  = { "avenging_wrath", "divine_favor" },
+            },
+            SHAMAN = {
+                short = { "stormstrike", "lava_lash", "earth_shock", "flame_shock", "lava_burst", "chain_lightning", "fire_nova" },
+                long  = { "feral_spirit", "shamanistic_rage", "fire_elemental", "bloodlust", "elemental_mastery" },
+            },
+            HUNTER = {
+                short = { "kill_command", "aimed_shot", "arcane_shot", "multi_shot", "strider_kick", "chimera_shot", "explosive_shot", "flanking_strike", "summon_hawk" },
+                long  = { "rapid_fire", "bestial_wrath", "readiness", "deadly_aspects" },
+            },
+            ROGUE = {
+                short = { "ghostly_strike", "shank", "venom" },
+                long  = { "adrenaline_rush", "blade_flurry", "killing_spree", "shadow_dance", "cold_blood", "premeditation", "preparation" },
+            },
+            DRUID = {
+                short = { "tigers_fury", "mangle_bear" },
+                long  = { "berserk", "starfall", "force_of_nature" },
+            },
+            MAGE = {
+                short = { "fire_blast", "cone_of_cold" },
+                long  = { "icy_veins", "arcane_power", "combustion", "presence_of_mind" },
+            },
+            WARLOCK = {
+                short = { "conflagrate", "chaos_bolt", "haunt" },
+                long  = { "metamorphosis", "demonic_empower", "amplify_curse" },
+            },
+            PRIEST = {
+                short = { "mind_blast", "shadow_word_death", "penance" },
+                long  = { "power_infusion", "shadowfiend" },
+            },
+            DEATHKNIGHT = {
+                short = {},
+                long  = { "empower_rune", "summon_gargoyle", "dancing_rune", "unbreakable_armor", "army_of_the_dead" },
+            },
+        }
+        for cls, buckets in pairs(expectedSplits) do
+            local clsCat = ns._CooldownHUDTest.BuildClassCatalog(cls)
+            local map = {}
+            for _, e in ipairs(clsCat) do
+                map[e.key] = e.category
+            end
+            for _, k in ipairs(buckets.short) do
+                AreEqual(map[k], "offensive", cls .. "." .. k .. " must stay in main rotation HUD")
+            end
+            for _, k in ipairs(buckets.long) do
+                AreEqual(map[k], "utility", cls .. "." .. k .. " must split to Utility HUD")
+            end
+        end
+
+        ns.playerClass = "HUNTER"
+        _G.C_SpellBook = nil
+        -- Learned: Kill Command (34026, 5s CD) + Volley (1510, mock 0ms non-CD) + passive trinket (13)
+        _G.IsPlayerSpell = function(id) return id == 34026 or id == 1510 end
+        _G.GetSpellBaseCooldown = function(id)
+            if id == 34026 then return 5000, 1500 end
+            if id == 1510 then return 0, 1500 end
+            return 0, 0
+        end
+        _G.GetInventoryItemLink = function(_, slot)
+            if slot == 13 then return "|Hitem:13965:0:0:0|h[Blackhand's Breadth]|h" end
+            return nil
+        end
+        _G.GetInventoryItemTexture = function(_, slot)
+            if slot == 13 then return 134075 end
+            return nil
+        end
+        _G.GetInventoryItemCooldown = function() return 0, 0, 1 end
+        rawset(_G, "C_Item", { GetItemSpell = function() return nil, nil end })
+
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.cooldownHudShowCategories = { offensive = true, defensive = true, utility = true }
+            SuperSwingTimerDB.cooldownHudDisabledSpells = {}
+            SuperSwingTimerDB.cooldownHudSplitUtility = true
+        end
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        local foundKill, foundVolley, foundTrinket = false, false, false
+        for _, entry in ipairs(st.knownEntries or {}) do
+            if entry.key == "kill_command" then foundKill = true end
+            if entry.key == "volley" then foundVolley = true end
+            if entry.key == "trinket1" then foundTrinket = true end
+        end
+        IsTrue(foundKill, "real cooldown Kill Command is tracked")
+        IsFalse(foundVolley, "0ms base-CD non-cooldown Volley is filtered out")
+        IsFalse(foundTrinket, "passive trinket with no on-use spell is filtered out")
+
+        ns.playerClass = prevClass
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.GetSpellBaseCooldown = prevGetBaseCd
+        rawset(_G, "C_Item", prevCItem)
+        _G.GetInventoryItemLink = prevGetInvLink
+        _G.GetInventoryItemTexture = prevGetInvTex
+        _G.GetInventoryItemCooldown = prevGetItemCd
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.cooldownHudShowCategories = prevCats
+            SuperSwingTimerDB.cooldownHudDisabledSpells = prevDis
+            SuperSwingTimerDB.cooldownHudSplitUtility = prevSplit
+        end
+        ns.RefreshCooldownHUD()
+    end
+
     function AuditV041:HookFailure_CapturedToDiagAndQuarantined()
         local calls = 0
         local throwing = true
@@ -6787,8 +6994,14 @@ local function RegisterSSTTests()
             'totem cooldown swipe uses Cooldown:SetCooldownFromDurationObject')
         IsTrue(cm:find('entry.cooldown.SetTimerDuration', 1, true) == nil,
             'totem cooldown swipe no longer calls non-existent Cooldown:SetTimerDuration')
-        IsTrue(cd:find('groupStartX + (offsetX or 0) - pad', 1, true) ~= nil,
-            'utility split drag overlay applies offsetX')
+        IsTrue(cd:find('u:SetPoint("CENTER", UIParent, "CENTER", 280 + (offsetX or 0), -50 + (offsetY or 0))', 1, true) ~= nil,
+            'utility split HUD is its own standalone UIParent group with offsetX')
+        IsTrue(cd:find('local utilPerRow = math_max(6, perRow)', 1, true) ~= nil,
+            'utility split HUD uses at least 6 columns per row')
+        IsTrue(cm:find('groupFrame:SetPoint("CENTER", UIParent, "CENTER", anchorX, anchorY)', 1, true) ~= nil,
+            'Class Utility group anchors directly to UIParent, never to swing bars')
+        IsTrue(fv:find('state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)', 1, true) ~= nil,
+            'Forever Class Utility container anchors directly to UIParent, never to swing bars')
         IsTrue(ui:find('ns.IsSecretValue(enemyName)', 1, true) ~= nil,
             'enemy fallback label checks IsSecretValue before string comparison')
         IsTrue(st:find('GetSpellCooldownDuration, GetGcdQuerySpellId(), false', 1, true) ~= nil,
@@ -6818,6 +7031,21 @@ local function RegisterSSTTests()
             'Rogue Cold Blood consolidated into Buff/Proc aura row')
         IsTrue(cd:find('summon_hawk_2', 1, true) ~= nil,
             'CooldownHUD renders a second independent Summon Hawk slot')
+        IsTrue(cm:find('elseif utilityGroupFrame then', 1, true) == nil,
+            'other buff rows never hide utilityGroupFrame')
+        IsTrue(cm:find('SetPoint("BOTTOMRIGHT", foreverUtil', 1, true) == nil,
+            'trap icons never anchor to Forever native AuraContainer')
+        local trapStart = cm:find('local function EnsureTrapIcon(slot)', 1, true)
+        IsTrue(trapStart ~= nil and cm:sub(trapStart, trapStart + 250):find('CreateFrame("Frame", nil, UIParent)', 1, true) ~= nil,
+            'trap icons parent to UIParent instead of mhBar')
+        IsTrue(cm:find('IsTrapSlotKnown', 1, true) ~= nil,
+            'trap icons show in Class Utility whenever the Hunter knows traps')
+        IsTrue(cd:find('GetItemSpell', 1, true) ~= nil,
+            'CooldownHUD filters passive trinkets via GetItemSpell')
+        IsTrue(cd:find('GetSpellBaseCooldown', 1, true) ~= nil,
+            'CooldownHUD filters non-cooldown spells via GetSpellBaseCooldown')
+        IsTrue(cm:find('return 99999, 99999, count or 0', 1, true) ~= nil,
+            'untimed class utility buffs render in the left Class Utility row')
     end
 
     local nGroups = 0

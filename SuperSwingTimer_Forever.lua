@@ -359,20 +359,8 @@ ns.FOREVER_WEAVE_SPELL_GROUPS = {
 -- always displays the primary active state without duration-text clutter.
 ns.FOREVER_STANCE_SPELLS = {
     HUNTER = {
-        -- Aspect of the Hawk r1-r8
-        27044, 25296, 14322, 14321, 14320, 14319, 14318, 13165,
-        -- Aspect of the Dragonhawk r1-r2 / Aspect of the Fox
-        61847, 61846, 82661,
-        -- Aspect of the Viper
-        34074,
-        -- Aspect of the Monkey
-        13163,
-        -- Aspect of the Cheetah / Aspect of the Pack
-        5118, 13159,
-        -- Aspect of the Beast (Forever r1-r4 + Classic ID)
-        1299447, 1299446, 1299445, 13161, 13171,
-        -- Aspect of the Wild r1-r4
-        49071, 27045, 20190, 20043,
+        -- Hunter Aspects live in the left Class Utility container
+        -- (FOREVER_UTILITY_SPELLS.HUNTER) so they are never double-shown.
     },
     WARRIOR = {
         2457,  -- Battle Stance
@@ -2233,7 +2221,10 @@ local function UpdateLeftStanceIcon(bar)
         return
     end
 
+    -- Hunter Aspects live in the left Class Utility container unless the user
+    -- turned Class Utility off, so never show a second Aspect in the stance slot.
     local stanceVisible = GetStanceToggle()
+        and not (ns.playerClass == "HUNTER" and not (SuperSwingTimerDB and SuperSwingTimerDB.showUtilityIcons == false))
     if not stanceVisible then
         if state.stanceIconHidden then
             return
@@ -2403,32 +2394,15 @@ local function ApplyContainerAnchors()
         end)
     end
     if state.utilityContainer then
-        -- Class Utility sits LEFT of the swing bars (SwedgeTimer class-tools
-        -- side), right-aligned to the stack's left edge at the proc row's
-        -- height. Horizontal separation replaces vertical stacking, so it
-        -- never collides with the buff/debuff rows above the bar. Anchor
-        -- picks the topmost populated row (buffs, else debuffs, else bar).
-        -- Same secret-height hazard as the debuff row (see
-        -- IsForeverDebuffRowPopulated): a populated container's height is a
-        -- secret number on Forever, so comparing it raw would raise.
-        local buffPopulated = false
-        if state.buffContainer ~= nil then
-            local okH, h = pcall(state.buffContainer.GetHeight, state.buffContainer)
-            buffPopulated = ns.IsForeverDebuffRowPopulated(okH, h)
+        -- Standalone Class Utility group anchored directly to UIParent (never
+        -- anchored to swing bars), using positions.classUtilityHud offset.
+        local offX, offY = 0, 0
+        if ns.GetHudGroupOffset then
+            offX, offY = ns.GetHudGroupOffset("classUtility")
         end
-        local anchorTarget = bar
-        local anchorY = yOffset
-        if buffPopulated then
-            anchorTarget = state.buffContainer
-            anchorY = 4
-        elseif debuffPopulated then
-            anchorTarget = state.debuffContainer
-            anchorY = 4
-        end
-        local separation = (ns.Scale and ns.Scale(72)) or 72
         pcall(function()
             state.utilityContainer:ClearAllPoints()
-            state.utilityContainer:SetPoint("BOTTOMRIGHT", anchorTarget, "TOPLEFT", -separation, anchorY)
+            state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)
         end)
     end
 
@@ -2469,6 +2443,8 @@ function ns.WrapLegacyIconUpdaters()
                 if ns.foreverNativeAuraIcons and ns.IsAuraDataSecret() then
                     if fnName == "UpdateHunterAspect" and ns.hunterAspectIcon and ns.hunterAspectIcon.Hide then
                         ns.hunterAspectIcon:Hide()
+                    elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
+                        ns.HideUtilityIconsForForever()
                     end
                     return
                 end

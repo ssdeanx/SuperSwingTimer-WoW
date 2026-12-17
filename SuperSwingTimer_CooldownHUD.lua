@@ -40,8 +40,8 @@ local DEFAULT_FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- variants are class-locked exactly as Swedge ships them (Warrior/Rogue
 -- Forever primaries; no Classic Eureka exists).
 local SHARED_RACIAL_CATALOG = {
-    { key = "blood_fury",       name = "Blood Fury",          category = "offensive", spellIDs = { 20572, 33697, 33702, 23234 } },
-    { key = "berserking",       name = "Berserking",          category = "offensive", spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
+    { key = "blood_fury",       name = "Blood Fury",          category = "utility",   spellIDs = { 20572, 33697, 33702, 23234 } },
+    { key = "berserking",       name = "Berserking",          category = "utility",   spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
     { key = "arcane_torrent",   name = "Arcane Torrent",      category = "utility",   spellIDs = { 28730, 25046, 50613 } },
     { key = "war_stomp",        name = "War Stomp",           category = "utility",   spellIDs = { 20549 } },
     { key = "stoneform",        name = "Stoneform",           category = "defensive", spellIDs = { 20594 } },
@@ -50,8 +50,8 @@ local SHARED_RACIAL_CATALOG = {
     { key = "gift_of_naaru",    name = "Gift of the Naaru",   category = "defensive", spellIDs = { 28880 } },
     { key = "perception",         name = "Perception",          category = "utility",   spellIDs = { 20600 } },
     { key = "shadowmeld",         name = "Shadowmeld",          category = "defensive", spellIDs = { 20580, 58984 } },
-    { key = "eureka_warrior",     name = "Eureka!",             category = "offensive", foreverOnly = true, classes = { WARRIOR = true }, spellIDs = { 1259813 } },
-    { key = "eureka_rogue",       name = "Eureka!",             category = "offensive", foreverOnly = true, classes = { ROGUE = true }, spellIDs = { 1259812 } },
+    { key = "eureka_warrior",     name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { WARRIOR = true }, spellIDs = { 1259813 } },
+    { key = "eureka_rogue",       name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { ROGUE = true }, spellIDs = { 1259812 } },
     { key = "elunes_light",       name = "Elune's Light",       category = "defensive", foreverOnly = true, spellIDs = { 1259799 } },
     { key = "will_to_survive",    name = "Will to Survive",     category = "defensive", foreverOnly = true, spellIDs = { 1259718 } },
     { key = "read_leyline",       name = "Read Leyline",        category = "utility",   foreverOnly = true, spellIDs = { 1259705 } },
@@ -67,11 +67,11 @@ local SHARED_RACIAL_CATALOG = {
 -- on Era before filling CLASSIC. Resolution is live: trinkets show only
 -- when equipped, consumables only when carried (weakest-first ladder).
 local SHARED_ITEM_CATALOG = {
-    { key = "trinket1", name = "Trinket 1", category = "offensive", kind = "item", invSlot = 13 },
-    { key = "trinket2", name = "Trinket 2", category = "offensive", kind = "item", invSlot = 14 },
+    { key = "trinket1", name = "Trinket 1", category = "utility", kind = "item", invSlot = 13 },
+    { key = "trinket2", name = "Trinket 2", category = "utility", kind = "item", invSlot = 14 },
     { key = "consumable_healing_potion", name = "Healing Potion", category = "defensive", kind = "item",
         items = { FOREVER = { 118, 858, 929, 1710, 3928, 13446 }, TBC = { 22797 }, CLASSIC = {} } },
-    { key = "consumable_dps_potion", name = "DPS Potion", category = "offensive", kind = "item",
+    { key = "consumable_dps_potion", name = "DPS Potion", category = "utility", kind = "item",
         itemsByClass = {
             WARRIOR = { FOREVER = { 5631, 5633, 13442 }, TBC = { 22838, 22849 }, CLASSIC = {} },
             ROGUE   = { FOREVER = { 250938, 250939, 250940, 250941, 250942, 250943 }, TBC = { 22838 }, CLASSIC = {} },
@@ -95,17 +95,17 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bloodthirst",        name = "Bloodthirst",          category = "offensive", spellIDs = { 23881, 23892, 23893, 23894, 30335 } },
         { key = "shield_slam",        name = "Shield Slam",          category = "offensive", spellIDs = { 23922, 23923, 23924, 23925, 25258, 30356 } },
         { key = "whirlwind",          name = "Whirlwind",            category = "offensive", spellIDs = { 1680 } },
-        { key = "bladestorm",         name = "Bladestorm",           category = "offensive", spellIDs = { 46924 } },
+        { key = "bladestorm",         name = "Bladestorm",           category = "utility",   spellIDs = { 46924 } },
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
-        { key = "quick_strike",       name = "Quick Strike",         category = "offensive", spellIDs = { 429765 } },
-        { key = "overpower",          name = "Overpower",            category = "offensive", spellIDs = { 7384, 7887, 11584, 11585 } },
-        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927, 34428 } },
-        { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", spellIDs = { 1310222 } },
-        { key = "death_wish",         name = "Death Wish",           category = "offensive", spellIDs = { 12292 } },
-        { key = "recklessness",       name = "Recklessness",         category = "offensive", spellIDs = { 1719 } },
-        { key = "sweeping_strikes",   name = "Sweeping Strikes",     category = "offensive", spellIDs = { 12328 } },
-        { key = "reckless_swings",    name = "Reckless Swings",      category = "offensive", spellIDs = { 1329555 } },
-        { key = "bloodrage",          name = "Bloodrage",            category = "offensive", spellIDs = { 2687 } },
+        { key = "quick_strike",       name = "Quick Strike",         category = "utility",   spellIDs = { 429765 } },
+        { key = "overpower",          name = "Overpower",            category = "utility",   spellIDs = { 7384, 7887, 11584, 11585 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "utility",   spellIDs = { 402927, 34428 } },
+        { key = "spearing_strike",    name = "Spearing Strike",      category = "utility",   spellIDs = { 1310222 } },
+        { key = "death_wish",         name = "Death Wish",           category = "utility",   spellIDs = { 12292 } },
+        { key = "recklessness",       name = "Recklessness",         category = "utility",   spellIDs = { 1719 } },
+        { key = "sweeping_strikes",   name = "Sweeping Strikes",     category = "utility",   spellIDs = { 12328 } },
+        { key = "reckless_swings",    name = "Reckless Swings",      category = "utility",   spellIDs = { 1329555 } },
+        { key = "bloodrage",          name = "Bloodrage",            category = "utility",   spellIDs = { 2687 } },
         { key = "thunder_clap",       name = "Thunder Clap",         category = "utility",   spellIDs = { 6343, 8198, 8204, 8205, 11580, 11581, 25264 } },
         { key = "pummel",             name = "Pummel",               category = "utility",   spellIDs = { 6552, 6554 } },
         { key = "taunt",              name = "Taunt",                category = "utility",   spellIDs = { 355 } },
@@ -128,9 +128,9 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "consecration",       name = "Consecration",         category = "offensive", spellIDs = { 26573, 20116, 20922, 20923, 20924, 27173 } },
         { key = "exorcism",           name = "Exorcism",             category = "offensive", spellIDs = { 879, 5614, 5615, 10312, 10313, 10314, 27138 } },
         { key = "hammer_of_wrath",    name = "Hammer of Wrath",      category = "offensive", spellIDs = { 24275, 24274, 24239, 27180 } },
-        { key = "holy_wrath",         name = "Holy Wrath",           category = "offensive", spellIDs = { 2812, 10318, 27139 } },
+        { key = "holy_wrath",         name = "Holy Wrath",           category = "utility",   spellIDs = { 2812, 10318, 27139 } },
         { key = "hammer_righteous",   name = "Hammer of Righteous",  category = "offensive", spellIDs = { 53595, 409456 } },
-        { key = "avenging_wrath",     name = "Avenging Wrath",       category = "offensive", spellIDs = { 31884 } },
+        { key = "avenging_wrath",     name = "Avenging Wrath",       category = "utility",   spellIDs = { 31884 } },
         { key = "holy_shield",        name = "Holy Shield",          category = "defensive", spellIDs = { 20925, 20927, 20928, 27179, 1239570 } },
         { key = "hammer_of_justice",  name = "Hammer of Justice",    category = "utility",   spellIDs = { 853, 5588, 5589, 10308 } },
         { key = "rebuke",             name = "Rebuke",               category = "utility",   spellIDs = { 409540, 96231 } },
@@ -140,7 +140,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "divine_shield",      name = "Divine Shield",        category = "defensive", spellIDs = { 642, 1020 } },
         { key = "lay_on_hands",       name = "Lay on Hands",         category = "defensive", spellIDs = { 633, 2800, 10310, 27154 } },
         { key = "blessing_sacrifice", name = "Blessing of Sacrifice", category = "defensive", spellIDs = { 6940, 20729 } },
-        { key = "divine_favor",       name = "Divine Favor",          category = "offensive", spellIDs = { 20216 } },
+        { key = "divine_favor",       name = "Divine Favor",          category = "utility",   spellIDs = { 20216 } },
         { key = "repentance",         name = "Repentance",            category = "utility",   spellIDs = { 20066 } },
     },
     SHAMAN = {
@@ -151,17 +151,17 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "lava_burst",         name = "Lava Burst",           category = "offensive", spellIDs = { 51505, 408490 } },
         { key = "chain_lightning",    name = "Chain Lightning",      category = "offensive", spellIDs = { 421, 930, 2860, 10605, 25439, 25442 } },
         { key = "fire_nova",          name = "Fire Nova",            category = "offensive", spellIDs = { 1535, 8498, 8499, 11314, 11315, 25547, 408331, 408341 } },
-        { key = "feral_spirit",       name = "Feral Spirit",         category = "offensive", spellIDs = { 51533 } },
-        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "offensive", spellIDs = { 30823, 425336 } },
-        { key = "fire_elemental",     name = "Fire Elemental Totem", category = "offensive", spellIDs = { 2894 } },
-        { key = "bloodlust",          name = "Bloodlust / Heroism",  category = "offensive", spellIDs = { 2825, 32182 } },
-        { key = "elemental_mastery",  name = "Elemental Mastery",    category = "offensive", spellIDs = { 16166 } },
+        { key = "feral_spirit",       name = "Feral Spirit",         category = "utility",   spellIDs = { 51533 } },
+        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "utility",   spellIDs = { 30823, 425336 } },
+        { key = "fire_elemental",     name = "Fire Elemental Totem", category = "utility",   spellIDs = { 2894 } },
+        { key = "bloodlust",          name = "Bloodlust / Heroism",  category = "utility",   spellIDs = { 2825, 32182 } },
+        { key = "elemental_mastery",  name = "Elemental Mastery",    category = "utility",   spellIDs = { 16166 } },
         { key = "wind_shear",         name = "Wind Shear",           category = "utility",   spellIDs = { 57994 } },
         { key = "grounding_totem",    name = "Grounding Totem",      category = "utility",   spellIDs = { 8177 } },
         { key = "natures_swiftness",  name = "Nature's Swiftness",   category = "defensive", spellIDs = { 16188 } },
         { key = "earth_elemental",    name = "Earth Elemental Totem", category = "defensive", spellIDs = { 2062 } },
         { key = "tremor_totem",       name = "Tremor Totem",          category = "utility",   spellIDs = { 8143 } },
-        { key = "mana_tide",          name = "Mana Tide Totem",       category = "offensive", spellIDs = { 16190, 17354, 17359 } },
+        { key = "mana_tide",          name = "Mana Tide Totem",       category = "utility",   spellIDs = { 16190, 17354, 17359 } },
         { key = "totemic_recall",     name = "Totemic Recall",        category = "utility",   spellIDs = { 36936 } },
         { key = "earthbind_totem",    name = "Earthbind Totem",       category = "utility",   spellIDs = { 2484 } },
     },
@@ -174,39 +174,35 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", spellIDs = { 53209 } },
         { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", spellIDs = { 53301 } },
         { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", spellIDs = { 415320 } },
-        { key = "raptor_strike",      name = "Raptor Strike",        category = "offensive", spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
-        { key = "mongoose_bite",      name = "Mongoose Bite",        category = "offensive", spellIDs = { 1495, 14269, 14270, 14271, 36916 } },
-        { key = "counterattack",      name = "Counterattack",        category = "offensive", spellIDs = { 19306, 20909, 20910, 27067 } },
+        { key = "raptor_strike",      name = "Raptor Strike",        category = "utility",   spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
+        { key = "mongoose_bite",      name = "Mongoose Bite",        category = "utility",   spellIDs = { 1495, 14269, 14270, 14271, 36916 } },
+        { key = "counterattack",      name = "Counterattack",        category = "utility",   spellIDs = { 19306, 20909, 20910, 27067 } },
         { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
-        { key = "volley",             name = "Volley",               category = "offensive", spellIDs = { 1510, 14294, 14295, 27022 } },
-        { key = "immolation_trap",    name = "Immolation Trap",      category = "offensive", spellIDs = { 13795, 14302, 14303, 14304, 14305 } },
-        { key = "explosive_trap",     name = "Explosive Trap",       category = "offensive", spellIDs = { 13813, 14316, 14317, 27025 } },
-        { key = "rapid_fire",         name = "Rapid Fire",           category = "offensive", spellIDs = { 3045 } },
-        { key = "bestial_wrath",      name = "Bestial Wrath",        category = "offensive", spellIDs = { 19574 } },
-        { key = "readiness",          name = "Readiness",            category = "offensive", spellIDs = { 23989 } },
+        { key = "volley",             name = "Volley",               category = "utility",   spellIDs = { 1510, 14294, 14295, 27022 } },
+        { key = "rapid_fire",         name = "Rapid Fire",           category = "utility",   spellIDs = { 3045 } },
+        { key = "bestial_wrath",      name = "Bestial Wrath",        category = "utility",   spellIDs = { 19574 } },
+        { key = "readiness",          name = "Readiness",            category = "utility",   spellIDs = { 23989 } },
         { key = "intimidation",       name = "Intimidation",         category = "utility",   spellIDs = { 19577 } },
         { key = "misdirection",       name = "Misdirection",         category = "utility",   spellIDs = { 34477 } },
         { key = "scatter_shot",       name = "Scatter Shot",         category = "utility",   spellIDs = { 19503 } },
-        { key = "freezing_trap",      name = "Freezing Trap",        category = "utility",   spellIDs = { 1499, 14310, 14311 } },
-        { key = "frost_trap",         name = "Frost Trap",           category = "utility",   spellIDs = { 13809 } },
         { key = "disengage",          name = "Disengage",            category = "defensive", spellIDs = { 781, 14272, 14273, 27015 } },
         { key = "feign_death",        name = "Feign Death",          category = "defensive", spellIDs = { 5384 } },
         { key = "deterrence",         name = "Deterrence",           category = "defensive", spellIDs = { 19263 } },
-        { key = "deadly_aspects",     name = "Deadly Aspects",       category = "offensive", spellIDs = { 19552 } },
+        { key = "deadly_aspects",     name = "Deadly Aspects",       category = "utility",   spellIDs = { 19552 } },
         { key = "tranquilizing_shot", name = "Tranquilizing Shot",   category = "utility",   spellIDs = { 19801 } },
         { key = "flare",              name = "Flare",                category = "utility",   spellIDs = { 1543 } },
     },
     ROGUE = {
-        { key = "adrenaline_rush",    name = "Adrenaline Rush",      category = "offensive", spellIDs = { 13750 } },
-        { key = "blade_flurry",       name = "Blade Flurry",         category = "offensive", spellIDs = { 13877 } },
-        { key = "killing_spree",      name = "Killing Spree",        category = "offensive", spellIDs = { 51690 } },
-        { key = "shadow_dance",       name = "Shadow Dance",         category = "offensive", spellIDs = { 51713 } },
-        { key = "cold_blood",         name = "Cold Blood",           category = "offensive", spellIDs = { 14177 } },
+        { key = "adrenaline_rush",    name = "Adrenaline Rush",      category = "utility",   spellIDs = { 13750 } },
+        { key = "blade_flurry",       name = "Blade Flurry",         category = "utility",   spellIDs = { 13877 } },
+        { key = "killing_spree",      name = "Killing Spree",        category = "utility",   spellIDs = { 51690 } },
+        { key = "shadow_dance",       name = "Shadow Dance",         category = "utility",   spellIDs = { 51713 } },
+        { key = "cold_blood",         name = "Cold Blood",           category = "utility",   spellIDs = { 14177 } },
         { key = "ghostly_strike",     name = "Ghostly Strike",       category = "offensive", spellIDs = { 14278 } },
         { key = "shank",              name = "Shank",                category = "offensive", spellIDs = { 1329283 } },
         { key = "venom",              name = "Venom",                category = "offensive", spellIDs = { 1329328 } },
-        { key = "premeditation",      name = "Premeditation",        category = "offensive", spellIDs = { 14179, 14183 } },
-        { key = "preparation",        name = "Preparation",          category = "offensive", spellIDs = { 14185 } },
+        { key = "premeditation",      name = "Premeditation",        category = "utility",   spellIDs = { 14179, 14183 } },
+        { key = "preparation",        name = "Preparation",          category = "utility",   spellIDs = { 14185 } },
         { key = "kick",               name = "Kick",                 category = "utility",   spellIDs = { 1766, 1767, 1768, 1769, 38768 } },
         { key = "kidney_shot",        name = "Kidney Shot",          category = "utility",   spellIDs = { 408, 8643 } },
         { key = "shadowstep",         name = "Shadowstep",           category = "utility",   spellIDs = { 36554, 400016 } },
@@ -219,12 +215,12 @@ local CLASS_COOLDOWN_CATALOG = {
     },
     DRUID = {
         { key = "tigers_fury",        name = "Tiger's Fury",         category = "offensive", spellIDs = { 5217, 6793, 9845, 9846 } },
-        { key = "berserk",            name = "Berserk",              category = "offensive", spellIDs = { 50334, 417141, 106951 } },
+        { key = "berserk",            name = "Berserk",              category = "utility",   spellIDs = { 50334, 417141, 106951 } },
         { key = "primal_bite",        name = "Primal Bite",          category = "offensive", spellIDs = { 407995 }, foreverOnly = true },
         { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", spellIDs = { 33878, 33986, 33987, 409805 } },
-        { key = "enrage_druid",       name = "Enrage",               category = "offensive", spellIDs = { 5229 } },
-        { key = "starfall",           name = "Starfall",             category = "offensive", spellIDs = { 48505, 53201 } },
-        { key = "force_of_nature",    name = "Force of Nature",      category = "offensive", spellIDs = { 33831 } },
+        { key = "enrage_druid",       name = "Enrage",               category = "utility",   spellIDs = { 5229 } },
+        { key = "starfall",           name = "Starfall",             category = "utility",   spellIDs = { 48505, 53201 } },
+        { key = "force_of_nature",    name = "Force of Nature",      category = "utility",   spellIDs = { 33831 } },
         { key = "innervate",          name = "Innervate",            category = "utility",   spellIDs = { 29166 } },
         { key = "feral_charge",       name = "Feral Charge",         category = "utility",   spellIDs = { 16979 } },
         { key = "skull_bash",         name = "Skull Bash",           category = "utility",   spellIDs = { 407995 }, excludeForever = true },
@@ -236,15 +232,15 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "rebirth",            name = "Rebirth",               category = "defensive", spellIDs = { 20484, 20707, 20708, 20709, 20710, 20711, 25298, 20739, 20742, 20747, 20748 } },
         { key = "challenging_roar",   name = "Challenging Roar",      category = "utility",   spellIDs = { 5209 } },
         { key = "growl",              name = "Growl",                 category = "utility",   spellIDs = { 6795 } },
-        { key = "natures_swiftness",  name = "Nature's Swiftness",    category = "offensive", spellIDs = { 17116 } },
+        { key = "natures_swiftness",  name = "Nature's Swiftness",    category = "defensive", spellIDs = { 17116 } },
     },
     MAGE = {
         { key = "fire_blast",         name = "Fire Blast",           category = "offensive", spellIDs = { 2136, 2137, 2138, 8412, 8413, 10197, 10199, 27078, 27079 } },
         { key = "cone_of_cold",       name = "Cone of Cold",         category = "offensive", spellIDs = { 120, 8492, 10159, 10160, 10161, 27087 } },
-        { key = "icy_veins",          name = "Icy Veins",            category = "offensive", spellIDs = { 12472 } },
-        { key = "arcane_power",       name = "Arcane Power",         category = "offensive", spellIDs = { 12042 } },
-        { key = "combustion",         name = "Combustion",           category = "offensive", spellIDs = { 11129 } },
-        { key = "presence_of_mind",   name = "Presence of Mind",     category = "offensive", spellIDs = { 12043 } },
+        { key = "icy_veins",          name = "Icy Veins",            category = "utility",   spellIDs = { 12472 } },
+        { key = "arcane_power",       name = "Arcane Power",         category = "utility",   spellIDs = { 12042 } },
+        { key = "combustion",         name = "Combustion",           category = "utility",   spellIDs = { 11129 } },
+        { key = "presence_of_mind",   name = "Presence of Mind",     category = "utility",   spellIDs = { 12043 } },
         { key = "evocation",          name = "Evocation",            category = "utility",   spellIDs = { 12051 } },
         { key = "counterspell",       name = "Counterspell",         category = "utility",   spellIDs = { 2139 } },
         { key = "blink",              name = "Blink",                category = "utility",   spellIDs = { 1953 } },
@@ -255,9 +251,9 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "conflagrate",        name = "Conflagrate",          category = "offensive", spellIDs = { 17962, 18930, 18931, 18932, 27266, 30912 } },
         { key = "chaos_bolt",         name = "Chaos Bolt",           category = "offensive", spellIDs = { 50796, 403629 } },
         { key = "haunt",              name = "Haunt",                category = "offensive", spellIDs = { 48181, 403501 } },
-        { key = "metamorphosis",      name = "Metamorphosis",        category = "offensive", spellIDs = { 47241, 403789 } },
-        { key = "demonic_empower",    name = "Demonic Empowerment",  category = "offensive", spellIDs = { 47193 } },
-        { key = "amplify_curse",      name = "Amplify Curse",        category = "offensive", spellIDs = { 18288 } },
+        { key = "metamorphosis",      name = "Metamorphosis",        category = "utility",   spellIDs = { 47241, 403789 } },
+        { key = "demonic_empower",    name = "Demonic Empowerment",  category = "utility",   spellIDs = { 47193 } },
+        { key = "amplify_curse",      name = "Amplify Curse",        category = "utility",   spellIDs = { 18288 } },
         { key = "fel_domination",     name = "Fel Domination",       category = "utility",   spellIDs = { 18708 } },
         { key = "shadowfury",         name = "Shadowfury",           category = "utility",   spellIDs = { 30283 } },
         { key = "death_coil",         name = "Death Coil",           category = "defensive", spellIDs = { 6789, 17925, 17926, 27223 } },
@@ -267,8 +263,8 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "mind_blast",         name = "Mind Blast",           category = "offensive", spellIDs = { 8092, 8102, 8103, 8104, 8105, 8106, 10945, 10946, 10947, 25372, 25375 } },
         { key = "shadow_word_death",  name = "Shadow Word: Death",   category = "offensive", spellIDs = { 32379, 32996, 401977 } },
         { key = "penance",            name = "Penance",              category = "offensive", spellIDs = { 47540, 402174 } },
-        { key = "power_infusion",     name = "Power Infusion",       category = "offensive", spellIDs = { 10060 } },
-        { key = "shadowfiend",        name = "Shadowfiend",          category = "offensive", spellIDs = { 34433 } },
+        { key = "power_infusion",     name = "Power Infusion",       category = "utility",   spellIDs = { 10060 } },
+        { key = "shadowfiend",        name = "Shadowfiend",          category = "utility",   spellIDs = { 34433 } },
         { key = "psychic_scream",     name = "Psychic Scream",       category = "utility",   spellIDs = { 8122, 8124, 10888, 10890 } },
         { key = "fear_ward",          name = "Fear Ward",            category = "utility",   spellIDs = { 6346 } },
         { key = "fade",               name = "Fade",                 category = "defensive", spellIDs = { 586 } },
@@ -276,11 +272,11 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "dispersion",         name = "Dispersion",           category = "defensive", spellIDs = { 47585 } },
     },
     DEATHKNIGHT = {
-        { key = "empower_rune",       name = "Empower Rune Weapon",  category = "offensive", spellIDs = { 47568 } },
-        { key = "summon_gargoyle",    name = "Summon Gargoyle",      category = "offensive", spellIDs = { 49206 } },
-        { key = "dancing_rune",       name = "Dancing Rune Weapon",  category = "offensive", spellIDs = { 49028 } },
-        { key = "unbreakable_armor",  name = "Unbreakable Armor",    category = "offensive", spellIDs = { 51271 } },
-        { key = "army_of_the_dead",   name = "Army of the Dead",     category = "offensive", spellIDs = { 42650 } },
+        { key = "empower_rune",       name = "Empower Rune Weapon",  category = "utility",   spellIDs = { 47568 } },
+        { key = "summon_gargoyle",    name = "Summon Gargoyle",      category = "utility",   spellIDs = { 49206 } },
+        { key = "dancing_rune",       name = "Dancing Rune Weapon",  category = "utility",   spellIDs = { 49028 } },
+        { key = "unbreakable_armor",  name = "Unbreakable Armor",    category = "utility",   spellIDs = { 51271 } },
+        { key = "army_of_the_dead",   name = "Army of the Dead",     category = "utility",   spellIDs = { 42650 } },
         { key = "death_grip",         name = "Death Grip",           category = "utility",   spellIDs = { 49576 } },
         { key = "mind_freeze",        name = "Mind Freeze",          category = "utility",   spellIDs = { 47528 } },
         { key = "strangulate",        name = "Strangulate",          category = "utility",   spellIDs = { 47476 } },
@@ -316,6 +312,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field _lastTex string? Last texture path applied, to skip redundant SetTexture.
 
 local hudFrame
+local utilityHudFrame = nil
 ---@type SSTCooldownHUDButton[]
 local buttonPool = {}
 local knownEntries = {}
@@ -999,14 +996,29 @@ end
 
 local utilitySplitOverlay = nil
 
--- Move-mode drag surface over the utility split group (the defensive/utility
--- icons laid out right of the swing bars). The group's buttons stay children
--- of hudFrame; only their shared offset moves, saved in positions.utilityHud
--- and applied in LayoutVisibleButtons.
+local function EnsureUtilityHUDContainer()
+    if utilityHudFrame then
+        return utilityHudFrame
+    end
+    local u = CreateFrame("Frame", "SuperSwingTimerUtilityCooldownHUD", UIParent)
+    u:SetSize(Scale(60), Scale(32))
+    u:SetFrameStrata(COOLDOWN_HUD_FRAME_STRATA)
+    u:SetFrameLevel(COOLDOWN_HUD_BASE_LEVEL)
+    u:EnableMouse(false)
+    u:SetClampedToScreen(true)
+    u:Hide()
+    ns.utilityCooldownHudFrame = u
+    utilityHudFrame = u
+    return u
+end
+
+-- Standalone Utility Cooldown HUD container anchored directly to UIParent
+-- (never anchored to hudFrame or any swing bar). Saved offset lives in
+-- positions.utilityHud and shifts the frame independently in Move Mode.
 local function EnsureUtilitySplitDragOverlay()
-    local f = EnsureHUDContainer()
+    local u = EnsureUtilityHUDContainer()
     if utilitySplitOverlay then return utilitySplitOverlay end
-    local overlay = CreateFrame("Frame", nil, f)
+    local overlay = CreateFrame("Frame", nil, u)
     overlay:SetFrameLevel(COOLDOWN_HUD_BASE_LEVEL + 14)
     overlay:EnableMouse(false)
 
@@ -1106,31 +1118,36 @@ local function HideUtilitySplitDragOverlay()
     end
 end
 
---- Place the utility split drag overlay over the split group.
---  @param groupStartX (number) left edge of the utility group in container space
+--- Place the utility split container and its drag overlay independently on UIParent.
 --  @param groupW (number) group width
 --  @param groupH (number) group height
 --  @param offsetX (number) current dragged x offset
 --  @param offsetY (number) current dragged y offset
-local function PositionUtilitySplitDragOverlay(groupStartX, groupW, groupH, offsetX, offsetY)
+local function PositionUtilitySplitDragOverlay(groupW, groupH, offsetX, offsetY)
+    local u = EnsureUtilityHUDContainer()
+    local movable = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("utility") ~= true)
     if groupW <= 0 or groupH <= 0 then
-        -- Zero utility buttons in move mode: keep an icon-size placeholder
-        -- surface so the group can still be grabbed and dragged.
-        local movableEmpty = ns.isMoveModeActive == true
-            and (ns.IsHudGroupLocked("utility") ~= true)
+        local movableEmpty = movable
         if not movableEmpty then
+            if utilityHudFrame and utilityHudFrame.Hide then
+                utilityHudFrame:Hide()
+            end
             HideUtilitySplitDragOverlay()
             return
         end
         local iconPx = Scale(math_max(16, math_min(64, tonumber(GetDB().cooldownHudIconSize) or 25)))
         groupW, groupH = iconPx, iconPx
     end
+    u:SetSize(groupW, groupH)
+    u:ClearAllPoints()
+    u:SetPoint("CENTER", UIParent, "CENTER", 280 + (offsetX or 0), -50 + (offsetY or 0))
+    u:Show()
+
     local overlay = EnsureUtilitySplitDragOverlay()
     local pad = Scale(2)
     overlay:SetSize(groupW + pad * 2, groupH + pad * 2)
     overlay:ClearAllPoints()
-    overlay:SetPoint("TOPLEFT", hudFrame, "TOP", groupStartX + (offsetX or 0) - pad, pad + (offsetY or 0))
-    local movable = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("utility") ~= true)
+    overlay:SetPoint("CENTER", u, "CENTER", 0, 0)
     if overlay._sstMouseWant ~= movable then
         overlay._sstMouseWant = movable
         overlay:EnableMouse(movable)
@@ -1210,25 +1227,24 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         return
     end
 
-    local function groupMetrics(list)
+    local utilPerRow = math_max(6, perRow)
+    local function groupMetrics(list, cols)
+        local gCols = cols or perRow
         local n = #list
-        local rows = math_ceil(n / perRow)
-        local maxCols = math_min(n, perRow)
+        local rows = math_ceil(n / gCols)
+        local maxCols = math_min(n, gCols)
         local w = maxCols * sizePx + (maxCols - 1) * gapPx
         local h = rows * sizePx + (rows - 1) * gapPx
         return rows, w, h
     end
-    local _, mainW, mainH = groupMetrics(mainButtons)
+    local _, mainW, mainH = groupMetrics(mainButtons, perRow)
     local utilW, utilH = 0, 0
     if utilityButtons then
-        _, utilW, utilH = groupMetrics(utilityButtons)
+        _, utilW, utilH = groupMetrics(utilityButtons, utilPerRow)
     end
-    local splitGapPx = Scale(72)
-    -- Container stays main-group sized (anchors center the offensive row
-    -- under the bars); the utility group extends beyond the frame's right
-    -- edge (frames do not clip children), i.e. right of the swing bars.
-    local containerW = mainW
-    local containerH = math_max(mainH, utilH)
+    -- Main container sizes strictly to mainButtons (never mixed with utilityButtons).
+    local containerW = math_max(mainW, sizePx)
+    local containerH = math_max(mainH, sizePx)
 
     -- Include ordered spellIDs in layout signature so visible list changes reflow smoothly
     -- (the utility group's drag offset is part of it too: a drag reflows at once).
@@ -1260,23 +1276,27 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     local numFontSize = math_max(8, math_floor(sizePx * 0.36 * fontScale + 0.5))
     local chgFontSize = math_max(8, math_floor(sizePx * 0.28 * fontScale + 0.5))
 
-    local function layoutGroup(list, centerX, offsetY)
+    local function layoutGroup(list, parentFrame, cols)
+        local gCols = cols or perRow
         local n = #list
-        local rows = math_ceil(n / perRow)
+        local rows = math_ceil(n / gCols)
         for rowIdx = 0, rows - 1 do
-            local startIdx = rowIdx * perRow + 1
-            local endIdx = math_min(n, startIdx + perRow - 1)
+            local startIdx = rowIdx * gCols + 1
+            local endIdx = math_min(n, startIdx + gCols - 1)
             local rowCount = endIdx - startIdx + 1
             local rowWidth = rowCount * sizePx + (rowCount - 1) * gapPx
-            local startX = centerX - rowWidth / 2 + sizePx / 2
-            local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx) + (offsetY or 0)
+            local startX = -(rowWidth / 2) + (sizePx / 2)
+            local yOffset = -(sizePx / 2) - rowIdx * (sizePx + gapPx)
 
             for colIdx = 0, rowCount - 1 do
                 local btn = list[startIdx + colIdx]
                 local xOffset = startX + colIdx * (sizePx + gapPx)
+                if btn.SetParent and btn:GetParent() ~= parentFrame then
+                    btn:SetParent(parentFrame)
+                end
                 btn:SetSize(sizePx, sizePx)
                 btn:ClearAllPoints()
-                btn:SetPoint("CENTER", f, "TOP", xOffset, yOffset)
+                btn:SetPoint("CENTER", parentFrame, "TOP", xOffset, yOffset)
                 -- Border thickness (0 hides the hairlines entirely).
                 if btn.border and btn.border.top then
                     local borderPx = ns.SafeNumber(GetDB().cooldownHudBorderSize)
@@ -1308,28 +1328,28 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     end
 
     if utilityButtons then
-        -- Main group stays centered on the container; utility group sits
-        -- right of the swing bars, starting one gap past the main width.
-        -- A dragged offset (move mode, utility group unlocked) shifts the
-        -- whole split group from that anchor.
         local utilOffX, utilOffY = 0, 0
         if ns.GetHudGroupOffset then
             utilOffX, utilOffY = ns.GetHudGroupOffset("utility")
         end
-        layoutGroup(mainButtons, 0)
-        layoutGroup(utilityButtons, mainW / 2 + splitGapPx + utilW / 2 + utilOffX, utilOffY)
-        PositionUtilitySplitDragOverlay(mainW / 2 + splitGapPx, utilW, utilH, utilOffX, utilOffY)
+        local u = EnsureUtilityHUDContainer()
+        PositionUtilitySplitDragOverlay(utilW, utilH, utilOffX, utilOffY)
+        layoutGroup(mainButtons, f, perRow)
+        layoutGroup(utilityButtons, u, utilPerRow)
     else
         if splitUtility then
             local emptyOffX, emptyOffY = 0, 0
             if ns.GetHudGroupOffset then
                 emptyOffX, emptyOffY = ns.GetHudGroupOffset("utility")
             end
-            PositionUtilitySplitDragOverlay(mainW / 2 + splitGapPx, 0, 0, emptyOffX, emptyOffY)
+            PositionUtilitySplitDragOverlay(0, 0, emptyOffX, emptyOffY)
         else
+            if utilityHudFrame and utilityHudFrame.Hide then
+                utilityHudFrame:Hide()
+            end
             HideUtilitySplitDragOverlay()
         end
-        layoutGroup(mainButtons, 0)
+        layoutGroup(mainButtons, f, perRow)
     end
 end
 
@@ -1490,6 +1510,17 @@ local function ResolveLiveItem(entry)
             if ok then texture = value end
         end
         local itemID = tonumber(string.match(link, "item:(%d+)"))
+        if invSlot == 13 or invSlot == 14 then
+            local cItem = rawget(_G, "C_Item")
+            local getSpell = (type(cItem) == "table" and type(cItem.GetItemSpell) == "function" and cItem.GetItemSpell)
+                or rawget(_G, "GetItemSpell")
+            if type(getSpell) == "function" then
+                local okSp, spellName, spellID = pcall(getSpell, itemID or link)
+                if okSp and spellName == nil and spellID == nil then
+                    return nil
+                end
+            end
+        end
         if texture == nil and itemID ~= nil then
             texture = ResolveItemTexture(itemID)
         end
@@ -1668,6 +1699,27 @@ function ns.RebuildKnownCooldowns()
                 end
             end
             local knownId = ResolveKnownEntrySpellID(entry)
+            if knownId and entry.kind ~= "item" and entry.key ~= "summon_hawk" then
+                local hasCharges = false
+                local cSpell = rawget(_G, "C_Spell")
+                if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
+                    local okChg, chgInfo = pcall(cSpell.GetSpellCharges, knownId)
+                    local maxChg = okChg and type(chgInfo) == "table" and ns.SafeNumber(chgInfo.maxCharges) or nil
+                    if maxChg ~= nil and maxChg > 0 then
+                        hasCharges = true
+                    end
+                end
+                if not hasCharges then
+                    local getBaseCd = rawget(_G, "GetSpellBaseCooldown")
+                    if type(getBaseCd) == "function" then
+                        local okCd, baseCdMs = pcall(getBaseCd, knownId)
+                        local baseMs = okCd and ns.SafeNumber(baseCdMs) or nil
+                        if baseMs ~= nil and baseMs <= 1500 then
+                            knownId = nil
+                        end
+                    end
+                end
+            end
             if knownId and entry.kind ~= "item" then
                 local resolvedName = ResolveSpellName(knownId) or entry.name
                 if not seenNames[resolvedName] then
@@ -2302,6 +2354,9 @@ function ns.UpdateCooldownHUD(force)
             visibleButtons[i] = nil
         end
         f:Hide()
+        if utilityHudFrame and utilityHudFrame.Hide then
+            utilityHudFrame:Hide()
+        end
         SetHUDTickerEnabled(false)
         return
     end
@@ -2394,6 +2449,9 @@ function ns.UpdateCooldownHUD(force)
     local hideOoc = visHide and not previewActive and not moveActive and not anyCooldownActive
     if #visibleButtons == 0 or hideOoc then
         f:Hide()
+        if utilityHudFrame and utilityHudFrame.Hide then
+            utilityHudFrame:Hide()
+        end
         SetHUDTickerEnabled(previewActive or (inCombat and ShouldUseSecretCooldowns()))
         return
     end
@@ -2412,8 +2470,12 @@ function ns.UpdateCooldownHUD(force)
     local oocAlpha = tonumber(db.cooldownHudOocAlpha)
     if oocAlpha == nil then oocAlpha = 0.75 end
     local targetAlpha = (inCombat or previewActive or moveActive or anyCooldownActive) and 1.0 or oocAlpha
-    f:SetAlpha(math_max(0.15, math_min(1.0, targetAlpha)))
+    local clampedAlpha = math_max(0.15, math_min(1.0, targetAlpha))
+    f:SetAlpha(clampedAlpha)
     f:Show()
+    if utilityHudFrame and utilityHudFrame.IsShown and utilityHudFrame:IsShown() then
+        utilityHudFrame:SetAlpha(clampedAlpha)
+    end
 
     if ns.isMoveModeActive then
         ns.SetCooldownHUDMoveOverlay(true)

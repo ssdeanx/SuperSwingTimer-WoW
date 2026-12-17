@@ -190,20 +190,20 @@ local function IsHunterAutoRepeatActive(fallbackState)
     local autoRepeatActive = nil
     if C_Spell and type(C_Spell.IsAutoRepeatSpell) == "function" then
         local ok, isRepeating = pcall(C_Spell.IsAutoRepeatSpell, ns.AUTO_SHOT_ID)
-        if ok and isRepeating ~= nil then
+        if ok and not ns.IsSecretValue(isRepeating) and isRepeating ~= nil then
             autoRepeatActive = isRepeating == true
         elseif type(ns.GetSpellInfo) == "function" then
             local autoShotName = ns.GetSpellInfo(ns.AUTO_SHOT_ID)
             if autoShotName then
                 ok, isRepeating = pcall(C_Spell.IsAutoRepeatSpell, autoShotName)
-                if ok and isRepeating ~= nil then
+                if ok and not ns.IsSecretValue(isRepeating) and isRepeating ~= nil then
                     autoRepeatActive = isRepeating == true
                 end
             end
         end
     elseif type(rawget(_G, "IsAutoRepeatSpell")) == "function" then
         local ok, isRepeating = pcall(rawget(_G, "IsAutoRepeatSpell"), ns.AUTO_SHOT_ID)
-        if ok and isRepeating ~= nil then
+        if ok and not ns.IsSecretValue(isRepeating) and isRepeating ~= nil then
             autoRepeatActive = isRepeating == true
         end
     end
