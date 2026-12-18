@@ -1803,10 +1803,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
     elseif event == "PLAYER_SWING_RANGE_UPDATE" then
         local swingType, isInRange, checksRange = ...
-        if ns.CanAccessValue(swingType) and not ns.IsSecretValue(swingType) and swingType ~= nil then
+        if not ns.IsSecretValue(swingType) and swingType ~= nil then
             ns.swingRangeCache = ns.swingRangeCache or {}
-            if ns.CanAccessAllValues(checksRange, isInRange)
-                and not ns.IsSecretValue(checksRange) and not ns.IsSecretValue(isInRange) and checksRange then
+            if not ns.IsSecretValue(checksRange) and not ns.IsSecretValue(isInRange) and checksRange then
                 ns.swingRangeCache[swingType] = (isInRange == true)
             else
                 ns.swingRangeCache[swingType] = nil
@@ -1921,6 +1920,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
         if ns.RefreshEnemyTarget then
             ns.RefreshEnemyTarget()
         end
+        if ns.UpdateComboPointVisual then
+            ns.UpdateComboPointVisual(true)
+        end
         if ns.playerClass == "HUNTER" and ns.UpdateHunterRangeHelperVisual then
             ns.UpdateHunterRangeHelperVisual()
         end
@@ -2021,42 +2023,33 @@ frame:SetScript("OnEvent", function (_, event, ...)
             if ns.SetUpdateEnabled and ns.HasActiveTimers then
                 ns.SetUpdateEnabled(ns.HasActiveTimers())
             end
-        elseif unit == "target" and ns.playerClass == "SHAMAN" and ns.UpdateShamanFlameShockBar then
-            ns.UpdateShamanFlameShockBar(true)
-        elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorDeepWoundsBar then
-            ns.UpdateWarriorDeepWoundsBar(true)
-        elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorRendBar then
-            ns.UpdateWarriorRendBar(true)
-        elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorThunderClapBar then
-            ns.UpdateWarriorThunderClapBar(true)
-        elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorDemoShoutBar then
-            ns.UpdateWarriorDemoShoutBar(true)
-        elseif unit == "target" and ns.playerClass == "DRUID" and ns.UpdateDruidMangleBar then
-            ns.UpdateDruidMangleBar(true)
-        elseif unit == "target" and ns.playerClass == "DRUID" and ns.UpdateDruidRipBar then
-            ns.UpdateDruidRipBar(true)
-        elseif unit == "target" and ns.playerClass == "DRUID" and ns.UpdateDruidRakeBar then
-            ns.UpdateDruidRakeBar(true)
-        elseif unit == "target" and ns.playerClass == "ROGUE" and ns.UpdateRogueRuptureBar then
-            ns.UpdateRogueRuptureBar(true)
-        elseif unit == "target" and ns.playerClass == "HUNTER" and ns.UpdateHunterSerpentStingBar then
-            ns.UpdateHunterSerpentStingBar(true)
-        elseif unit == "target" and ns.playerClass == "PALADIN" and ns.UpdatePaladinJudgementBar then
-            ns.UpdatePaladinJudgementBar(true)
-        elseif unit == "target" and ns.playerClass == "PALADIN" and ns.UpdatePaladinSealVengeanceBar then
-            ns.UpdatePaladinSealVengeanceBar(true)
-        elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorSunderArmorBar then
-            ns.UpdateWarriorSunderArmorBar(true)
-        elseif unit == "target" and ns.playerClass == "ROGUE" and ns.UpdateRogueExposeArmorBar then
-            ns.UpdateRogueExposeArmorBar(true)
-        elseif unit == "target" and ns.playerClass == "HUNTER" and ns.UpdateHunterWingClipBar then
-            ns.UpdateHunterWingClipBar(true)
-        elseif unit == "target" and ns.playerClass == "HUNTER" and ns.UpdateHunterConcussionShotBar then
-            ns.UpdateHunterConcussionShotBar(true)
-        elseif unit == "target" and ns.playerClass == "HUNTER" and ns.UpdateHunterImmolationTrapBar then
-            ns.UpdateHunterImmolationTrapBar(true)
-        elseif unit == "target" and ns.playerClass == "HUNTER" and ns.UpdateHunterExplosiveTrapBar then
-            ns.UpdateHunterExplosiveTrapBar(true)
+        elseif unit == "target" then
+            local playerClass = ns.playerClass
+            if playerClass == "SHAMAN" then
+                if ns.UpdateShamanFlameShockBar then ns.UpdateShamanFlameShockBar(true) end
+            elseif playerClass == "WARRIOR" then
+                if ns.UpdateWarriorDeepWoundsBar then ns.UpdateWarriorDeepWoundsBar(true) end
+                if ns.UpdateWarriorRendBar then ns.UpdateWarriorRendBar(true) end
+                if ns.UpdateWarriorThunderClapBar then ns.UpdateWarriorThunderClapBar(true) end
+                if ns.UpdateWarriorDemoShoutBar then ns.UpdateWarriorDemoShoutBar(true) end
+                if ns.UpdateWarriorSunderArmorBar then ns.UpdateWarriorSunderArmorBar(true) end
+            elseif playerClass == "DRUID" then
+                if ns.UpdateDruidMangleBar then ns.UpdateDruidMangleBar(true) end
+                if ns.UpdateDruidRipBar then ns.UpdateDruidRipBar(true) end
+                if ns.UpdateDruidRakeBar then ns.UpdateDruidRakeBar(true) end
+            elseif playerClass == "ROGUE" then
+                if ns.UpdateRogueRuptureBar then ns.UpdateRogueRuptureBar(true) end
+                if ns.UpdateRogueExposeArmorBar then ns.UpdateRogueExposeArmorBar(true) end
+            elseif playerClass == "HUNTER" then
+                if ns.UpdateHunterSerpentStingBar then ns.UpdateHunterSerpentStingBar(true) end
+                if ns.UpdateHunterWingClipBar then ns.UpdateHunterWingClipBar(true) end
+                if ns.UpdateHunterConcussionShotBar then ns.UpdateHunterConcussionShotBar(true) end
+                if ns.UpdateHunterImmolationTrapBar then ns.UpdateHunterImmolationTrapBar(true) end
+                if ns.UpdateHunterExplosiveTrapBar then ns.UpdateHunterExplosiveTrapBar(true) end
+            elseif playerClass == "PALADIN" then
+                if ns.UpdatePaladinJudgementBar then ns.UpdatePaladinJudgementBar(true) end
+                if ns.UpdatePaladinSealVengeanceBar then ns.UpdatePaladinSealVengeanceBar(true) end
+            end
         end
     elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT"
         or event == "UNIT_DISPLAYPOWER" or event == "UNIT_MAXPOWER" then
@@ -2066,6 +2059,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
                 ns.HandleRogueEnergyPowerUpdate(unit, powerType)
             elseif ns.playerClass == "DRUID" and ns.HandleDruidEnergyPowerUpdate and (powerType == nil or powerType == "ENERGY") then
                 ns.HandleDruidEnergyPowerUpdate(unit, powerType)
+            end
+            if ns.UpdateComboPointVisual and (powerType == nil or powerType == "COMBO_POINTS") then
+                ns.UpdateComboPointVisual(true)
             end
             if ns.UpdatePlayerPowerBar then
                 ns.UpdatePlayerPowerBar()
@@ -2169,6 +2165,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
         ns.swingRangeCache = nil
         if ns.RefreshEnemyTarget then
             ns.RefreshEnemyTarget()
+        end
+        if ns.UpdateComboPointVisual then
+            ns.UpdateComboPointVisual(true)
         end
         if ns.playerClass == "HUNTER" and ns.UpdateHunterRangeHelperVisual then
             ns.UpdateHunterRangeHelperVisual()

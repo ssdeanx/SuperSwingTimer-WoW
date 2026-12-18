@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.1", 1, true) ~= nil, "TOC Version must be v0.4.1")
+        IsTrue(content:find("## Version: v0.4.2", 1, true) ~= nil, "TOC Version must be v0.4.2")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -4478,6 +4478,7 @@ local function RegisterSSTTests()
         AreEqual(r, safeDefault.r, "safe verdict paints the safe tint")
         AreEqual(g, safeDefault.g, "safe verdict paints the safe tint (g)")
         AreEqual(b, safeDefault.b, "safe verdict paints the safe tint (b)")
+        AreEqual(a, safeDefault.a, "safe verdict paints the safe tint (a)")
         r, g, b = ns.ResolveHunterCastBarColor(false, base)
         AreEqual(r, zoneDefault.r, "clipping verdict paints the clip tint")
         AreEqual(g, zoneDefault.g, "clipping verdict paints the clip tint (g)")
@@ -7326,6 +7327,153 @@ local function RegisterSSTTests()
             'dead omenGlow colour row removed')
         IsTrue(cf:find('AddColor("Shaman Windfury ICD Color", "windfuryIcd"', 1, true) == nil,
             'dead windfuryIcd colour row removed')
+    end
+
+    function AuditV042:UnitAuraTarget_DispatchesAllClassBars()
+        local mainSrc = ReadSourceFile('SuperSwingTimer.lua')
+        IsTrue(mainSrc ~= nil, 'SuperSwingTimer.lua readable')
+        if not mainSrc then return end
+        IsTrue(mainSrc:find('elseif unit == "target" then', 1, true) ~= nil,
+            'UNIT_AURA target branch dispatches per-class without elseif short-circuit')
+        IsTrue(mainSrc:find('elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorDeepWoundsBar', 1, true) == nil,
+            'old short-circuiting Warrior elseif chain removed')
+        IsTrue(mainSrc:find('if ns.UpdateWarriorRendBar then ns.UpdateWarriorRendBar(true) end', 1, true) ~= nil,
+            'Warrior Rend updates independently on UNIT_AURA(target)')
+        IsTrue(mainSrc:find('if ns.UpdateWarriorSunderArmorBar then ns.UpdateWarriorSunderArmorBar(true) end', 1, true) ~= nil,
+            'Warrior Sunder updates independently on UNIT_AURA(target)')
+        IsTrue(mainSrc:find('if ns.UpdateDruidRipBar then ns.UpdateDruidRipBar(true) end', 1, true) ~= nil,
+            'Druid Rip updates independently on UNIT_AURA(target)')
+        IsTrue(mainSrc:find('if ns.UpdateRogueExposeArmorBar then ns.UpdateRogueExposeArmorBar(true) end', 1, true) ~= nil,
+            'Rogue Expose Armor updates independently on UNIT_AURA(target)')
+    end
+
+    function AuditV042:TargetAuraSnapshot_SecretModeFastPaths()
+        local prevForever = ns.isForever
+        local prevIsAuraSecret = ns.IsAuraDataSecret
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local scanned = 0
+        ns.isForever = true
+        ns.IsAuraDataSecret = function() return true end
+        _G.UnitAura = function() scanned = scanned + 1; return nil end
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+        local snap = ns.GetTargetAuraSnapshot(true)
+        IsTrue(type(snap) == 'table' and #snap == 0, 'secret aura mode returns empty snapshot')
+        AreEqual(scanned, 0, 'secret aura mode does not scan UnitAura')
+        _G.UnitAura = prevUnitAura
+        ns.IsAuraDataSecret = prevIsAuraSecret
+        ns.isForever = prevForever
+    end
+
+    function AuditV042:CooldownHUD_TickerSkipsRedundantSecretQueries()
+        local db = SuperSwingTimerDB
+        if not db then return end
+        local prevForever = ns.isForever
+        local prevTBC = ns.isTBC
+        local prevClass = ns.playerClass
+        local prevCSecrets = rawget(_G, 'C_Secrets')
+        local prevCanSecrets = rawget(_G, 'canaccesssecrets')
+        local prevIsPlayerSpell = rawget(_G, 'IsPlayerSpell')
+        local prevCSpellBook = rawget(_G, 'C_SpellBook')
+        local prevCSpell = rawget(_G, 'C_Spell')
+        local prevInCombat = ns.playerInCombat
+        local prevShowReady = db.cooldownHudShowReady
+        local getMockTime = rawget(_G, 'GetMockTime')
+        local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+
+        ns.isForever = true
+        ns.isTBC = false
+        ns.playerClass = 'PALADIN'
+        ns.playerInCombat = true
+        db.showCooldownHud = true
+        db.cooldownHudShowReady = true
+        _G.C_SpellBook = nil
+        _G.C_Secrets = {
+            ShouldCooldownsBeSecret = function() return true end,
+            ShouldSpellCooldownBeSecret = function() return true end,
+        }
+        _G.canaccesssecrets = function() return false end
+        _G.IsPlayerSpell = function(id) return id == 31884 end
+        local queries = 0
+        _G.C_Spell = {
+            GetSpellCooldown = function()
+                queries = queries + 1
+                return { isActive = true, isOnGCD = false }
+            end,
+            GetSpellCooldownDuration = function() return {} end,
+        }
+        if setMockTime then setMockTime(prevNow) end
+        ns.RefreshCooldownHUD()
+        local afterRefresh = queries
+        IsTrue(afterRefresh >= 1, 'initial refresh queries C_Spell.GetSpellCooldown')
+        -- Simulated 10Hz ticker tick within 0.5s with dirty=false reuses cache
+        if setMockTime then setMockTime(prevNow + 0.1) end
+        ns.UpdateCooldownHUD(false, true, false)
+        AreEqual(queries, afterRefresh, 'idle ticker tick within 0.5s skips redundant C_Spell queries')
+        -- Event-dirty ticker tick re-queries immediately
+        ns.UpdateCooldownHUD(false, true, true)
+        IsTrue(queries > afterRefresh, 'dirty ticker tick re-queries C_Spell immediately')
+
+        if setMockTime then setMockTime(prevNow) end
+        _G.C_Spell = prevCSpell
+        _G.C_SpellBook = prevCSpellBook
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.canaccesssecrets = prevCanSecrets
+        _G.C_Secrets = prevCSecrets
+        ns.playerClass = prevClass
+        ns.isTBC = prevTBC
+        ns.isForever = prevForever
+        ns.playerInCombat = prevInCombat
+        db.cooldownHudShowReady = prevShowReady
+        ns.RefreshCooldownHUD()
+    end
+
+    function AuditV042:CooldownHUD_DetachedDragUsesDedicatedTicker()
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        IsTrue(cd:find('self._dragTicker:SetScript("OnUpdate", OnDragUpdate)', 1, true) ~= nil,
+            'detached HUD drag uses dedicated _dragTicker instead of HookScript on hudFrame')
+        IsTrue(cd:find('container:HookScript("OnUpdate"', 1, true) == nil,
+            'hudFrame no longer uses HookScript("OnUpdate") which SetHUDTickerEnabled overwrote')
+    end
+
+    function AuditV042:WrapLegacyIconUpdaters_SkipsZeroRefreshLoop()
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevIsSecret = ns.IsAuraDataSecret
+        local prevRefresh = ns.RefreshUpdateLoop
+        local prevBuffCount = ns.activeBuffIconCount
+        local prevUtilCount = ns.activeUtilityIconCount
+
+        local refreshCalls = 0
+        ns.foreverNativeAuraIcons = true
+        ns.IsAuraDataSecret = function() return true end
+        ns.RefreshUpdateLoop = function() refreshCalls = refreshCalls + 1 end
+        ns.activeBuffIconCount = 0
+        ns.activeUtilityIconCount = 0
+        local targetFnName
+        for _, name in ipairs({
+            'UpdateWarriorBuffIcons', 'UpdatePaladinBuffIcons', 'UpdateShamanBuffIcons',
+            'UpdateDruidBuffIcons', 'UpdateHunterBuffIcons', 'UpdateRogueBuffIcons',
+            'UpdateUtilityIcons', 'UpdateHunterAspect',
+        }) do
+            if type(ns[name]) == 'function' then
+                targetFnName = name
+                break
+            end
+        end
+        Exists(targetFnName, 'at least one legacy icon updater exists to test wrapping')
+        if ns.WrapLegacyIconUpdaters and targetFnName then
+            ns.WrapLegacyIconUpdaters()
+            ns[targetFnName](0.1)
+            AreEqual(refreshCalls, 0, 'wrapped updater does not call RefreshUpdateLoop when icon counts are already 0')
+        end
+
+        ns.activeUtilityIconCount = prevUtilCount
+        ns.activeBuffIconCount = prevBuffCount
+        ns.RefreshUpdateLoop = prevRefresh
+        ns.IsAuraDataSecret = prevIsSecret
+        ns.foreverNativeAuraIcons = prevNative
     end
 
     local nGroups = 0

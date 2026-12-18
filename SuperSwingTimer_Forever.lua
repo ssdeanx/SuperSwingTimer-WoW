@@ -1008,7 +1008,7 @@ end
 -- glow gold. Matches the tracked-icon glow window in SuperSwingTimer_ClassMods.lua
 -- so every aura icon row on every client expires with the same 5-second cue.
 local FOREVER_AURA_GLOW_SECONDS = 5.0
-local FOREVER_AURA_GLOW_INTERVAL = 0.05
+local FOREVER_AURA_GLOW_INTERVAL = 0.10
 local FOREVER_GLOW_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 local expiringGlowCurve = nil
 local foreverGlowHost = nil
@@ -1213,6 +1213,13 @@ local function OnForeverGlowHostUpdate(_, elapsed)
         return
     end
     glowUpdateTimer = glowUpdateTimer + (elapsed or 0)
+    if glowUpdateTimer < FOREVER_AURA_GLOW_INTERVAL then
+        return
+    end
+    glowUpdateTimer = glowUpdateTimer - FOREVER_AURA_GLOW_INTERVAL
+    if glowUpdateTimer < 0 then
+        glowUpdateTimer = 0
+    end
     local now = 0
     if ns.GetAlignedTime then
         local okNow, t = pcall(ns.GetAlignedTime)
@@ -1221,16 +1228,9 @@ local function OnForeverGlowHostUpdate(_, elapsed)
     -- No entry resolves a duration object: nothing can glow this pass.
     -- Hide the host (overlays are already alpha 0) and probe again only
     -- after a backoff instead of re-running the resolve pcall storm at
-    -- 20Hz; ApplyForeverGlowHostState re-shows the host on registration.
+    -- 10Hz; ApplyForeverGlowHostState re-shows the host on registration.
     if now > 0 and now < glowProbeBackoffUntil then
         return
-    end
-    if glowUpdateTimer < FOREVER_AURA_GLOW_INTERVAL then
-        return
-    end
-    glowUpdateTimer = glowUpdateTimer - FOREVER_AURA_GLOW_INTERVAL
-    if glowUpdateTimer < 0 then
-        glowUpdateTimer = 0
     end
     local anyResolved = UpdateForeverGlowEntries()
     if anyResolved ~= true then
@@ -1548,11 +1548,11 @@ local function StyleAuraButton(frame, options)
             -- arithmetic, and a failure here must never skip the hand-over.
             local directionEnum = GetGlobal("Enum")
             local direction = directionEnum and directionEnum.StatusBarTimerDirection
-            local opts
+            local timerOpts
             if direction and direction.RemainingTime ~= nil then
-                opts = { direction = direction.RemainingTime }
+                timerOpts = { direction = direction.RemainingTime }
             end
-            frame:SetDurationBar(bar, opts)
+            frame:SetDurationBar(bar, timerOpts)
             durationBar = bar
             bar:SetFrameLevel(ResolveGlowOverlayLevel(frame))
         end)
@@ -2298,7 +2298,7 @@ local function UpdateLeftStanceIcon(bar)
     local slotPlainShown = false
     if state.stanceSlot and state.stanceSlot.IsShown then
         local slotShownOk, slotIsShown = pcall(state.stanceSlot.IsShown, state.stanceSlot)
-        if slotShownOk and ns.CanAccessValue(slotIsShown) and not ns.IsSecretValue(slotIsShown) and slotIsShown == true then
+        if slotShownOk and not ns.IsSecretValue(slotIsShown) and slotIsShown == true then
             slotPlainShown = true
         end
     end
@@ -2464,6 +2464,7 @@ end
 -- are live. Functions cannot carry fields in Lua 5.1, so the "already wrapped"
 -- state lives in this name-keyed table instead of on the function itself.
 local wrappedLegacyUpdaters = {}
+local wrappedLegacyComplete = false
 local LEGACY_WRAPPED_ICON_UPDATERS = {
     "UpdateHunterAspect",
     "UpdateHunterBuffIcons",
@@ -2475,31 +2476,43 @@ local LEGACY_WRAPPED_ICON_UPDATERS = {
     "UpdateUtilityIcons",
 }
 function ns.WrapLegacyIconUpdaters()
+    if wrappedLegacyComplete then
+        return
+    end
+    local allWrapped = true
     for _, fnName in ipairs(LEGACY_WRAPPED_ICON_UPDATERS) do
         local orig = ns[fnName]
-        if type(orig) == "function" and not wrappedLegacyUpdaters[fnName] then
-            local wrapped
-            wrapped = function(...)
-                -- Only stand down while aura data is actually secret. With a
-                -- readable aura the classic groups keep rendering, which
-                -- preserves the cooldown-only icons the native lists omit.
-                if ns.foreverNativeAuraIcons and ns.IsAuraDataSecret() then
-                    if fnName == "UpdateHunterAspect" and ns.hunterAspectIcon and ns.hunterAspectIcon.Hide then
-                        ns.hunterAspectIcon:Hide()
-                    elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
-                        ns.HideUtilityIconsForForever()
+        if type(orig) == "function" then
+            if not wrappedLegacyUpdaters[fnName] then
+                local wrapped
+                wrapped = function(...)
+                    -- Only stand down while aura data is actually secret. With a
+                    -- readable aura the classic groups keep rendering, which
+                    -- preserves the cooldown-only icons the native lists omit.
+                    if ns.foreverNativeAuraIcons and ns.IsAuraDataSecret() then
+                        if fnName == "UpdateHunterAspect" and ns.hunterAspectIcon and ns.hunterAspectIcon.Hide then
+                            ns.hunterAspectIcon:Hide()
+                        elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
+                            ns.HideUtilityIconsForForever()
+                        end
+                        local hadActive = (ns.activeBuffIconCount or 0) ~= 0 or (ns.activeUtilityIconCount or 0) ~= 0
+                        ns.activeBuffIconCount = 0
+                        ns.activeUtilityIconCount = 0
+                        if hadActive and ns.RefreshUpdateLoop then ns.RefreshUpdateLoop() end
+                        return
                     end
-                    ns.activeBuffIconCount = 0
-                    ns.activeUtilityIconCount = 0
-                    if ns.RefreshUpdateLoop then ns.RefreshUpdateLoop() end
-                    return
+                    ns._foreverUtilityHidden = false
+                    return orig(...)
                 end
-                ns._foreverUtilityHidden = false
-                return orig(...)
+                wrappedLegacyUpdaters[fnName] = true
+                ns[fnName] = wrapped
             end
-            wrappedLegacyUpdaters[fnName] = true
-            ns[fnName] = wrapped
+        elseif not wrappedLegacyUpdaters[fnName] then
+            allWrapped = false
         end
+    end
+    if allWrapped then
+        wrappedLegacyComplete = true
     end
 end
 
@@ -2795,20 +2808,23 @@ function ns.UpdateForeverAuraIcons(elapsed)
     local utilityDb = GetDB()
     local utilityVisible = (not utilityDb or utilityDb.showUtilityIcons ~= false) and ns.IsAuraDataSecret()
 
-    if state.buffContainer then
-        pcall(function()
-            if buffVisible then state.buffContainer:Show() else state.buffContainer:Hide() end
-        end)
+    if state.buffContainer and state._shownBuff ~= buffVisible then
+        local fn = buffVisible and state.buffContainer.Show or state.buffContainer.Hide
+        if fn and pcall(fn, state.buffContainer) then
+            state._shownBuff = buffVisible
+        end
     end
-    if state.debuffContainer then
-        pcall(function()
-            if debuffVisible then state.debuffContainer:Show() else state.debuffContainer:Hide() end
-        end)
+    if state.debuffContainer and state._shownDebuff ~= debuffVisible then
+        local fn = debuffVisible and state.debuffContainer.Show or state.debuffContainer.Hide
+        if fn and pcall(fn, state.debuffContainer) then
+            state._shownDebuff = debuffVisible
+        end
     end
-    if state.utilityContainer then
-        pcall(function()
-            if utilityVisible then state.utilityContainer:Show() else state.utilityContainer:Hide() end
-        end)
+    if state.utilityContainer and state._shownUtility ~= utilityVisible then
+        local fn = utilityVisible and state.utilityContainer.Show or state.utilityContainer.Hide
+        if fn and pcall(fn, state.utilityContainer) then
+            state._shownUtility = utilityVisible
+        end
     end
 
     -- Size or spacing changes require a fresh layout definition. Both rows share

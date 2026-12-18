@@ -321,6 +321,8 @@ local visibleButtons = {}
 local activeTickerAttached = false
 local refreshAccum = 0
 local cooldownRefreshDirty = false
+local nextTintPollAt = 0
+local TINT_POLL_INTERVAL = 0.15
 local lastLayoutSig = nil
 local lastAnchorSig = nil
 local cachedGlowCurve = nil
@@ -742,34 +744,18 @@ local function AttachDetachedDrag(container)
         if not self.isMoving then return end
         self.isMoving = false
         self.dragData = nil
+        if self._dragTicker and self._dragTicker.SetScript then
+            self._dragTicker:SetScript("OnUpdate", nil)
+        end
         SaveDetachedPosition(self)
     end
 
-    container:SetScript("OnMouseDown", function(self, button)
-        if button ~= "LeftButton" then return end
-        -- The main group's own lock is the only gate here (plus detached
-        -- mode below): the master Lock Bars toggle must not veto a group
-        -- the user unlocked on its own toggle.
-        if ns.IsHudGroupLocked("main") == true then return end
-        local db = GetDB()
-        if (db.cooldownHudAnchorMode or "below_power") ~= "detached" then return end
-        if type(GetCursorPosition) ~= "function" or not UIParent or not UIParent.GetEffectiveScale then return end
-        local cx, cy = GetCursorPosition()
-        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
-        if cx == nil or cy == nil then return end
-        local scale = UIParent:GetEffectiveScale() or 1
-        self.isMoving = true
-        self.dragData = { cursorX = cx / scale, cursorY = cy / scale }
-    end)
-
-    container:SetScript("OnMouseUp", function(self, button)
-        if button == "LeftButton" then
+    local function OnDragUpdate()
+        local self = container
+        if not self.isMoving or not self.dragData then
             StopDrag(self)
+            return
         end
-    end)
-
-    container:HookScript("OnUpdate", function(self)
-        if not self.isMoving or not self.dragData then return end
         if type(GetCursorPosition) ~= "function" then return end
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
@@ -789,6 +775,33 @@ local function AttachDetachedDrag(container)
         self:SetPoint(point or "CENTER", UIParent, relPoint or "CENTER", (x or 0) + dx, (y or 0) + dy)
         self.dragData.cursorX = cx
         self.dragData.cursorY = cy
+    end
+
+    container:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        -- The main group's own lock is the only gate here (plus detached
+        -- mode below): the master Lock Bars toggle must not veto a group
+        -- the user unlocked on its own toggle.
+        if ns.IsHudGroupLocked("main") == true then return end
+        local db = GetDB()
+        if (db.cooldownHudAnchorMode or "below_power") ~= "detached" then return end
+        if type(GetCursorPosition) ~= "function" or not UIParent or not UIParent.GetEffectiveScale then return end
+        local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
+        local scale = UIParent:GetEffectiveScale() or 1
+        self.isMoving = true
+        self.dragData = { cursorX = cx / scale, cursorY = cy / scale }
+        if not self._dragTicker then
+            self._dragTicker = CreateFrame("Frame", nil, self)
+        end
+        self._dragTicker:SetScript("OnUpdate", OnDragUpdate)
+    end)
+
+    container:SetScript("OnMouseUp", function(self, button)
+        if button == "LeftButton" then
+            StopDrag(self)
+        end
     end)
 end
 
@@ -1044,6 +1057,7 @@ local function EnsureUtilitySplitDragOverlay()
         local dragData = self.dragData
         self.isMoving = false
         self.dragData = nil
+        self:SetScript("OnUpdate", nil)
         if ns.SaveHudGroupOffset then
             local offX, offY
             if dragData then
@@ -1055,31 +1069,11 @@ local function EnsureUtilitySplitDragOverlay()
         end
     end
 
-    overlay:SetScript("OnMouseDown", function(self, button)
-        if button ~= "LeftButton" then return end
-        if ns.IsHudGroupLocked("utility") == true then return end
-        if type(GetCursorPosition) ~= "function" or not UIParent then return end
-        local cx, cy = GetCursorPosition()
-        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
-        if cx == nil or cy == nil then return end
-        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-        local startOffX, startOffY = 0, 0
-        if ns.GetHudGroupOffset then
-            startOffX, startOffY = ns.GetHudGroupOffset("utility")
+    local function OnUtilityDragUpdate(self)
+        if not self.isMoving or not self.dragData then
+            StopDrag(self)
+            return
         end
-        self.isMoving = true
-        self.dragData = {
-            cursorX = cx / scale,
-            cursorY = cy / scale,
-            offX = startOffX,
-            offY = startOffY,
-        }
-    end)
-    overlay:SetScript("OnMouseUp", function(self, button)
-        if button == "LeftButton" then StopDrag(self) end
-    end)
-    overlay:HookScript("OnUpdate", function(self)
-        if not self.isMoving or not self.dragData then return end
         if type(GetCursorPosition) ~= "function" then return end
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
@@ -1109,6 +1103,31 @@ local function EnsureUtilitySplitDragOverlay()
         self.dragData.cursorX = cx
         self.dragData.cursorY = cy
         ns.UpdateCooldownHUD(false)
+    end
+
+    overlay:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        if ns.IsHudGroupLocked("utility") == true then return end
+        if type(GetCursorPosition) ~= "function" or not UIParent then return end
+        local cx, cy = GetCursorPosition()
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
+        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        local startOffX, startOffY = 0, 0
+        if ns.GetHudGroupOffset then
+            startOffX, startOffY = ns.GetHudGroupOffset("utility")
+        end
+        self.isMoving = true
+        self.dragData = {
+            cursorX = cx / scale,
+            cursorY = cy / scale,
+            offX = startOffX,
+            offY = startOffY,
+        }
+        self:SetScript("OnUpdate", OnUtilityDragUpdate)
+    end)
+    overlay:SetScript("OnMouseUp", function(self, button)
+        if button == "LeftButton" then StopDrag(self) end
     end)
 
     utilitySplitOverlay = overlay
@@ -1802,6 +1821,14 @@ local function ClearButtonVisuals(btn)
         btn.cooldown:SetCooldown(0, 0)
     end
     SetClassicGlowState(btn, false)
+    btn._lastTintR = nil
+    btn._lastTintG = nil
+    btn._lastTintB = nil
+    btn._secretSpellID = nil
+    btn._secretDurObj = nil
+    btn._secretLastQueryAt = nil
+    btn._secretKnownRealCd = nil
+    btn._secretProcActive = nil
     if btn.icon and btn.icon.SetVertexColor then
         btn.icon:SetVertexColor(1, 1, 1, 1)
     end
@@ -1907,7 +1934,7 @@ local function QueryStandardCharges(spellID)
     return nil, nil, 0, 0, false
 end
 
-local function UpdateButtonSecret(btn, spellID, db, now)
+local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
     local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
     local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
     local showNumbers = (db.cooldownHudShowNumbers ~= false)
@@ -1926,79 +1953,101 @@ local function UpdateButtonSecret(btn, spellID, db, now)
         btn.countText:Hide()
     end
 
-    local cSpell = rawget(_G, "C_Spell")
-    -- Inspect NeverSecret booleans when table contents are accessible.
-    local knownRealCd = nil
-    if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
-        local ok, cdInfo = pcall(cSpell.GetSpellCooldown, spellID)
-        if ok and ns.CanAccessTable(cdInfo) and type(cdInfo.isActive) == "boolean" then
-            knownRealCd = (cdInfo.isActive == true) and (cdInfo.isOnGCD ~= true)
-        end
-    end
+    local needQuery = (forceQuery == true)
+        or btn._secretSpellID ~= spellID
+        or btn._secretLastQueryAt == nil
+        or (now - btn._secretLastQueryAt) >= 0.5
 
-    -- Inspect NeverSecret maxCharges / isActive and pass secret currentCharges unchanged.
-    local hasChargeCooldown = false
-    local chgTableOk = false
-    local chgInfo = nil
-    if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
-        local ok, fetchedChg = pcall(cSpell.GetSpellCharges, spellID)
-        if ok and ns.CanAccessTable(fetchedChg) then
-            chgTableOk = true
-            chgInfo = fetchedChg
-            local maxChg = fetchedChg.maxCharges
-            if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 then
-                if type(fetchedChg.isActive) == "boolean" and fetchedChg.isActive == true then
-                    hasChargeCooldown = true
-                    knownRealCd = true
+    local knownRealCd = btn._secretKnownRealCd
+    local durObj = btn._secretDurObj
+    local procActive
+
+    if needQuery then
+        local cSpell = rawget(_G, "C_Spell")
+        -- Inspect NeverSecret booleans when table contents are accessible.
+        knownRealCd = nil
+        if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
+            local ok, cdInfo = pcall(cSpell.GetSpellCooldown, spellID)
+            if ok and ns.CanAccessTable(cdInfo) and type(cdInfo.isActive) == "boolean" then
+                knownRealCd = (cdInfo.isActive == true) and (cdInfo.isOnGCD ~= true)
+            end
+        end
+
+        -- Inspect NeverSecret maxCharges / isActive and pass secret currentCharges unchanged.
+        local hasChargeCooldown = false
+        local chgTableOk = false
+        local chgInfo = nil
+        if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
+            local ok, fetchedChg = pcall(cSpell.GetSpellCharges, spellID)
+            if ok and ns.CanAccessTable(fetchedChg) then
+                chgTableOk = true
+                chgInfo = fetchedChg
+                local maxChg = fetchedChg.maxCharges
+                if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 then
+                    if type(fetchedChg.isActive) == "boolean" and fetchedChg.isActive == true then
+                        hasChargeCooldown = true
+                        knownRealCd = true
+                    end
                 end
             end
         end
-    end
 
-    if btn.chargesText then
-        if showCharges and chgTableOk and chgInfo ~= nil then
-            local maxChg = chgInfo.maxCharges
-            if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 and chgInfo.currentCharges ~= nil then
-                pcall(btn.chargesText.SetText, btn.chargesText, chgInfo.currentCharges)
-                btn.chargesText:Show()
+        if btn.chargesText then
+            if showCharges and chgTableOk and chgInfo ~= nil then
+                local maxChg = chgInfo.maxCharges
+                if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 and chgInfo.currentCharges ~= nil then
+                    pcall(btn.chargesText.SetText, btn.chargesText, chgInfo.currentCharges)
+                    btn.chargesText:Show()
+                else
+                    btn.chargesText:Hide()
+                end
             else
                 btn.chargesText:Hide()
             end
-        else
-            btn.chargesText:Hide()
         end
-    end
 
-    -- Query secret-safe DurationObject: prefer charge duration during recharge, else ignoreGCD=true.
-    local durObj = nil
-    if hasChargeCooldown and type(cSpell) == "table" and type(cSpell.GetSpellChargeDuration) == "function" then
-        local ok, fetched = pcall(cSpell.GetSpellChargeDuration, spellID)
-        if ok and fetched then
-            durObj = fetched
-        end
-    end
-    if not durObj and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
-        local ok, fetched = pcall(cSpell.GetSpellCooldownDuration, spellID, true)
-        if ok and fetched then
-            durObj = fetched
-        end
-    end
-
-    if btn.cooldown and btn.cooldown.SetCooldownFromDurationObject then
-        if durObj then
-            pcall(btn.cooldown.SetCooldownFromDurationObject, btn.cooldown, durObj, true)
-            if knownRealCd ~= false then
-                cooldownEventWindowUntil = math_max(cooldownEventWindowUntil, now + 5)
+        -- Query secret-safe DurationObject: prefer charge duration during recharge, else ignoreGCD=true.
+        durObj = nil
+        if hasChargeCooldown and type(cSpell) == "table" and type(cSpell.GetSpellChargeDuration) == "function" then
+            local ok, fetched = pcall(cSpell.GetSpellChargeDuration, spellID)
+            if ok and fetched then
+                durObj = fetched
             end
-        elseif btn.cooldown.Clear then
-            btn.cooldown:Clear()
+        end
+        if not durObj and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
+            local ok, fetched = pcall(cSpell.GetSpellCooldownDuration, spellID, true)
+            if ok and fetched then
+                durObj = fetched
+            end
+        end
+
+        if btn.cooldown and btn.cooldown.SetCooldownFromDurationObject then
+            if durObj then
+                pcall(btn.cooldown.SetCooldownFromDurationObject, btn.cooldown, durObj, true)
+                if knownRealCd ~= false then
+                    cooldownEventWindowUntil = math_max(cooldownEventWindowUntil, now + 5)
+                end
+            elseif btn.cooldown.Clear then
+                btn.cooldown:Clear()
+            end
+        end
+
+        procActive = glowEnabled and IsSpellProcOverlayed(spellID)
+        btn._secretSpellID = spellID
+        btn._secretKnownRealCd = knownRealCd
+        btn._secretDurObj = durObj
+        btn._secretProcActive = procActive
+        btn._secretLastQueryAt = now
+    else
+        procActive = glowEnabled and (btn._secretProcActive == true)
+        if not showCharges and btn.chargesText then
+            btn.chargesText:Hide()
         end
     end
 
     -- Step curve evaluates remaining duration to 1 inside (0, glowSec] without branching in Lua.
     -- Reactive spell activation overlays (e.g. Expose Prey -> Mongoose Bite, Overpower)
     -- are plain booleans on Forever and light up immediately regardless of cooldown state.
-    local procActive = glowEnabled and IsSpellProcOverlayed(spellID)
     local curve = glowEnabled and GetCooldownGlowCurve(glowSec) or nil
     if btn.glowOverlay then
         if procActive then
@@ -2208,18 +2257,21 @@ local function SetHUDTickerEnabled(enabled)
     if want then
         refreshAccum = 0
         f:SetScript("OnUpdate", function(_, elapsed)
+            local interval = (ShouldUseSecretCooldowns() and ns.barTestActive ~= true)
+                and 0.10 or COOLDOWN_UPDATE_INTERVAL
             refreshAccum = refreshAccum + (elapsed or 0)
-            if refreshAccum < COOLDOWN_UPDATE_INTERVAL then
+            if refreshAccum < interval then
                 return
             end
             -- Subtract the interval instead of zeroing: resetting discarded the
             -- overshoot and quantised the refresh to the frame rate.
-            refreshAccum = refreshAccum - COOLDOWN_UPDATE_INTERVAL
+            refreshAccum = refreshAccum - interval
             if refreshAccum < 0 then
                 refreshAccum = 0
             end
+            local wasDirty = cooldownRefreshDirty
             cooldownRefreshDirty = false
-            ns.UpdateCooldownHUD(false)
+            ns.UpdateCooldownHUD(false, true, wasDirty)
         end)
     else
         f:SetScript("OnUpdate", nil)
@@ -2259,7 +2311,7 @@ end
 -- wins, matching Swedge's mana-first priority). Every read is pcall'd and
 -- type-checked: a secret or missing answer leaves the icon untinted,
 -- never wrongly tinted.
-local function ApplyButtonResourceTints(btn, entry, db)
+local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
     if not btn or not btn.icon or type(entry) ~= "table" or entry.spellID == nil then
         return
     end
@@ -2277,35 +2329,29 @@ local function ApplyButtonResourceTints(btn, entry, db)
             end
         end
     end
-    if not tinted and db.cooldownHudRangeTint ~= false then
-        local existsFn = rawget(_G, "UnitExists")
-        local canAttackFn = rawget(_G, "UnitCanAttack")
-        local hasTarget = false
-        if type(existsFn) == "function" and type(canAttackFn) == "function" then
-            local okEx, exists = pcall(existsFn, "target")
-            local okCa, canAttack = false, false
-            if okEx and exists == true then
-                okCa, canAttack = pcall(canAttackFn, "player", "target")
-            end
-            hasTarget = okEx and exists == true and okCa and canAttack == true
-        end
-        if hasTarget then
-            local rangeFn = rawget(_G, "IsSpellInRange")
-            if type(rangeFn) == "function" then
-                local ok, inRange = pcall(rangeFn, entry.spellID, "target")
-                if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
-                    and inRange == false then
-                    tintR, tintG, tintB = 1.0, 0.25, 0.25
-                end
+    if not tinted and db.cooldownHudRangeTint ~= false and hasAttackableTarget then
+        local rangeFn = rawget(_G, "IsSpellInRange")
+        if type(rangeFn) == "function" then
+            local ok, inRange = pcall(rangeFn, entry.spellID, "target")
+            if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
+                and inRange == false then
+                tintR, tintG, tintB = 1.0, 0.25, 0.25
             end
         end
     end
-    if btn.icon.SetVertexColor then
-        btn.icon:SetVertexColor(tintR, tintG, tintB, 1)
+    if btn._lastTintR ~= tintR or btn._lastTintG ~= tintG or btn._lastTintB ~= tintB then
+        btn._lastTintR = tintR
+        btn._lastTintG = tintG
+        btn._lastTintB = tintB
+        if btn.icon.SetVertexColor then
+            btn.icon:SetVertexColor(tintR, tintG, tintB, 1)
+        end
     end
 end
 
-function ns.UpdateCooldownHUD(force)
+function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
+    local isDirty = (force == true) or (fromTicker ~= true) or (tickerDirty == true) or cooldownRefreshDirty
+    cooldownRefreshDirty = false
     local db = GetDB()
     local f = EnsureHUDContainer()
 
@@ -2375,6 +2421,28 @@ function ns.UpdateCooldownHUD(force)
 
     local entries = previewActive and BuildPreviewEntries(db) or knownEntries
     local now = GetCurrentTime()
+    local visMode = db.cooldownHudVisibility or "always"
+    local needTargetCheck = (not previewActive) and (
+        (visMode == "combat_target" and not inCombat)
+        or (db.cooldownHudRangeTint ~= false)
+    )
+    local hasAttackableTarget = false
+    if needTargetCheck then
+        local existsFn = rawget(_G, "UnitExists")
+        local canAttackFn = rawget(_G, "UnitCanAttack")
+        if type(existsFn) == "function" and type(canAttackFn) == "function" then
+            local okEx, exists = pcall(existsFn, "target")
+            local okCa, canAttack = false, false
+            if okEx and exists == true then
+                okCa, canAttack = pcall(canAttackFn, "player", "target")
+            end
+            hasAttackableTarget = okEx and exists == true and okCa and canAttack == true
+        end
+    end
+    local tintDue = isDirty or (now >= nextTintPollAt)
+    if tintDue then
+        nextTintPollAt = now + TINT_POLL_INTERVAL
+    end
 
     -- Query GCD once per update tick (non-secret mode only)
     local gcdStart, gcdDur = 0, 0
@@ -2411,7 +2479,7 @@ function ns.UpdateCooldownHUD(force)
         elseif entry.key == "summon_hawk" and ns.GetHunterHawkSlot and ns.GetHunterHawkSlot(1) then
             shouldShow, onCd = UpdateHawkButton(btn, db, now, 1)
         elseif IsSpellSecret(entry.spellID) then
-            shouldShow, onCd = UpdateButtonSecret(btn, entry.spellID, db, now)
+            shouldShow, onCd = UpdateButtonSecret(btn, entry.spellID, db, now, isDirty)
         else
             shouldShow, onCd = UpdateButtonStandard(btn, entry.spellID, db, now, gcdStart, gcdDur)
         end
@@ -2422,7 +2490,9 @@ function ns.UpdateCooldownHUD(force)
 
         if shouldShow then
             if entry.kind ~= "item" and entry.key ~= "summon_hawk" and entry.key ~= "summon_hawk_2" then
-                ApplyButtonResourceTints(btn, entry, db)
+                if tintDue or btn._lastTintR == nil then
+                    ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
+                end
             end
             visibleButtons[#visibleButtons + 1] = btn
             btn:Show()
@@ -2440,22 +2510,11 @@ function ns.UpdateCooldownHUD(force)
     -- Visibility cycle: always / combat / combat-or-target. Legacy
     -- cooldownHudHideOoc=true still maps to combat-only when the cycle
     -- key is at its default (v73 seeds the cycle from it as well).
-    local visMode = db.cooldownHudVisibility or "always"
     local visHide = false
     if visMode == "combat" or (visMode == "always" and db.cooldownHudHideOoc == true) then
         visHide = not inCombat
     elseif visMode == "combat_target" and not inCombat then
-        local existsFn = rawget(_G, "UnitExists")
-        local canAttackFn = rawget(_G, "UnitCanAttack")
-        local okEx, exists = false, false
-        local okCa, canAttack = false, false
-        if type(existsFn) == "function" then
-            okEx, exists = pcall(existsFn, "target")
-        end
-        if okEx and exists == true and type(canAttackFn) == "function" then
-            okCa, canAttack = pcall(canAttackFn, "player", "target")
-        end
-        visHide = not (okEx and exists == true and okCa and canAttack == true)
+        visHide = not hasAttackableTarget
     end
     local hideOoc = visHide and not previewActive and not moveActive and not anyCooldownActive
     if #visibleButtons == 0 or hideOoc then
@@ -2533,6 +2592,8 @@ function ns.RefreshCooldownHUD()
     -- immediately repeated as a "drift" on the next tick.
     layoutPollCache = nil
     nextLayoutPollAt = 0
+    nextTintPollAt = 0
+    cooldownRefreshDirty = true
     ns.RebuildKnownCooldowns()
     ns.UpdateCooldownHUD(true)
 end

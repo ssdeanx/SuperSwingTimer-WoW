@@ -81,7 +81,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.1"
+    return "v0.4.2"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -414,16 +414,7 @@ function ns.SafeNumber(value, fallback)
         return fallback
     end
     if valueType == "number" then
-        local scrubber = rawget(_G, "scrubsecretvalues")
-        local scrubbed = value
-        if type(scrubber) == "function" then
-            local sOk, cleaned = pcall(scrubber, value)
-            if not sOk or cleaned == nil then
-                return fallback
-            end
-            scrubbed = cleaned
-        end
-        local ok, num = pcall(ToPlainNumber, scrubbed)
+        local ok, num = pcall(ToPlainNumber, value)
         if not ok or num == nil then
             return fallback
         end
@@ -1655,7 +1646,13 @@ ns.CLASS_UTILITY_SPELLS = {
         { spellId = 588, name = "Inner Fire", label = "IF",
           altSpellIds = { [34430] = true, [34433] = true, [1006] = true, [10952] = true, [10953] = true, [10954] = true, [10955] = true, [10956] = true, [10957] = true, [10958] = true, [10959] = true } },
         { spellId = 1243, name = "Power Word: Fortitude", label = "FORT",
-          altSpellIds = { [1244] = true, [9750] = true, [10707] = true, [10708] = true, [10709] = true, [10710] = true, [10711] = true, [10712] = true, [10713] = true, [10714] = true, [10715] = true, [10716] = true, [10717] = true, [10718] = true, [10719] = true, [10938] = true, [25389] = true, [25390] = true, [25391] = true, [25392] = true, [25393] = true, [25394] = true, [25395] = true } },
+          altSpellIds = {
+              [1244] = true, [9750] = true, [10707] = true, [10708] = true, [10709] = true,
+              [10710] = true, [10711] = true, [10712] = true, [10713] = true, [10714] = true,
+              [10715] = true, [10716] = true, [10717] = true, [10718] = true, [10719] = true,
+              [10938] = true, [25389] = true, [25390] = true, [25391] = true, [25392] = true,
+              [25393] = true, [25394] = true, [25395] = true,
+          } },
         { spellId = 14752, name = "Divine Spirit", label = "SPIRIT",
           altSpellIds = { [14818] = true, [14819] = true, [25312] = true, [27681] = true, [27841] = true } },
         { spellId = 976, name = "Shadow Protection", label = "SP",
@@ -1676,9 +1673,20 @@ ns.CLASS_UTILITY_SPELLS = {
     },
     WARLOCK = {
         { spellId = 696, name = "Demon Skin", label = "DSKIN",
-          altSpellIds = { [699] = true, [702] = true, [705] = true, [10843] = true, [10844] = true, [10845] = true, [10846] = true, [10847] = true, [10848] = true, [10849] = true, [10850] = true, [10851] = true, [10852] = true, [10853] = true, [10854] = true, [10855] = true, [10856] = true, [25328] = true, [25329] = true } },
+          altSpellIds = {
+              [699] = true, [702] = true, [705] = true, [10843] = true, [10844] = true,
+              [10845] = true, [10846] = true, [10847] = true, [10848] = true, [10849] = true,
+              [10850] = true, [10851] = true, [10852] = true, [10853] = true, [10854] = true,
+              [10855] = true, [10856] = true, [25328] = true, [25329] = true,
+          } },
         { spellId = 687, name = "Demon Armor", label = "DARMOR",
-          altSpellIds = { [7060] = true, [7644] = true, [7980] = true, [10860] = true, [10861] = true, [10862] = true, [10863] = true, [10864] = true, [11735] = true, [11736] = true, [11737] = true, [11738] = true, [18660] = true, [18661] = true, [18662] = true, [18663] = true, [25227] = true, [25228] = true, [25229] = true, [25230] = true, [25231] = true } },
+          altSpellIds = {
+              [7060] = true, [7644] = true, [7980] = true, [10860] = true, [10861] = true,
+              [10862] = true, [10863] = true, [10864] = true, [11735] = true, [11736] = true,
+              [11737] = true, [11738] = true, [18660] = true, [18661] = true, [18662] = true,
+              [18663] = true, [25227] = true, [25228] = true, [25229] = true, [25230] = true,
+              [25231] = true,
+          } },
         { spellId = 9782, name = "Fel Armor", label = "FEL",
           altSpellIds = { [18501] = true, [18502] = true, [18503] = true, [18504] = true, [18505] = true, [18506] = true, [25234] = true, [25235] = true, [25236] = true, [25237] = true, [25238] = true, [25239] = true, [25240] = true } },
     },

@@ -1,4 +1,4 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.1</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.2</span>**</h1>
 
 ***
 
@@ -15,6 +15,14 @@
 ***
 
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
+
+***
+
+<h2 style="text-align:center;">What's New in v0.4.2</h2>
+
+* **Deep CPU optimization pass (WoW Forever &amp; Classic).** Wired `cooldownRefreshDirty` to cache `C_Spell` secret cooldown/charge queries for 0.5s on a 10 Hz Forever ticker, hoisted target-attackable checks once per HUD pass, throttled resource/range tints (0.15s) and cached icon vertex colors, reduced Forever aura glow checks to 10 Hz with zero `pcall`s on skipped frames, eliminated per-tick closure allocations in `UpdateForeverAuraIcons`, throttled `OnUpdate` power-bar (0.10s) and combo-point (0.05s) polling while keeping event updates instant, and split Forever combo-point `SetValue` updates from `ClearAllPoints`/`SetPoint` layout calls.
+* **Bug fixes from the v0.4.2 audit.** Fixed the `UNIT_AURA("target")` `elseif` short-circuit so all class debuff bars (Warrior `Rend`/`Thunder Clap`/`Demo Shout`/`Sunder`, Druid `Rip`/`Rake`, Rogue `Expose Armor`, Paladin `Seal of Vengeance`, Hunter traps/stings) update on target aura changes; fixed detached Cooldown HUD dragging being broken by `SetHUDTickerEnabled(false)` wiping `hudFrame`'s `OnUpdate` script; and added instant combo-point refreshes on `PLAYER_TARGET_CHANGED` and `UNIT_POWER_UPDATE`.
+* **Clean static analysis &amp; expanded tests.** Resolved all 11 `luacheck` warnings to **0 warnings / 0 errors** across all 15 Lua files and expanded the headless suite to **310/310** passing tests.
 
 ***
 
@@ -173,7 +181,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.1          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.2          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -214,6 +222,11 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ***
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.2</span> (2026-12-18)
+
+* **<span style="color:#2ecc71">Deep CPU Optimization Pass</span>**: Wired `cooldownRefreshDirty` 0.5s secret-query caching and 10 Hz Forever HUD ticking, hoisted target checks, cached icon tints, reduced Forever glow checks to 10 Hz, removed per-tick closures in `UpdateForeverAuraIcons`, throttled `OnUpdate` power-bar/combo-point polling, and split Forever combo-point `SetValue` from `ClearAllPoints`/`SetPoint`.
+* **<span style="color:#2ecc71">Audit Fixes &amp; Code Quality</span>**: Fixed `UNIT_AURA("target")` `elseif` short-circuiting multi-debuff classes, moved detached Cooldown HUD drag to a dedicated `_dragTicker` frame, resolved all `luacheck` warnings (**0 warnings / 0 errors**), and expanded the test suite to **310/310**.
 
 ### <span style="color:#0cf">v0.4.1</span> (2026-12-17)
 

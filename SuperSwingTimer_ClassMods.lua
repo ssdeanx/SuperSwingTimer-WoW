@@ -280,12 +280,12 @@ end
 
 local function GetHarmfulAuraData(unit, index, filter)
     if not unit or not index then return nil end
-    local name, _, icon, count, _, dur, expT, caster, _, _, sId
     if filter == nil or filter == "HARMFUL" then
-        name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitDebuff(unit, index)
-    else
-        name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitAura(unit, index, filter)
+        local name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitDebuff(unit, index)
+        if not name then return nil end
+        return name, count or 0, dur, expT, caster, sId, icon
     end
+    local name, _, icon, count, _, dur, expT, caster, _, _, sId = ns.UnitAura(unit, index, filter)
     if not name then return nil end
     return name, count or 0, dur, expT, caster, sId, icon
 end
@@ -295,6 +295,7 @@ end
 -- window now serves them all; UNIT_AURA(target) and PLAYER_TARGET_CHANGED
 -- invalidate it eagerly. A failed build (pcall) falls back to direct scans.
 local TARGET_AURA_SNAPSHOT_TTL = 0.05
+local EMPTY_AURA_SNAPSHOT = {}
 local targetAuraSnapshot = nil
 local targetAuraSnapshotAt = -1
 
@@ -314,6 +315,9 @@ local function BuildTargetAuraSnapshot()
 end
 
 local function GetTargetAuraSnapshot(force)
+    if ns.isForever and ns.IsAuraDataSecret and ns.IsAuraDataSecret() then
+        return EMPTY_AURA_SNAPSHOT
+    end
     local now = GetCurrentTime()
     if force ~= true and targetAuraSnapshot ~= nil and targetAuraSnapshotAt >= 0
         and (now - targetAuraSnapshotAt) < TARGET_AURA_SNAPSHOT_TTL then
@@ -2407,7 +2411,11 @@ local function SetupRetPaladin()
     end)
 
     ns.UpdatePaladinPowerBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
 
     -- Initial forced update
@@ -2571,32 +2579,17 @@ WireUtilityGroupDrag = function()
         if not self.isMoving then return end
         self.isMoving = false
         self.dragData = nil
+        self:SetScript("OnUpdate", nil)
         if ns.SaveHudGroupOffset then
             ns.SaveHudGroupOffset("classUtility", self.offsetX or 0, self.offsetY or 0)
         end
     end
 
-    group:SetScript("OnMouseDown", function(self, button)
-        if button ~= "LeftButton" then return end
-        if ns.isMoveModeActive ~= true or ns.IsHudGroupLocked("classUtility") == true then return end
-        if type(GetCursorPosition) ~= "function" or not UIParent then return end
-        local cx, cy = GetCursorPosition()
-        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
-        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
-        if cx == nil or cy == nil then return end
-        -- Seed the accumulator from the saved offset once, at grab time;
-        -- renders must not reload it while the drag is live.
-        if ns.GetHudGroupOffset then
-            self.offsetX, self.offsetY = ns.GetHudGroupOffset("classUtility")
+    local function OnUtilityGroupDragUpdate(self)
+        if not self.isMoving or not self.dragData then
+            StopDrag(self)
+            return
         end
-        self.isMoving = true
-        self.dragData = { cursorX = cx / scale, cursorY = cy / scale }
-    end)
-    group:SetScript("OnMouseUp", function(self, button)
-        if button == "LeftButton" then StopDrag(self) end
-    end)
-    group:HookScript("OnUpdate", function(self)
-        if not self.isMoving or not self.dragData then return end
         if type(GetCursorPosition) ~= "function" then return end
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
@@ -2615,6 +2608,27 @@ WireUtilityGroupDrag = function()
         self.dragData.cursorX = cx
         self.dragData.cursorY = cy
         if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end
+    end
+
+    group:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        if ns.isMoveModeActive ~= true or ns.IsHudGroupLocked("classUtility") == true then return end
+        if type(GetCursorPosition) ~= "function" or not UIParent then return end
+        local cx, cy = GetCursorPosition()
+        local scale = (UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+        cx, cy = ns.SafeNumber(cx), ns.SafeNumber(cy)
+        if cx == nil or cy == nil then return end
+        -- Seed the accumulator from the saved offset once, at grab time;
+        -- renders must not reload it while the drag is live.
+        if ns.GetHudGroupOffset then
+            self.offsetX, self.offsetY = ns.GetHudGroupOffset("classUtility")
+        end
+        self.isMoving = true
+        self.dragData = { cursorX = cx / scale, cursorY = cy / scale }
+        self:SetScript("OnUpdate", OnUtilityGroupDragUpdate)
+    end)
+    group:SetScript("OnMouseUp", function(self, button)
+        if button == "LeftButton" then StopDrag(self) end
     end)
 end
 
@@ -2729,12 +2743,12 @@ local function ReadWeaponEnchant(slot)
         for _, entry in pairs(info) do
             if type(entry) == "table" then
                 local hasEnchant = entry.hasEnchant
-                if ns.IsSecretValue and ns.IsSecretValue(hasEnchant) then
-                    -- Secret boolean: unknown entry, never compared/tested.
-                elseif hasEnchant == true then
-                    return true, ns.SafeNumber(entry.enchantID)
-                elseif hasEnchant == false then
-                    sawPlainFalse = true
+                if not (ns.IsSecretValue and ns.IsSecretValue(hasEnchant)) then
+                    if hasEnchant == true then
+                        return true, ns.SafeNumber(entry.enchantID)
+                    elseif hasEnchant == false then
+                        sawPlainFalse = true
+                    end
                 end
             end
         end
@@ -4872,7 +4886,11 @@ local function SetupWarrior()
     -- Warrior's own power-bar delegate (rage). Each class registers only its own
     -- updater; it forwards to the shared canonical renderer.
     ns.UpdateWarriorRageBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
     if ns.UpdateWarriorRageBar then
         ns.UpdateWarriorRageBar()
@@ -6187,7 +6205,11 @@ local function SetupEnhShaman()
         UpdateShamanFlameShockBar(true)
     end)
     ns.UpdateShamanPowerBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
     -- Only reached when setup completed without throwing: release the guard so the
     -- hook registered above starts running. Any failure aborts before this line and
@@ -7261,7 +7283,11 @@ local function SetupDruid()
     end)
 
     ns.UpdateDruidPowerBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
 end
 
@@ -9910,7 +9936,11 @@ local function SetupHunter()
     ns.UpdateHunterFreezingTrapBar = UpdateHunterFreezingTrapBar
     ns.UpdateHunterFrostTrapBar = UpdateHunterFrostTrapBar
     ns.UpdateHunterPowerBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
 end
 
@@ -10035,7 +10065,13 @@ local COMBO_POINT_MAX = 5
         end
     end
 
-    local function UpdateComboPointVisual()
+    local nextComboPointRefreshAt = 0
+    local function UpdateComboPointVisual(force)
+        local now = GetCurrentTime()
+        if force ~= true and now < nextComboPointRefreshAt then
+            return
+        end
+        nextComboPointRefreshAt = now + 0.05
         local db = SuperSwingTimerDB or ns.DB_DEFAULTS
         local class = ns.playerClass
         local enabled = false
@@ -10151,7 +10187,7 @@ local COMBO_POINT_MAX = 5
             local baseR = color.r or 1; local baseG = color.g or 0.18; local baseB = color.b or 0.12
             local baseA = color.a ~= nil and color.a or 0.95
             local singleR, singleG, singleB, singleA = baseR, baseG, baseB, baseA
-            local singleValue = nil
+            local singleValue
             local textToken = nil
             local textR, textG, textB, textA = baseR, baseG, baseB, baseA
             local textShown = false
@@ -10180,20 +10216,25 @@ local COMBO_POINT_MAX = 5
             end
             -- Secret counts (Forever) bypass the value cache: never compared.
             local bypassCache = readOk and count == nil and ns.IsSecretValue(raw)
-            if bypassCache or singleBar._sstSingleStyle ~= style or singleBar._sstSingleW ~= mhWidth
-                or singleBar._sstSingleH ~= singleH or singleBar._sstSingleVal ~= singleValue
+            local layoutOrColorChanged = singleBar._sstSingleStyle ~= style
+                or singleBar._sstSingleW ~= mhWidth
+                or singleBar._sstSingleH ~= singleH
                 or singleBar._sstSingleR ~= singleR or singleBar._sstSingleG ~= singleG
-                or singleBar._sstSingleB ~= singleB or singleBar._sstSingleA ~= singleA then
+                or singleBar._sstSingleB ~= singleB or singleBar._sstSingleA ~= singleA
+            if layoutOrColorChanged then
                 singleBar._sstSingleStyle = style
                 singleBar._sstSingleW = mhWidth
                 singleBar._sstSingleH = singleH
-                singleBar._sstSingleVal = bypassCache and nil or singleValue
                 singleBar._sstSingleR, singleBar._sstSingleG, singleBar._sstSingleB, singleBar._sstSingleA = singleR, singleG, singleB, singleA
                 singleBar:ClearAllPoints()
                 singleBar:SetPoint("LEFT", container, "LEFT", 0, 0)
                 singleBar:SetSize(mhWidth, singleH)
                 singleBar:SetMinMaxValues(0, COMBO_POINT_MAX)
                 singleBar:SetStatusBarColor(singleR, singleG, singleB, singleA)
+                singleBar._sstSingleVal = bypassCache and nil or singleValue
+                singleBar:SetValue(singleValue)
+            elseif bypassCache or singleBar._sstSingleVal ~= singleValue then
+                singleBar._sstSingleVal = bypassCache and nil or singleValue
                 singleBar:SetValue(singleValue)
             end
             if countText then
@@ -10219,7 +10260,7 @@ local COMBO_POINT_MAX = 5
     ns.UpdateComboPointVisual = UpdateComboPointVisual
 
     local function ApplyRogueComboPointColor()
-        UpdateComboPointVisual()
+        UpdateComboPointVisual(true)
     end
 
     local function ApplyRogueSliceAndDiceColor()
@@ -11491,7 +11532,11 @@ local COMBO_POINT_MAX = 5
     -- Rogue: power bar update (energy).
     -- ============================================================
     ns.UpdateRoguePowerBar = function()
-        if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end
+        if ns.UpdatePlayerPowerBarFromFrame then
+            ns.UpdatePlayerPowerBarFromFrame()
+        elseif ns.UpdatePlayerPowerBar then
+            ns.UpdatePlayerPowerBar()
+        end
     end
 end
 
@@ -11678,9 +11723,13 @@ local function UpdatePowerCostSeg(bar, db, maxPower)
     seg:Show()
 end
 
+local powerBarNextPollAt = 0
+local POWER_BAR_POLL_INTERVAL = 0.10
+
 local function UpdatePlayerPowerBar()
     local bar = ns.playerPowerBar
     if not bar then return end
+    powerBarNextPollAt = GetCurrentTime() + POWER_BAR_POLL_INTERVAL
 
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     local enabled = (not db) or (db.showPowerBar ~= false)
@@ -11731,8 +11780,8 @@ local function UpdatePlayerPowerBar()
     if type(UnitPowerMax) == "function" then
         rawMaxPower = UnitPowerMax("player", powerType)
     end
-    local curAccessible = ns.CanAccessValue(rawCurPower) and not ns.IsSecretValue(rawCurPower)
-    local maxAccessible = ns.CanAccessValue(rawMaxPower) and not ns.IsSecretValue(rawMaxPower)
+    local curAccessible = not ns.IsSecretValue(rawCurPower)
+    local maxAccessible = not ns.IsSecretValue(rawMaxPower)
     local curPower = curAccessible and ns.SafeNumber(rawCurPower) or nil
     local maxPower = maxAccessible and ns.SafeNumber(rawMaxPower) or nil
 
@@ -11933,6 +11982,20 @@ local function UpdatePlayerPowerBar()
 end
 ns.UpdatePlayerPowerBar = UpdatePlayerPowerBar
 ns.UpdateWarriorRageBar = UpdatePlayerPowerBar -- backward-compatibility alias
+
+local function UpdatePlayerPowerBarFromFrame()
+    local bar = ns.playerPowerBar
+    if bar and bar.executeIcon and bar.executeIcon.IsShown and bar.executeIcon:IsShown() then
+        UpdatePlayerPowerBar()
+        return
+    end
+    local now = GetCurrentTime()
+    if now < powerBarNextPollAt then
+        return
+    end
+    UpdatePlayerPowerBar()
+end
+ns.UpdatePlayerPowerBarFromFrame = UpdatePlayerPowerBarFromFrame
 
 --- Re-anchor and re-size the player power bar so it is ALWAYS the very
 --  bottom bar of the class stack and matches the swing bars' width.
@@ -12203,7 +12266,9 @@ function ns.InitClassMods()
         -- per-frame updater and the power bar must keep refreshing (fail-open).
         if not classSetupOk then
             ns.RegisterNamedOnUpdateHook("power-fallback", function()
-                if ns.UpdatePlayerPowerBar then
+                if ns.UpdatePlayerPowerBarFromFrame then
+                    ns.UpdatePlayerPowerBarFromFrame()
+                elseif ns.UpdatePlayerPowerBar then
                     ns.UpdatePlayerPowerBar()
                 end
             end)

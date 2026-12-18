@@ -4,6 +4,26 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.4.2 - 2026-12-18
+
+### Performance
+
+- **Cooldown HUD 10 Hz Forever ticker, query caching, and hoisted target/tint checks (`SuperSwingTimer_CooldownHUD.lua`).** Wired the previously unused `cooldownRefreshDirty` flag so the active ticker on WoW Forever runs at 10 Hz (while Classic/preview stays 20 Hz) and `UpdateButtonSecret` caches `C_Spell.GetSpellCooldown`, `C_Spell.GetSpellCharges`, `GetSpellCooldownDuration`/`GetSpellChargeDuration`, and `IsSpellProcOverlayed` results for 0.5s between cooldown/cast/glow events, re-evaluating only the 5s glow step curve on intermediate ticks. Hoisted `UnitExists("target")` + `UnitCanAttack("player", "target")` out of `ApplyButtonResourceTints` to once per `UpdateCooldownHUD` pass, throttled resource/range tints to 0.15s (`TINT_POLL_INTERVAL`), and cached icon vertex colors (`_lastTintR`/`G`/`B`) to skip redundant `SetVertexColor` calls.
+- **Secret-value helper fast-paths (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Forever.lua`, `SuperSwingTimer.lua`).** Removed the redundant `scrubsecretvalues` `pcall` on already-verified numeric values in `ns.SafeNumber` (preserving `ToPlainNumber` conversion-guard coverage for undetected secrets) and removed duplicate `ns.CanAccessValue(v) and not ns.IsSecretValue(v)` checks at hot call sites since `ns.IsSecretValue` already invokes `ns.CanAccessValue`.
+- **Forever aura & glow loop optimizations (`SuperSwingTimer_Forever.lua`).** Increased `FOREVER_AURA_GLOW_INTERVAL` from 0.05s to 0.10s and moved the `glowUpdateTimer` threshold check before `pcall(ns.GetAlignedTime)` so skipped frames perform zero `pcall`s. Replaced the three per-tick `pcall(function() ... end)` closure allocations in `UpdateForeverAuraIcons` with state-cached `Show`/`Hide` transitions. Updated `WrapLegacyIconUpdaters` to stop scanning once all 8 updaters are wrapped and to call `ns.RefreshUpdateLoop()` only when `activeBuffIconCount` or `activeUtilityIconCount` transitions from non-zero to 0.
+- **ClassMods `OnUpdate` throttling and secret-mode fast-paths (`SuperSwingTimer_ClassMods.lua`).** Added `ns.UpdatePlayerPowerBarFromFrame()` (0.10s poll interval, immediate while Warrior Execute is visible; event-driven `UNIT_POWER_*` and `ns.UpdatePlayerPowerBar()` calls remain instant) for all class `OnUpdate` hooks. Throttled `UpdateComboPointVisual` on `OnUpdate` to 0.05s (events pass `force=true`) and split `singleBar` layout/color caching from `SetValue` so Forever secret combo-point ticks no longer issue `ClearAllPoints`/`SetPoint`/`SetSize`/`SetMinMaxValues`/`SetStatusBarColor` every tick. Added an `EMPTY_AURA_SNAPSHOT` fast-path in `GetTargetAuraSnapshot` when `ns.IsAuraDataSecret()` is true, and moved `utilityGroupFrame` drag `OnUpdate` to attach on `OnMouseDown` and detach on `StopDrag`.
+
+### Fixed
+
+- **`UNIT_AURA("target")` `elseif` short-circuit (`SuperSwingTimer.lua`).** Replaced the chained `elseif unit == "target" and ns.playerClass == ...` handlers with a single `elseif unit == "target"` block dispatching all debuff bar updaters per class independently, so Warrior (`Rend`, `Thunder Clap`, `Demo Shout`, `Sunder Armor`), Druid (`Rip`, `Rake`), Rogue (`Expose Armor`), Paladin (`Seal of Vengeance`), and Hunter (`Wing Clip`, `Concussion Shot`, `Trap` bars) no longer get skipped behind the first updater.
+- **Detached Cooldown HUD drag destroyed by ticker toggle (`SuperSwingTimer_CooldownHUD.lua`).** `AttachDetachedDrag` previously used `hudFrame:HookScript("OnUpdate", ...)`, which was wiped whenever `SetHUDTickerEnabled(false)` called `hudFrame:SetScript("OnUpdate", nil)`. Detached drag now uses a dedicated `self._dragTicker` frame attached only while dragging, and `utilitySplitOverlay` similarly attaches/detaches `OnUpdate` only during drag.
+- **Immediate combo-point refresh on target/power events (`SuperSwingTimer.lua`).** Added `ns.UpdateComboPointVisual(true)` to `PLAYER_TARGET_CHANGED` and `UNIT_POWER_UPDATE` (`COMBO_POINTS`) so combo points update immediately without waiting for the 0.05s `OnUpdate` poll.
+
+### Internal
+
+- **Zero `luacheck` warnings across all 15 Lua files.** Resolved all 11 pre-existing `luacheck` warnings (unused `_` placeholders in `GetHarmfulAuraData`, empty `if` branch in `ReadWeaponEnchant`, unused `singleValue` initializer in `UpdateComboPointVisual`, unused `cooldownRefreshDirty` in `CooldownHUD`, `opts` upvalue shadow in `Forever.lua`, long lines in `Constants.lua`, and dead `a` assignment in `Tests.lua`).
+- **Expanded headless test suite (`SuperSwingTimer_Tests.lua`, `run_tests.lua`, `SuperSwingTimer.toc`, `README.md`, `MEMORY.md`).** Bumped addon version to `v0.4.2`, added 5 regression tests in `SST-AuditV042` (`UnitAuraTarget_DispatchesAllClassBars`, `TargetAuraSnapshot_SecretModeFastPaths`, `CooldownHUD_TickerSkipsRedundantSecretQueries`, `CooldownHUD_DetachedDragUsesDedicatedTicker`, `WrapLegacyIconUpdaters_SkipsZeroRefreshLoop`), and verified **310/310** tests passing under Lua 5.1.
+
 ## v0.4.1 - 2026-12-17
 
 ### Added
