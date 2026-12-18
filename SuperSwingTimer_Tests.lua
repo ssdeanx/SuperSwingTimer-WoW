@@ -4314,14 +4314,6 @@ local function RegisterSSTTests()
         AreEqual(ns.ParseTrapPlacedDuration(42), nil, "Non-string description reads nil")
     end
 
-    function ForeverAura:WarriorRageBankAtRisk_Boundaries()
-        IsTrue(ns.WarriorRageBankAtRisk(44, 15, 30) == true, "44 rage cannot cover HS 15 + BT 30")
-        IsTrue(ns.WarriorRageBankAtRisk(45, 15, 30) == false, "45 rage exactly covers the bank")
-        IsTrue(ns.WarriorRageBankAtRisk(nil, 15, 30) == false, "Secret rage fails closed")
-        IsTrue(ns.WarriorRageBankAtRisk(10, nil, 30) == false, "Unknown queued cost fails closed")
-        IsTrue(ns.WarriorRageBankAtRisk(10, 15, nil) == false, "Unknown spend cost fails closed")
-    end
-
     function ForeverAura:ComboPointCount_ClassicPath()
         AreEqual(ns.GetComboPointCount(0), 0, "0 points")
         AreEqual(ns.GetComboPointCount(3), 3, "3 points")
@@ -7046,6 +7038,294 @@ local function RegisterSSTTests()
             'CooldownHUD filters non-cooldown spells via GetSpellBaseCooldown')
         IsTrue(cm:find('return 99999, 99999, count or 0', 1, true) ~= nil,
             'untimed class utility buffs render in the left Class Utility row')
+    end
+
+    -- ============================================================
+    -- SST-AuditV042: v0.4.2 audit fix pins (A1-A13, B1/B4/B5/B7).
+    -- Behavioral drivers where the seam is reachable headless; source
+    -- pins only for the B1 keepTicking gate and A7/A8 config setters.
+    -- ============================================================
+    local AuditV042 = WoWUnit:New('SST-AuditV042', 'PLAYER_ENTERING_WORLD')
+
+    function AuditV042:EnchantForever_TableListAndEnumSlots()
+        local prevForever = ns.isForever
+        local prevCItem = rawget(_G, 'C_Item')
+        local prevEnum = rawget(_G, 'Enum')
+        local recorded = {}
+        ns.isForever = true
+        rawset(_G, 'Enum', { WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 } })
+        rawset(_G, 'C_Item', {
+            GetWeaponEnchantInfo = function(enumSlot)
+                recorded[#recorded + 1] = enumSlot
+                if enumSlot == 0 then
+                    return { [1] = { hasEnchant = true, enchantID = 123 } }
+                end
+                return { [1] = { hasEnchant = false } }
+            end,
+        })
+        local hasEnchant, enchantID = ns.ReadWeaponEnchant(16)
+        IsTrue(hasEnchant == true, 'Forever MH table entry reads enchanted')
+        AreEqual(enchantID, 123, 'Forever MH enchantID passes through')
+        AreEqual(recorded[1], 0, 'slot 16 maps to Enum.WeaponSlot.MainHand (0)')
+        local ohHas = ns.ReadWeaponEnchant(17)
+        IsTrue(ohHas == false, 'Forever OH plain-false entry reads missing')
+        AreEqual(recorded[2], 1, 'slot 17 maps to Enum.WeaponSlot.OffHand (1)')
+        rawset(_G, 'C_Item', { GetWeaponEnchantInfo = function() return {} end })
+        AreEqual(ns.ReadWeaponEnchant(16), nil, 'empty Forever list reads unknown (fail closed)')
+        rawset(_G, 'C_Item', prevCItem)
+        rawset(_G, 'Enum', prevEnum)
+        ns.isForever = prevForever
+    end
+
+    function AuditV042:EnchantClassic_LegacyNoArgTuple()
+        local prevForever = ns.isForever
+        local prevFn = rawget(_G, 'GetWeaponEnchantInfo')
+        ns.isForever = false
+        _G.GetWeaponEnchantInfo = function(...)
+            AreEqual(select('#', ...), 0, 'legacy global is called with no slot arg')
+            return false, nil, nil, nil, true, nil, nil, nil, false, nil, nil, nil
+        end
+        IsTrue(ns.ReadWeaponEnchant(17) == true, 'classic OH slot (return 5) reads enchanted')
+        IsTrue(ns.ReadWeaponEnchant(16) == false, 'classic MH slot (return 1) reads missing')
+        _G.GetWeaponEnchantInfo = prevFn
+        ns.isForever = prevForever
+    end
+
+    function AuditV042:HunterCastDuration_LegacySlot7AndCSpellSeconds()
+        local prevGetSpellInfo = rawget(_G, 'GetSpellInfo')
+        local prevCSpell = rawget(_G, 'C_Spell')
+        _G.GetSpellInfo = function(id)
+            return 'Spell', '', 'icon', 999, 0, 30, 1500, 0, 0, id
+        end
+        rawset(_G, 'C_Spell', nil)
+        local legacy = ns.GetHunterStoredCastDuration(999001, 0.5)
+        IsTrue(math.abs((legacy or -1) - 1.5) < 1e-9,
+            'legacy slot7 castTimeMs wins over slot4 powerCost (got ' .. tostring(legacy) .. ')')
+        _G.GetSpellInfo = nil
+        rawset(_G, 'C_Spell', { GetSpellInfo = function() return { castTime = 2.5 } end })
+        local modern = ns.GetHunterStoredCastDuration(999001, 0.5)
+        IsTrue(math.abs((modern or -1) - 2.5) < 1e-9,
+            'C_Spell castTime seconds wins (got ' .. tostring(modern) .. ')')
+        _G.GetSpellInfo = prevGetSpellInfo
+        rawset(_G, 'C_Spell', prevCSpell)
+    end
+
+    function AuditV042:MigrationV75_PreservesExplicitValues()
+        local db = { version = 74, cooldownHudSplitUtility = false, showBarEntryFade = true, colors = {} }
+        local ok = pc(ns.MigrateDB, db)
+        IsTrue(ok, 'MigrateDB from v74 must not error')
+        IsTrue(db.cooldownHudSplitUtility == false, 'explicit split=false preserved')
+        IsTrue(db.showBarEntryFade == true, 'explicit fade=true preserved')
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, 'migration lands on the current version')
+        local fresh = { version = 74, colors = {} }
+        pc(ns.MigrateDB, fresh)
+        IsTrue(fresh.cooldownHudSplitUtility == true, 'unset split seeds true')
+        IsTrue(fresh.showBarEntryFade == false, 'unset fade seeds false')
+    end
+
+    function AuditV042:PauseShift_MovesLandingFields()
+        local mh, oh = ns.timers.mh, ns.timers.oh
+        local prev = {
+            mhState = mh.state, mhLast = mh.lastSwing, mhLand = mh.landingExpectedAt, mhNative = mh.nativeSwingUntil,
+            ohState = oh.state, ohLast = oh.lastSwing, ohLand = oh.landingExpectedAt, ohNative = oh.nativeSwingUntil,
+            pause = ns.pauseSwingTime,
+        }
+        mh.state = 'swinging'; mh.lastSwing = 100.0; mh.landingExpectedAt = 102.6; mh.nativeSwingUntil = 102.6
+        oh.state = 'swinging'; oh.lastSwing = 100.0; oh.landingExpectedAt = nil; oh.nativeSwingUntil = nil
+        ns.pauseSwingTime = 100.0
+        ns.AdjustSwingTimesAfterPause(105.0)
+        IsTrue(math.abs(mh.lastSwing - 105.0) < 1e-9, 'MH lastSwing shifted by pause offset')
+        IsTrue(math.abs(mh.landingExpectedAt - 107.6) < 1e-9, 'MH landingExpectedAt shifts with the pause')
+        IsTrue(math.abs(mh.nativeSwingUntil - 107.6) < 1e-9, 'MH nativeSwingUntil shifts with the pause')
+        AreEqual(oh.landingExpectedAt, nil, 'nil OH landing stays nil')
+        AreEqual(oh.nativeSwingUntil, nil, 'nil OH native window stays nil')
+        mh.state, mh.lastSwing, mh.landingExpectedAt, mh.nativeSwingUntil = prev.mhState, prev.mhLast, prev.mhLand, prev.mhNative
+        oh.state, oh.lastSwing, oh.landingExpectedAt, oh.nativeSwingUntil = prev.ohState, prev.ohLast, prev.ohLand, prev.ohNative
+        ns.pauseSwingTime = prev.pause
+    end
+
+    function AuditV042:WeaponSwap_SchedulesLanding()
+        local prevForever = ns.isForever
+        local prevSpeed = rawget(_G, 'UnitAttackSpeed')
+        local getMockTime = rawget(_G, 'GetMockTime'); local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        if setMockTime then setMockTime(2000.0) end
+        ns.isForever = true
+        _G.UnitAttackSpeed = function() return 2.6, 2.6 end
+        local mh = ns.timers.mh
+        local prevState, prevPending, prevLand = mh.state, mh.landingPending, mh.landingExpectedAt
+        local prevDur, prevLast = mh.duration, mh.lastSwing
+        mh.state = 'swinging'; mh.landingPending = false; mh.landingExpectedAt = 9999.0
+        local ok = pc(ns.HandleWeaponSlotChanged)
+        IsTrue(ok, 'HandleWeaponSlotChanged must not error')
+        local now = ns.GetAlignedTime()
+        IsTrue(math.abs((mh.landingExpectedAt or -1) - (now + 2.6)) < 1e-9,
+            'swap landing rescheduled at now + new MH speed')
+        IsTrue(mh.landingPending == true, 'swap landing is pending')
+        mh.state, mh.landingPending, mh.landingExpectedAt = prevState, prevPending, prevLand
+        mh.duration, mh.lastSwing = prevDur, prevLast
+        _G.UnitAttackSpeed = prevSpeed
+        ns.isForever = prevForever
+        if setMockTime then setMockTime(prevNow) end
+    end
+
+    function AuditV042:RangedDrift_SyncsLanding()
+        local t = ns.timers.ranged
+        local prevGetAutoShot = ns.GetAutoShotCooldown
+        local prev = {
+            state = t.state, last = t.lastSwing, dur = t.duration, speed = t.speed, land = t.landingExpectedAt,
+            native = t.nativeSwingUntil, nextCheck = t.nextSpeedCheckAt,
+            winStart = t.hiddenCastWindowStart, winDur = t.hiddenCastWindowDuration, haste = t.hastePercent,
+        }
+        ns.GetAutoShotCooldown = function() return 1005.0, 3.0 end
+        t.state = 'swinging'; t.lastSwing = 1000.0; t.duration = 2.9; t.speed = 2.9
+        t.landingExpectedAt = 1002.9; t.nativeSwingUntil = nil; t.nextSpeedCheckAt = 0
+        t.hiddenCastWindowStart = 1002.2; t.hiddenCastWindowDuration = 0.5
+        local ok = pc(ns.SyncRangedTimerSpeed, 1005.0, true)
+        IsTrue(ok, 'SyncRangedTimerSpeed must not error')
+        IsTrue(math.abs(t.lastSwing - 1005.0) < 1e-9, 'drift branch re-anchors lastSwing to auto-shot start')
+        IsTrue(math.abs((t.landingExpectedAt or -1) - 1008.0) < 1e-9, 'drift branch re-anchors landingExpectedAt')
+        t.state, t.lastSwing, t.duration, t.speed = prev.state, prev.last, prev.dur, prev.speed
+        t.landingExpectedAt, t.nativeSwingUntil, t.nextSpeedCheckAt = prev.land, prev.native, prev.nextCheck
+        t.hiddenCastWindowStart, t.hiddenCastWindowDuration, t.hastePercent = prev.winStart, prev.winDur, prev.haste
+        ns.GetAutoShotCooldown = prevGetAutoShot
+    end
+
+    function AuditV042:DBDefaultsVersion_Lockstep()
+        AreEqual(ns.DB_DEFAULTS.version, ns.DB_CURRENT_VERSION,
+            'DB_DEFAULTS.version tracks DB_CURRENT_VERSION')
+    end
+
+    function AuditV042:CounterZeroing_OnForeverStandDown()
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevBuff, prevUtil = ns.activeBuffIconCount, ns.activeUtilityIconCount
+        local prevCSecrets = rawget(_G, 'C_Secrets')
+        local getMockTime = rawget(_G, 'GetMockTime'); local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        if setMockTime then setMockTime(prevNow + 1.0) end
+        rawset(_G, 'C_Secrets', { ShouldAurasBeSecret = function() return true end })
+        ns.foreverNativeAuraIcons = true
+        if ns.WrapLegacyIconUpdaters then ns.WrapLegacyIconUpdaters() end
+        ns.activeBuffIconCount = 3
+        ns.activeUtilityIconCount = 2
+        local ok = pc(ns.UpdateUtilityIcons)
+        IsTrue(ok, 'wrapped utility updater must not error')
+        AreEqual(ns.activeBuffIconCount, 0, 'stand-down zeroes the buff counter')
+        AreEqual(ns.activeUtilityIconCount, 0, 'stand-down zeroes the utility counter')
+        IsFalse(ns.HasActiveBuffIcons(), 'no active icons after stand-down')
+        rawset(_G, 'C_Secrets', prevCSecrets)
+        ns.foreverNativeAuraIcons = prevNative
+        if setMockTime then setMockTime(prevNow + 2.0) end
+        ns.activeBuffIconCount, ns.activeUtilityIconCount = prevBuff, prevUtil
+    end
+
+    function AuditV042:WarriorRageBankHelper_Removed()
+        AreEqual(ns.WarriorRageBankAtRisk, nil,
+            'dead helper with zero shipped callers is deleted')
+    end
+
+    function AuditV042:SealScan_MemoizedPerWindow()
+        if ns._Test and ns._Test.SetupRetPaladin then
+            pc(ns._Test.SetupRetPaladin)
+        end
+        IsTrue(type(ns.ScanPaladinSeals) == 'function', 'shared seal scan helper exists')
+        if type(ns.ScanPaladinSeals) ~= 'function' then return end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local getMockTime = rawget(_G, 'GetMockTime'); local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        if setMockTime then setMockTime(prevNow + 5.0) end
+        local calls = 0
+        _G.UnitAura = function(unit, index, filter)
+            calls = calls + 1
+            if index == 1 then
+                return 'Seal of Command', '', 'icon', 1, nil, 30, 999999.0, 'player', false, '', 20375
+            end
+            return nil
+        end
+        local fam1, _, _, count1 = ns.ScanPaladinSeals()
+        local afterFirst = calls
+        local fam2 = ns.ScanPaladinSeals()
+        AreEqual(fam1, 'COMMAND', 'seal family resolves from the aura name')
+        AreEqual(fam2, fam1, 'memoized scan returns the same family')
+        AreEqual(calls, afterFirst, 'second scan inside the window does not rescan auras')
+        IsTrue(count1 == 1, 'one distinct seal family counted')
+        if setMockTime then setMockTime(prevNow + 5.2) end
+        ns.ScanPaladinSeals()
+        IsTrue(calls > afterFirst, 'scan refreshes after the 0.05s window')
+        _G.UnitAura = prevUnitAura
+        if setMockTime then setMockTime(prevNow) end
+    end
+
+    function AuditV042:TargetAuraSnapshot_SharedForceInvalidate()
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local getMockTime = rawget(_G, 'GetMockTime'); local setMockTime = rawget(_G, 'SetMockTime')
+        local prevNow = getMockTime and getMockTime() or 1000.0
+        if setMockTime then setMockTime(prevNow + 5.0) end
+        local calls = 0
+        local auraName = 'Rend'
+        _G.UnitAura = function(unit, index, filter)
+            calls = calls + 1
+            if index == 1 then
+                return auraName, '', 'icon', 1, nil, 21, 999999.0, 'player', false, '', 772
+            end
+            return nil
+        end
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+        local snap1 = ns.GetTargetAuraSnapshot()
+        IsTrue(type(snap1) == 'table' and #snap1 == 1 and snap1[1].name == 'Rend',
+            'snapshot holds the target debuff')
+        local afterFirst = calls
+        local snap2 = ns.GetTargetAuraSnapshot()
+        IsTrue(snap1 == snap2, 'same-window snapshot is the same table')
+        AreEqual(calls, afterFirst, 'same-window snapshot does not rescan')
+        local snap3 = ns.GetTargetAuraSnapshot(true)
+        IsTrue(snap3 ~= snap1 and calls > afterFirst, 'force rebuilds the snapshot')
+        auraName = 'Thunder Clap'
+        ns.InvalidateTargetAuraSnapshot()
+        local snap4 = ns.GetTargetAuraSnapshot()
+        IsTrue(type(snap4) == 'table' and snap4[1] ~= nil and snap4[1].name == 'Thunder Clap',
+            'invalidate rebuilds with fresh aura data')
+        _G.UnitAura = function() return nil end
+        local emptySnap = ns.GetTargetAuraSnapshot(true)
+        IsTrue(type(emptySnap) == 'table' and #emptySnap == 0,
+            'absent aura reads as an empty snapshot')
+        _G.UnitAura = prevUnitAura
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+        if setMockTime then setMockTime(prevNow) end
+    end
+
+    function AuditV042:CooldownTickerForeverGate_SourcePin()
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        IsTrue(cd:find('ShouldUseSecretCooldowns() and ns.isForever ~= true', 1, true) ~= nil,
+            'Forever ticker no longer held at 20Hz by the inCombat secret clause')
+        IsTrue(cd:find('cooldownRefreshDirty = true', 1, true) ~= nil,
+            'event-driven cooldown refresh coalesces through the ticker accumulator')
+        IsTrue(cd:find('_sstSwipeShowNumbers', 1, true) ~= nil,
+            'swipe setters cached by showNumbers')
+    end
+
+    function AuditV042:WarriorRageAndGcdTickerSetterPins()
+        local cf = ReadSourceFile('SuperSwingTimer_Config.lua')
+        IsTrue(cf ~= nil, 'Config source readable')
+        if not cf then return end
+        IsTrue(cf:find('SetDBVal("showPowerBar", v); SetDBVal("showWarriorRageBar", v)', 1, true) ~= nil,
+            'Warrior Rage pill writes showPowerBar and the legacy key')
+        IsTrue(cf:find('Show Rage Bar (Protection Spec)', 1, true) ~= nil,
+            'Protection rage-bar pill exists')
+        IsTrue(cf:find('db.colors.gcdTickerColor = DeepCopyTable(colTbl)', 1, true) ~= nil,
+            'GCD ticker color writes gcdTickerColor for creation reads')
+        IsTrue(cf:find('AddColor("Warrior Flurry Counter / Glow", "flurryCounter"', 1, true) == nil,
+            'dead flurryCounter colour row removed')
+        IsTrue(cf:find('AddColor("Rogue Energy Text Color", "rogueEnergyText"', 1, true) == nil,
+            'dead rogueEnergyText colour row removed')
+        IsTrue(cf:find('AddColor("Druid Ravage Cue Color", "ravageCue"', 1, true) == nil,
+            'dead ravageCue colour row removed')
+        IsTrue(cf:find('AddColor("Druid Omen of Clarity Glow", "omenGlow"', 1, true) == nil,
+            'dead omenGlow colour row removed')
+        IsTrue(cf:find('AddColor("Shaman Windfury ICD Color", "windfuryIcd"', 1, true) == nil,
+            'dead windfuryIcd colour row removed')
     end
 
     local nGroups = 0

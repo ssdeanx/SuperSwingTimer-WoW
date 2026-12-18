@@ -840,6 +840,9 @@ function ns.SyncRangedTimerSpeed(now, force)
             t.hiddenCastWindowDuration = nil
             if drift > 0.01 then
                 t.lastSwing = autoShotStart
+                if t.landingExpectedAt ~= nil then
+                    t.landingExpectedAt = autoShotStart + autoShotDuration
+                end
             end
         else
             -- Invalidate hidden cast window cache on speed change.
@@ -1159,6 +1162,7 @@ function ns.HandleWeaponSlotChanged()
     if mhTimer and mhTimer.state == "swinging" then
         if mhSpeed ~= nil and mhSpeed > 0 then
             ns.StartSwing("mh", nil, now, mhSpeed)
+            ns.ScheduleSwingLanding("mh", now, mhSpeed)
         else
             ns.ResetTimer("mh")
         end
@@ -1167,6 +1171,7 @@ function ns.HandleWeaponSlotChanged()
     if ohTimer and ohTimer.state == "swinging" then
         if ohSpeed ~= nil and ohSpeed > 0 then
             ns.StartSwing("oh", nil, now, ohSpeed)
+            ns.ScheduleSwingLanding("oh", now, ohSpeed)
         else
             ns.ResetTimer("oh")
         end
@@ -1183,9 +1188,21 @@ function ns.AdjustSwingTimesAfterPause(now)
 
     if ns.timers.mh.state == "swinging" then
         ns.timers.mh.lastSwing = ns.timers.mh.lastSwing + offset
+        if ns.timers.mh.landingExpectedAt ~= nil then
+            ns.timers.mh.landingExpectedAt = ns.timers.mh.landingExpectedAt + offset
+        end
+        if ns.timers.mh.nativeSwingUntil ~= nil then
+            ns.timers.mh.nativeSwingUntil = ns.timers.mh.nativeSwingUntil + offset
+        end
     end
     if ns.timers.oh.state == "swinging" then
         ns.timers.oh.lastSwing = ns.timers.oh.lastSwing + offset
+        if ns.timers.oh.landingExpectedAt ~= nil then
+            ns.timers.oh.landingExpectedAt = ns.timers.oh.landingExpectedAt + offset
+        end
+        if ns.timers.oh.nativeSwingUntil ~= nil then
+            ns.timers.oh.nativeSwingUntil = ns.timers.oh.nativeSwingUntil + offset
+        end
     end
 end
 
@@ -1360,11 +1377,35 @@ end
 local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
     local resolvedDuration = tonumber(fallbackDuration)
 
-    if type(ns.GetSpellInfo) == "function" then
-        local _, _, _, castTimeMs = ns.GetSpellInfo(spellToken)
-        if castTimeMs and castTimeMs > 0 then
-            resolvedDuration = math.max((castTimeMs / 1000), 0.01)
+    -- Probe cast time the Weaving way (GetSpellCastTimeMs): ns.GetSpellInfo
+    -- slot 4 is powerCost on the legacy tuple and castTime in seconds on
+    -- the C_Spell-backed tuple, so it can never be read as castTimeMs.
+    local castTimeSec = nil
+    local legacyFn = rawget(_G, "GetSpellInfo")
+    if type(legacyFn) == "function" then
+        local ok, _, _, _, _, _, _, castTimeMs = pcall(legacyFn, spellToken)
+        if ok then
+            local ms = ns.SafeNumber(castTimeMs)
+            if ms ~= nil and ms > 0 then
+                castTimeSec = ms / 1000
+            end
         end
+    end
+    if castTimeSec == nil then
+        local cSpell = rawget(_G, "C_Spell")
+        local cFn = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
+        if type(cFn) == "function" then
+            local ok, info = pcall(cFn, spellToken)
+            if ok and type(info) == "table" then
+                local ct = ns.SafeNumber(info.castTime)
+                if ct ~= nil and ct > 0 then
+                    castTimeSec = ct > 20 and ct / 1000 or ct
+                end
+            end
+        end
+    end
+    if castTimeSec ~= nil and castTimeSec > 0 then
+        resolvedDuration = math.max(castTimeSec, 0.01)
     end
 
     if not resolvedDuration or resolvedDuration <= 0 then
@@ -1373,6 +1414,7 @@ local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
 
     return math.max(resolvedDuration, 0.01)
 end
+ns.GetHunterStoredCastDuration = GetHunterStoredCastDuration
 
 local function SeedHunterStoredCastState(spellToken, fallbackStartTime, fallbackDuration)
     if ns.playerClass ~= "HUNTER" or not ns.IsHunterCastSpell or not ns.IsHunterCastSpell(spellToken) then

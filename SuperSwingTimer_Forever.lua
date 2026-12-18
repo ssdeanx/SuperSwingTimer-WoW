@@ -69,20 +69,37 @@ ns.hasAuraContainer = HasAuraContainerSupport()
 --  missing (Classic Era, TBC Anniversary, Titanforge) auras are never secret.
 --  When it raises, fail closed: the caller must not touch aura fields.
 --  @return (boolean) true when aura data must be treated as secret
+local auraSecretCacheAt = -1
+local auraSecretCacheValue = false
 function ns.IsAuraDataSecret()
+    local now = 0
+    if ns.GetAlignedTime then
+        local okNow, t = pcall(ns.GetAlignedTime)
+        if okNow and type(t) == "number" then now = t end
+    end
+    if auraSecretCacheAt >= 0 and (now - auraSecretCacheAt) >= 0 and (now - auraSecretCacheAt) < 0.15 then
+        return auraSecretCacheValue
+    end
+    local result
     local cSecrets = GetGlobal("C_Secrets")
     if type(cSecrets) ~= "table" then
-        return false
+        result = false
+    else
+        local shouldAurasBeSecret = cSecrets.ShouldAurasBeSecret
+        if type(shouldAurasBeSecret) ~= "function" then
+            result = false
+        else
+            local ok, secret = pcall(shouldAurasBeSecret)
+            if not ok then
+                result = true
+            else
+                result = secret == true
+            end
+        end
     end
-    local shouldAurasBeSecret = cSecrets.ShouldAurasBeSecret
-    if type(shouldAurasBeSecret) ~= "function" then
-        return false
-    end
-    local ok, secret = pcall(shouldAurasBeSecret)
-    if not ok then
-        return true
-    end
-    return secret == true
+    auraSecretCacheAt = now
+    auraSecretCacheValue = result
+    return result
 end
 
 --- Per-spell aura secrecy.
@@ -997,6 +1014,7 @@ local expiringGlowCurve = nil
 local foreverGlowHost = nil
 local foreverGlowEntries = {}
 local glowUpdateTimer = 0
+local glowProbeBackoffUntil = 0
 
 -- Draw order used when the anchored AuraButton's level cannot be read as a
 -- plain number. Our own aura containers sit at the default level inside the
@@ -1134,6 +1152,7 @@ local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible)
         return
     end
     local dur = ResolveEntryDurationObj(entry)
+    local resolved = dur ~= nil
     local groupVisible = true
     if entry.groupKey == "forever_buffs" then
         groupVisible = buffVisible
@@ -1143,7 +1162,7 @@ local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible)
     if not groupVisible or not curve or not dur
         or type(dur.EvaluateRemainingDuration) ~= "function" then
         SetEntryOverlayAlpha(entry, 0, true)
-        return
+        return resolved
     end
     local evalOk, alpha = pcall(dur.EvaluateRemainingDuration, dur, curve)
     if not evalOk then
@@ -1155,6 +1174,7 @@ local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible)
     else
         SetEntryOverlayAlpha(entry, 0, true)
     end
+    return resolved
 end
 
 local function UpdateForeverGlowEntries()
@@ -1172,15 +1192,20 @@ local function UpdateForeverGlowEntries()
     local buffVisible = IsForeverGlowGroupVisible("forever_buffs")
     local debuffVisible = IsForeverGlowGroupVisible("forever_debuffs")
 
+    local anyResolved = false
     for i = 1, #foreverGlowEntries do
         -- Per-entry isolation: one restricted overlay must not stop the rows
         -- behind it from updating. Buff entries are registered first, so a
         -- raise here used to leave the whole target-debuff row unglowing.
-        if not pcall(UpdateGlowEntry, foreverGlowEntries[i], curve, buffVisible, debuffVisible) then
+        local entryOk, entryResolved = pcall(UpdateGlowEntry, foreverGlowEntries[i], curve, buffVisible, debuffVisible)
+        if not entryOk then
             glowUpdateFailures = glowUpdateFailures + 1
             SetEntryOverlayAlpha(foreverGlowEntries[i], 0, true)
+        elseif entryResolved == true then
+            anyResolved = true
         end
     end
+    return anyResolved
 end
 
 local function OnForeverGlowHostUpdate(_, elapsed)
@@ -1188,6 +1213,18 @@ local function OnForeverGlowHostUpdate(_, elapsed)
         return
     end
     glowUpdateTimer = glowUpdateTimer + (elapsed or 0)
+    local now = 0
+    if ns.GetAlignedTime then
+        local okNow, t = pcall(ns.GetAlignedTime)
+        if okNow and type(t) == "number" then now = t end
+    end
+    -- No entry resolves a duration object: nothing can glow this pass.
+    -- Hide the host (overlays are already alpha 0) and probe again only
+    -- after a backoff instead of re-running the resolve pcall storm at
+    -- 20Hz; ApplyForeverGlowHostState re-shows the host on registration.
+    if now > 0 and now < glowProbeBackoffUntil then
+        return
+    end
     if glowUpdateTimer < FOREVER_AURA_GLOW_INTERVAL then
         return
     end
@@ -1195,7 +1232,13 @@ local function OnForeverGlowHostUpdate(_, elapsed)
     if glowUpdateTimer < 0 then
         glowUpdateTimer = 0
     end
-    UpdateForeverGlowEntries()
+    local anyResolved = UpdateForeverGlowEntries()
+    if anyResolved ~= true then
+        glowProbeBackoffUntil = now + 0.5
+        if foreverGlowHost then
+            pcall(foreverGlowHost.Hide, foreverGlowHost)
+        end
+    end
 end
 
 local function EnsureForeverGlowHost()
@@ -1717,10 +1760,10 @@ ns.foreverNativeAuraIcons = false
 local function GetAnchorBar()
     if ns.playerClass == "HUNTER" then
         if ns.mhBar and ns.mhBar.IsShown and ns.mhBar:IsShown()
-            and ns.mhBar.GetAlpha and (ns.mhBar:GetAlpha() or 0) > 0 then
+            and ns.mhBar.GetAlpha and (ns.SafeNumber(ns.mhBar:GetAlpha()) or 0) > 0 then
             return ns.mhBar
         end
-        if ns.rangedBar and ns.rangedBar.GetAlpha and (ns.rangedBar:GetAlpha() or 0) > 0 then
+        if ns.rangedBar and ns.rangedBar.GetAlpha and (ns.SafeNumber(ns.rangedBar:GetAlpha()) or 0) > 0 then
             return ns.rangedBar
         end
         return ns.rangedBar or ns.mhBar
@@ -1866,22 +1909,22 @@ end
 local function GetLeftAnchorTarget(bar)
     if ns.playerClass == "HUNTER" then
         if ns.hunterRangeHelperBar and ns.hunterRangeHelperBar.IsShown and ns.hunterRangeHelperBar:IsShown()
-            and ns.hunterRangeHelperBar.GetAlpha and (ns.hunterRangeHelperBar:GetAlpha() or 0) > 0 then
+            and ns.hunterRangeHelperBar.GetAlpha and (ns.SafeNumber(ns.hunterRangeHelperBar:GetAlpha()) or 0) > 0 then
             return ns.hunterRangeHelperBar, "LEFT", -3, 0
         end
     elseif ns.playerClass == "ROGUE" then
         if ns.rogueEnergyTickBar and ns.rogueEnergyTickBar.IsShown and ns.rogueEnergyTickBar:IsShown()
-            and ns.rogueEnergyTickBar.GetAlpha and (ns.rogueEnergyTickBar:GetAlpha() or 0) > 0 then
+            and ns.rogueEnergyTickBar.GetAlpha and (ns.SafeNumber(ns.rogueEnergyTickBar:GetAlpha()) or 0) > 0 then
             return ns.rogueEnergyTickBar, "LEFT", -3, 0
         end
     elseif ns.playerClass == "DRUID" then
         if ns.druidEnergyTickBar and ns.druidEnergyTickBar.IsShown and ns.druidEnergyTickBar:IsShown()
-            and ns.druidEnergyTickBar.GetAlpha and (ns.druidEnergyTickBar:GetAlpha() or 0) > 0 then
+            and ns.druidEnergyTickBar.GetAlpha and (ns.SafeNumber(ns.druidEnergyTickBar:GetAlpha()) or 0) > 0 then
             return ns.druidEnergyTickBar, "LEFT", -3, 0
         end
     elseif ns.playerClass == "SHAMAN" then
         if ns.shamanLightningContainer and ns.shamanLightningContainer.IsShown and ns.shamanLightningContainer:IsShown()
-            and ns.shamanLightningContainer.GetAlpha and (ns.shamanLightningContainer:GetAlpha() or 0) > 0 then
+            and ns.shamanLightningContainer.GetAlpha and (ns.SafeNumber(ns.shamanLightningContainer:GetAlpha()) or 0) > 0 then
             return ns.shamanLightningContainer, "LEFT", -3, 0
         end
     end
@@ -2421,18 +2464,18 @@ end
 -- are live. Functions cannot carry fields in Lua 5.1, so the "already wrapped"
 -- state lives in this name-keyed table instead of on the function itself.
 local wrappedLegacyUpdaters = {}
+local LEGACY_WRAPPED_ICON_UPDATERS = {
+    "UpdateHunterAspect",
+    "UpdateHunterBuffIcons",
+    "UpdateWarriorBuffIcons",
+    "UpdatePaladinBuffIcons",
+    "UpdateShamanBuffIcons",
+    "UpdateDruidBuffIcons",
+    "UpdateRogueBuffIcons",
+    "UpdateUtilityIcons",
+}
 function ns.WrapLegacyIconUpdaters()
-    local legacyFns = {
-        "UpdateHunterAspect",
-        "UpdateHunterBuffIcons",
-        "UpdateWarriorBuffIcons",
-        "UpdatePaladinBuffIcons",
-        "UpdateShamanBuffIcons",
-        "UpdateDruidBuffIcons",
-        "UpdateRogueBuffIcons",
-        "UpdateUtilityIcons",
-    }
-    for _, fnName in ipairs(legacyFns) do
+    for _, fnName in ipairs(LEGACY_WRAPPED_ICON_UPDATERS) do
         local orig = ns[fnName]
         if type(orig) == "function" and not wrappedLegacyUpdaters[fnName] then
             local wrapped
@@ -2446,8 +2489,12 @@ function ns.WrapLegacyIconUpdaters()
                     elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
                         ns.HideUtilityIconsForForever()
                     end
+                    ns.activeBuffIconCount = 0
+                    ns.activeUtilityIconCount = 0
+                    if ns.RefreshUpdateLoop then ns.RefreshUpdateLoop() end
                     return
                 end
+                ns._foreverUtilityHidden = false
                 return orig(...)
             end
             wrappedLegacyUpdaters[fnName] = true
@@ -2891,9 +2938,26 @@ if ns.isForever and ns.hasAuraContainer then
     end)
 
     local elapsedSinceRetry = 0
+    local maintainAccum = 0
+    local maintainHookRegistered = false
+    if type(ns.RegisterNamedOnUpdateHook) == "function" then
+        maintainHookRegistered = true
+        ns.RegisterNamedOnUpdateHook("forever-maintain", function(elapsed)
+            maintainAccum = maintainAccum + (elapsed or 0)
+            if maintainAccum < 0.15 then return end
+            local dt = maintainAccum
+            maintainAccum = 0
+            if ns.foreverNativeAuraIcons and ns.UpdateForeverAuraIcons then
+                ns.UpdateForeverAuraIcons(dt)
+            end
+        end)
+    end
     initFrame:SetScript("OnUpdate", function(_, elapsed)
         if ns.foreverNativeAuraIcons then
             ns.UpdateForeverAuraIcons(elapsed)
+            if maintainHookRegistered and ns.foreverAura and ns.foreverAura.initComplete == true then
+                initFrame:SetScript("OnUpdate", nil)
+            end
             return
         end
         -- Secure containers cannot be created in combat lockdown; defer
@@ -2912,6 +2976,9 @@ if ns.isForever and ns.hasAuraContainer then
         if ns.foreverAura.initAttempts >= 20 then
             -- Native setup failed permanently: the classic groups were never
             -- suppressed, so nothing else needs to be restored.
+            if maintainHookRegistered then
+                initFrame:SetScript("OnUpdate", nil)
+            end
             return
         end
         ns.InitForeverAuraIcons()

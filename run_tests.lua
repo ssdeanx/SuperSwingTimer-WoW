@@ -124,6 +124,8 @@ _G.C_Timer = {
     After = function(sec, cb) end,
     NewTicker = function(sec, cb, count) return { Cancel = function() end } end,
 }
+-- Forever Enum.WeaponSlot: MainHand=0, OffHand=1, Ranged=2 (MCP-verified).
+_G.Enum = { WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 } }
 
 local allCreatedFrames = {}
 

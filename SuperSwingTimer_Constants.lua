@@ -758,8 +758,8 @@ local function UnitAuraClassic(unit, index, filter)
             return nil
         end
         return aura.name, nil, aura.icon, tonumber(aura.applications) or 0,
-               aura.dispelName, aura.duration, aura.expirationTime,
-               aura.sourceUnit, aura.isStealable, nil, aura.spellId
+               aura.dispelName, ns.SafeNumber(aura.duration), ns.SafeNumber(aura.expirationTime),
+               aura.sourceUnit, aura.isStealable, nil, ns.SafeNumber(aura.spellId)
     end
 
     if not UnitAura then return nil end
@@ -1693,7 +1693,7 @@ ns.CLASS_UTILITY_SPELLS = {
 -- SavedVariables defaults
 -- ============================================================
 ns.DB_DEFAULTS = {
-    version = 56,
+    version = 75, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer.lua)
     showMH = true,
     showOH = true,
     showGlowEffects = true,

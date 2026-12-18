@@ -271,7 +271,7 @@ local function CreateOverlayFrame(parent)
     local overlayFrame = CreateFrame("Frame", nil, parent)
     overlayFrame:SetAllPoints(parent)
     overlayFrame:SetFrameStrata(parent:GetFrameStrata())
-    overlayFrame:SetFrameLevel((parent:GetFrameLevel() or 0) + 1)
+    overlayFrame:SetFrameLevel((ns.SafeNumber(parent:GetFrameLevel()) or 0) + 1)
     overlayFrame:EnableMouse(false)
     return overlayFrame
 end
@@ -898,37 +898,55 @@ local function UpdateCastZoneVisual(castWindow, isSafeStop)
     if t and t.state == "swinging" and duration > 0 and castWindow > 0 then
         local width = math.min((castWindow / duration) * barWidth, barWidth)
         if width < 0 then width = 0 end
-        f.castOverlay:SetWidth(width)
+        if f.castOverlay._sstZoneW ~= width then
+            f.castOverlay._sstZoneW = width
+            f.castOverlay:SetWidth(width)
+        end
 
         if isSafeStop == nil then
             isSafeStop = IsRangedCastWindowSafe(t, castWindow)
         end
+        local zoneColor
         if isSafeStop then
-            local safeColor = GetAutoShotWindowColor("autoShotSafe", { r = 0.2, g = 0.78, b = 0.25, a = 0.4 })
-            f.castOverlay:SetColorTexture(
-                safeColor.r or 0.2, safeColor.g or 0.78, safeColor.b or 0.25, safeColor.a ~= nil and safeColor.a or 0.4
-            )
+            zoneColor = GetAutoShotWindowColor("autoShotSafe", { r = 0.2, g = 0.78, b = 0.25, a = 0.4 })
         else
-            local unsafeColor = GetAutoShotWindowColor("autoShotUnsafe", { r = 1, g = 0, b = 0, a = 0.4 })
-            f.castOverlay:SetColorTexture(
-                unsafeColor.r or 1, unsafeColor.g or 0, unsafeColor.b or 0,
-                unsafeColor.a ~= nil and unsafeColor.a or 0.4
-            )
+            zoneColor = GetAutoShotWindowColor("autoShotUnsafe", { r = 1, g = 0, b = 0, a = 0.4 })
+        end
+        local zoneR = zoneColor.r or (isSafeStop and 0.2 or 1)
+        local zoneG = zoneColor.g or (isSafeStop and 0.78 or 0)
+        local zoneB = zoneColor.b or (isSafeStop and 0.25 or 0)
+        local zoneA = zoneColor.a ~= nil and zoneColor.a or 0.4
+        if f.castOverlay._sstZoneR ~= zoneR or f.castOverlay._sstZoneG ~= zoneG
+            or f.castOverlay._sstZoneB ~= zoneB or f.castOverlay._sstZoneA ~= zoneA then
+            f.castOverlay._sstZoneR, f.castOverlay._sstZoneG = zoneR, zoneG
+            f.castOverlay._sstZoneB, f.castOverlay._sstZoneA = zoneB, zoneA
+            f.castOverlay:SetColorTexture(zoneR, zoneG, zoneB, zoneA)
         end
 
         if f.castThresholdMarker then
             local markerWidth = math.min(3, barWidth)
             local markerLeft = math.max(barWidth - width - (markerWidth * 0.5), 0)
             local markerAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(f) or f
-            f.castThresholdMarker:ClearAllPoints()
-            f.castThresholdMarker:SetPoint("TOPLEFT", markerAnchor, "LEFT", markerLeft, 0)
-            f.castThresholdMarker:SetPoint("BOTTOMLEFT", markerAnchor, "LEFT", markerLeft, 0)
-            f.castThresholdMarker:SetWidth(markerWidth)
-            f.castThresholdMarker:Show()
+            local marker = f.castThresholdMarker
+            if marker._sstMarkerLeft ~= markerLeft or marker._sstMarkerW ~= markerWidth or marker._sstMarkerAnchor ~= markerAnchor then
+                marker._sstMarkerLeft = markerLeft
+                marker._sstMarkerW = markerWidth
+                marker._sstMarkerAnchor = markerAnchor
+                marker:ClearAllPoints()
+                marker:SetPoint("TOPLEFT", markerAnchor, "LEFT", markerLeft, 0)
+                marker:SetPoint("BOTTOMLEFT", markerAnchor, "LEFT", markerLeft, 0)
+                marker:SetWidth(markerWidth)
+            end
+            marker._sstMarkerShown = true
+            marker:Show()
         end
     else
-        f.castOverlay:SetWidth(0)
-        if f.castThresholdMarker then
+        if f.castOverlay._sstZoneW ~= 0 then
+            f.castOverlay._sstZoneW = 0
+            f.castOverlay:SetWidth(0)
+        end
+        if f.castThresholdMarker and f.castThresholdMarker._sstMarkerShown ~= false then
+            f.castThresholdMarker._sstMarkerShown = false
             f.castThresholdMarker:Hide()
         end
     end
@@ -1005,8 +1023,12 @@ local function UpdateHunterCastLatencyVisual(duration, showVisual)
     end
 
     if not showVisual or not duration or duration <= 0 then
-        f.latencyOverlay:SetWidth(0)
-        if f.latencyMarker then
+        if f.latencyOverlay._sstZoneW ~= 0 then
+            f.latencyOverlay._sstZoneW = 0
+            f.latencyOverlay:SetWidth(0)
+        end
+        if f.latencyMarker and f.latencyMarker._sstMarkerShown ~= false then
+            f.latencyMarker._sstMarkerShown = false
             f.latencyMarker:Hide()
         end
         return
@@ -1015,8 +1037,12 @@ local function UpdateHunterCastLatencyVisual(duration, showVisual)
     local latencyWindow = math.max(ns.cachedLatency or 0, 0)
     local barWidth = f:GetWidth() or f.barWidth or ns.BAR_WIDTH or 0
     if latencyWindow <= 0 or barWidth <= 0 then
-        f.latencyOverlay:SetWidth(0)
-        if f.latencyMarker then
+        if f.latencyOverlay._sstZoneW ~= 0 then
+            f.latencyOverlay._sstZoneW = 0
+            f.latencyOverlay:SetWidth(0)
+        end
+        if f.latencyMarker and f.latencyMarker._sstMarkerShown ~= false then
+            f.latencyMarker._sstMarkerShown = false
             f.latencyMarker:Hide()
         end
         return
@@ -1024,30 +1050,50 @@ local function UpdateHunterCastLatencyVisual(duration, showVisual)
 
     local overlayColor = GetAutoShotWindowColor("autoShotUnsafe", { r = 1, g = 0, b = 0, a = 0.4 })
     local overlayAlpha = overlayColor.a ~= nil and overlayColor.a or 0.4
-    f.latencyOverlay:SetColorTexture(
-        overlayColor.r or 1, overlayColor.g or 0, overlayColor.b or 0,
-        math.max(math.min(overlayAlpha * 0.6, 0.35), 0.12)
-    )
+    local latR = overlayColor.r or 1
+    local latG = overlayColor.g or 0
+    local latB = overlayColor.b or 0
+    local latA = math.max(math.min(overlayAlpha * 0.6, 0.35), 0.12)
+    if f.latencyOverlay._sstZoneR ~= latR or f.latencyOverlay._sstZoneG ~= latG
+        or f.latencyOverlay._sstZoneB ~= latB or f.latencyOverlay._sstZoneA ~= latA then
+        f.latencyOverlay._sstZoneR, f.latencyOverlay._sstZoneG = latR, latG
+        f.latencyOverlay._sstZoneB, f.latencyOverlay._sstZoneA = latB, latA
+        f.latencyOverlay:SetColorTexture(latR, latG, latB, latA)
+    end
 
     local width = math.min((latencyWindow / duration) * barWidth, barWidth)
     if width <= 0 then
-        f.latencyOverlay:SetWidth(0)
-        if f.latencyMarker then
+        if f.latencyOverlay._sstZoneW ~= 0 then
+            f.latencyOverlay._sstZoneW = 0
+            f.latencyOverlay:SetWidth(0)
+        end
+        if f.latencyMarker and f.latencyMarker._sstMarkerShown ~= false then
+            f.latencyMarker._sstMarkerShown = false
             f.latencyMarker:Hide()
         end
         return
     end
 
-    f.latencyOverlay:SetWidth(width)
+    if f.latencyOverlay._sstZoneW ~= width then
+        f.latencyOverlay._sstZoneW = width
+        f.latencyOverlay:SetWidth(width)
+    end
     if f.latencyMarker then
         local markerAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(f) or f
         local markerWidth = math.min(2, barWidth)
         local markerLeft = math.max(barWidth - width - (markerWidth * 0.5), 0)
-        f.latencyMarker:ClearAllPoints()
-        f.latencyMarker:SetPoint("TOPLEFT", markerAnchor, "LEFT", markerLeft, 0)
-        f.latencyMarker:SetPoint("BOTTOMLEFT", markerAnchor, "LEFT", markerLeft, 0)
-        f.latencyMarker:SetWidth(markerWidth)
-        f.latencyMarker:Show()
+        local marker = f.latencyMarker
+        if marker._sstMarkerLeft ~= markerLeft or marker._sstMarkerW ~= markerWidth or marker._sstMarkerAnchor ~= markerAnchor then
+            marker._sstMarkerLeft = markerLeft
+            marker._sstMarkerW = markerWidth
+            marker._sstMarkerAnchor = markerAnchor
+            marker:ClearAllPoints()
+            marker:SetPoint("TOPLEFT", markerAnchor, "LEFT", markerLeft, 0)
+            marker:SetPoint("BOTTOMLEFT", markerAnchor, "LEFT", markerLeft, 0)
+            marker:SetWidth(markerWidth)
+        end
+        marker._sstMarkerShown = true
+        marker:Show()
     end
 end
 
@@ -1372,7 +1418,7 @@ function ns.ApplyLockBars()
         -- Only enable mouse when unlocked AND the bar is actually visible.
         -- During combat, left-click drag uses manual mouse tracking since
         -- StartMoving() is a protected function blocked by combat lockdown.
-        local isVisible = ((bar:IsShown() and bar:GetAlpha() > 0) or ns.barTestActive)
+        local isVisible = ((bar:IsShown() and (ns.SafeNumber(bar:GetAlpha()) or 0) > 0) or ns.barTestActive)
         if locked or isHunterMH or not isVisible then
             bar:EnableMouse(false)
         elseif not (bar.IsMouseEnabled and bar:IsMouseEnabled()) then
@@ -1516,7 +1562,7 @@ local function EnsureDragOverlay(bar, labelText)
     overlay:SetAllPoints(bar)
     overlay:EnableMouse(false)
     if overlay.SetFrameLevel and bar.GetFrameLevel then
-        overlay:SetFrameLevel(bar:GetFrameLevel() + 25)
+        overlay:SetFrameLevel((ns.SafeNumber(bar:GetFrameLevel()) or 0) + 25)
     end
     local bg = overlay:CreateTexture(nil, "OVERLAY")
     bg:SetAllPoints()
@@ -2014,13 +2060,18 @@ local function UpdateMeleeBar(slot, frame)
         local barH = ns.SafeNumber(frame:GetHeight())
         if barW ~= nil and barH ~= nil and gcdExpiryFrac > 0 and gcdExpiryFrac < 1 then
             local xOff = -barW / 2 + gcdExpiryFrac * barW
-            frame._gcdMarkA:ClearAllPoints()
-            frame._gcdMarkA:SetPoint("TOPLEFT", frame, "TOPLEFT", xOff, 0)
-            frame._gcdMarkA:SetSize(1, barH / 2)
+            local markH = barH / 2
+            if frame._gcdLastX ~= xOff or frame._gcdLastH ~= markH then
+                frame._gcdLastX = xOff
+                frame._gcdLastH = markH
+                frame._gcdMarkA:ClearAllPoints()
+                frame._gcdMarkA:SetPoint("TOPLEFT", frame, "TOPLEFT", xOff, 0)
+                frame._gcdMarkA:SetSize(1, markH)
+                frame._gcdMarkB:ClearAllPoints()
+                frame._gcdMarkB:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", xOff, 0)
+                frame._gcdMarkB:SetSize(1, markH)
+            end
             frame._gcdMarkA:Show()
-            frame._gcdMarkB:ClearAllPoints()
-            frame._gcdMarkB:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", xOff, 0)
-            frame._gcdMarkB:SetSize(1, barH / 2)
             frame._gcdMarkB:Show()
         else
             frame._gcdMarkA:Hide()
@@ -2582,7 +2633,7 @@ local function UpdateBarEntryFades(elapsed)
                 state = { wasVisible = false, active = false, remaining = 0, targetAlpha = 1 }
                 barEntryFadeState[slot] = state
             end
-            local alpha = bar:GetAlpha() or 0
+            local alpha = (ns.SafeNumber(bar:GetAlpha()) or 0)
             local shown = bar:IsShown() == true
             if state.active then
                 if not shown or alpha <= 0 then

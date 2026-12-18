@@ -126,7 +126,9 @@ local function MigrateDB(targetDb)
     activeDb.showTotemIcons = (activeDb.showTotemIcons ~= false)
     activeDb.showRoguePoolTint = (activeDb.showRoguePoolTint ~= false)
     activeDb.showDruidShredCountdown = (activeDb.showDruidShredCountdown ~= false)
-    activeDb.showBarEntryFade = (activeDb.showBarEntryFade ~= false)
+    if activeDb.showBarEntryFade ~= nil then
+        activeDb.showBarEntryFade = (activeDb.showBarEntryFade ~= false)
+    end
     activeDb.showGenericCastBar = (activeDb.showGenericCastBar == true)
     activeDb.showDKRunes = (activeDb.showDKRunes ~= false)
     activeDb.showTrapUtilityIcons = (activeDb.showTrapUtilityIcons ~= false)
@@ -1416,8 +1418,12 @@ local function MigrateDB(targetDb)
                 -- v0.4.1: split defensive/utility cooldowns into the standalone
                 -- Utility Cooldown HUD by default and disable entry alpha fade so
                 -- swing bars stay full-alpha immediately on combat entry.
-                db.cooldownHudSplitUtility = true
-                db.showBarEntryFade = false
+                if db.cooldownHudSplitUtility == nil then
+                    db.cooldownHudSplitUtility = true
+                end
+                if db.showBarEntryFade == nil then
+                    db.showBarEntryFade = false
+                end
             end
         }
     }
@@ -1911,6 +1917,7 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
         ns.swingRangeCache = nil
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
         if ns.RefreshEnemyTarget then
             ns.RefreshEnemyTarget()
         end
@@ -1984,6 +1991,9 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
     elseif event == "UNIT_AURA" then
         local unit = ...
+        if unit == "target" and ns.InvalidateTargetAuraSnapshot then
+            ns.InvalidateTargetAuraSnapshot()
+        end
         if unit == "player" then
             ns.SanityCheckTimers()
             if ns.playerClass == "SHAMAN" and ns.UpdateLightningShieldVisual then

@@ -320,6 +320,7 @@ local knownEntries = {}
 local visibleButtons = {}
 local activeTickerAttached = false
 local refreshAccum = 0
+local cooldownRefreshDirty = false
 local lastLayoutSig = nil
 local lastAnchorSig = nil
 local cachedGlowCurve = nil
@@ -703,20 +704,20 @@ end
 -- @return (Frame|nil) Anchor frame below which the Cooldown HUD centers
 local function ResolveAnchorTarget()
     local pBar = ns.playerPowerBar
-    if pBar and pBar.IsShown and pBar:IsShown() and (not pBar.GetAlpha or (pBar:GetAlpha() or 0) > 0) then
+    if pBar and pBar.IsShown and pBar:IsShown() and (not pBar.GetAlpha or (ns.SafeNumber(pBar:GetAlpha()) or 0) > 0) then
         return pBar
     end
     if ns.playerClass == "HUNTER" then
         if ns.hunterCastBar and ns.hunterCastBar.IsShown and ns.hunterCastBar:IsShown()
-            and (not ns.hunterCastBar.GetAlpha or (ns.hunterCastBar:GetAlpha() or 0) > 0) then
+            and (not ns.hunterCastBar.GetAlpha or (ns.SafeNumber(ns.hunterCastBar:GetAlpha()) or 0) > 0) then
             return ns.hunterCastBar
         end
         if ns.rangedBar and ns.rangedBar.IsShown and ns.rangedBar:IsShown()
-            and (not ns.rangedBar.GetAlpha or (ns.rangedBar:GetAlpha() or 0) > 0) then
+            and (not ns.rangedBar.GetAlpha or (ns.SafeNumber(ns.rangedBar:GetAlpha()) or 0) > 0) then
             return ns.rangedBar
         end
     elseif ns.ohBar and ns.ohBar.IsShown and ns.ohBar:IsShown()
-        and (not ns.ohBar.GetAlpha or (ns.ohBar:GetAlpha() or 0) > 0) then
+        and (not ns.ohBar.GetAlpha or (ns.SafeNumber(ns.ohBar:GetAlpha()) or 0) > 0) then
         return ns.ohBar
     end
     return ns.mhBar
@@ -835,6 +836,8 @@ end
 -- Buff/debuff auras elsewhere in the addon use SetReverse(true).
 local function ConfigureCooldownSwipe(cd, showNumbers)
     if not cd then return end
+    if cd._sstSwipeShowNumbers == showNumbers then return end
+    cd._sstSwipeShowNumbers = showNumbers
     if cd.SetReverse then cd:SetReverse(false) end
     if cd.SetDrawSwipe then cd:SetDrawSwipe(true) end
     if cd.SetDrawEdge then cd:SetDrawEdge(true) end
@@ -898,14 +901,14 @@ local function CreateCooldownButton(parent, index)
     ---@type SSTCooldownHUDSwipe
     local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     cd:SetAllPoints(btn)
-    cd:SetFrameLevel(btn:GetFrameLevel() + 2)
+    cd:SetFrameLevel((ns.SafeNumber(btn:GetFrameLevel()) or 0) + 2)
     ConfigureCooldownSwipe(cd, true)
     btn.cooldown = cd
 
     -- 5s coming-ready gold rim overlay (alpha-driven by step curve on Forever or LCG fallback)
     local glowOverlay = CreateFrame("Frame", nil, btn)
     glowOverlay:SetAllPoints(btn)
-    glowOverlay:SetFrameLevel(btn:GetFrameLevel() + 6)
+    glowOverlay:SetFrameLevel((ns.SafeNumber(btn:GetFrameLevel()) or 0) + 6)
     glowOverlay:EnableMouse(false)
     AddGoldRimEdges(glowOverlay, 3, 2.5, 1.0, 0.78, 0.12, 0.45)
     AddGoldRimEdges(glowOverlay, 1, 2.0, 1.0, 0.92, 0.30, 0.95)
@@ -915,7 +918,7 @@ local function CreateCooldownButton(parent, index)
     -- Text layer above cooldown swipe
     local textLayer = CreateFrame("Frame", nil, btn)
     textLayer:SetAllPoints(btn)
-    textLayer:SetFrameLevel(btn:GetFrameLevel() + 8)
+    textLayer:SetFrameLevel((ns.SafeNumber(btn:GetFrameLevel()) or 0) + 8)
     textLayer:EnableMouse(false)
     btn.textLayer = textLayer
 
@@ -1790,6 +1793,9 @@ SetClassicGlowState = function(btn, shouldGlow)
 end
 
 local function ClearButtonVisuals(btn)
+    if btn.cooldown then
+        btn.cooldown._sstSwipeShowNumbers = nil
+    end
     if btn.cooldown and btn.cooldown.Clear then
         btn.cooldown:Clear()
     elseif btn.cooldown and btn.cooldown.SetCooldown then
@@ -2212,6 +2218,7 @@ local function SetHUDTickerEnabled(enabled)
             if refreshAccum < 0 then
                 refreshAccum = 0
             end
+            cooldownRefreshDirty = false
             ns.UpdateCooldownHUD(false)
         end)
     else
@@ -2289,7 +2296,6 @@ local function ApplyButtonResourceTints(btn, entry, db)
                 if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
                     and inRange == false then
                     tintR, tintG, tintB = 1.0, 0.25, 0.25
-                    tinted = true
                 end
             end
         end
@@ -2439,10 +2445,15 @@ function ns.UpdateCooldownHUD(force)
     if visMode == "combat" or (visMode == "always" and db.cooldownHudHideOoc == true) then
         visHide = not inCombat
     elseif visMode == "combat_target" and not inCombat then
-        local okEx, exists = pcall(UnitExists, "target")
+        local existsFn = rawget(_G, "UnitExists")
+        local canAttackFn = rawget(_G, "UnitCanAttack")
+        local okEx, exists = false, false
         local okCa, canAttack = false, false
-        if okEx and exists == true and type(UnitCanAttack) == "function" then
-            okCa, canAttack = pcall(UnitCanAttack, "player", "target")
+        if type(existsFn) == "function" then
+            okEx, exists = pcall(existsFn, "target")
+        end
+        if okEx and exists == true and type(canAttackFn) == "function" then
+            okCa, canAttack = pcall(canAttackFn, "player", "target")
         end
         visHide = not (okEx and exists == true and okCa and canAttack == true)
     end
@@ -2452,7 +2463,7 @@ function ns.UpdateCooldownHUD(force)
         if utilityHudFrame and utilityHudFrame.Hide then
             utilityHudFrame:Hide()
         end
-        SetHUDTickerEnabled(previewActive or (inCombat and ShouldUseSecretCooldowns()))
+        SetHUDTickerEnabled(previewActive or (inCombat and ShouldUseSecretCooldowns() and ns.isForever ~= true))
         return
     end
 
@@ -2483,7 +2494,7 @@ function ns.UpdateCooldownHUD(force)
 
     local keepTicking = previewActive
         or (anyCooldownActive and (not ShouldUseSecretCooldowns() or inCombat or now < cooldownEventWindowUntil))
-        or (inCombat and ShouldUseSecretCooldowns())
+        or (inCombat and ShouldUseSecretCooldowns() and ns.isForever ~= true)
     SetHUDTickerEnabled(keepTicking == true)
 end
 
@@ -2504,7 +2515,12 @@ function ns.OnCooldownHUDEvent(event)
         or event == "PLAYER_REGEN_ENABLED" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
         or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
         cooldownEventWindowUntil = now + 10
-        ns.UpdateCooldownHUD(false)
+        if activeTickerAttached then
+            -- Coalesce event bursts into the ticker 0.05s accumulator.
+            cooldownRefreshDirty = true
+        else
+            ns.UpdateCooldownHUD(false)
+        end
     end
 end
 

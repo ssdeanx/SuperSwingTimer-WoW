@@ -1127,10 +1127,10 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
     track:SetHeight(6)
     if track.SetFrameLevel and row.GetFrameLevel then
-        track:SetFrameLevel(row:GetFrameLevel() + 1)
+        track:SetFrameLevel((ns.SafeNumber(row:GetFrameLevel()) or 0) + 1)
     end
     if slider.SetFrameLevel and row.GetFrameLevel then
-        slider:SetFrameLevel(row:GetFrameLevel() + 2)
+        slider:SetFrameLevel((ns.SafeNumber(row:GetFrameLevel()) or 0) + 2)
     end
     PaintFlatBox(track, SST_THEME.bgInput, SST_THEME.borderSubtle)
 
@@ -1351,6 +1351,7 @@ local function CreateDashboardColorCard(parent, label, colorKey, options)
             elseif colorKey == "clipSafe" then
                 db.colors.autoShotSafe = DeepCopyTable(colTbl)
             elseif colorKey == "gcdTickerColor" then
+                db.colors.gcdTickerColor = DeepCopyTable(colTbl)
                 db.colors.gcdTicker = DeepCopyTable(colTbl)
                 if ns.gcdTickerBar and ns.gcdTickerBar.SetStatusBarColor then
                     ns.gcdTickerBar:SetStatusBarColor(r, g, b, alpha)
@@ -2498,21 +2499,16 @@ local function BuildColorsTab(addRow, content)
     addRow("colors", CreateSectionBanner(content, "WARRIOR, ROGUE, DRUID & SHAMAN COLORS", "Resource bars, energy ticks, combo points, procs, and queue tints."), "warrior rogue druid shaman colors")
     AddColor("Warrior Rage Bar Color", "warriorRageBarColor", false)
     AddColor("Warrior Shield Block Bar Color", "shieldBlockBar", false)
-    AddColor("Warrior Flurry Counter / Glow", "flurryCounter", false)
     AddColor("Rogue Sinister / Main Queue", "rogueSinister", false)
     AddColor("Rogue Energy Tick Marker", "rogueEnergyTick", false)
     AddColor("Rogue Energy Bar Fill", "rogueEnergyTotal", false)
-    AddColor("Rogue Energy Text Color", "rogueEnergyText", false)
     AddColor("Rogue Combo Points Color", "rogueComboPoints", false)
     AddColor("Druid Combo Points Color", "druidComboPoints", false)
     AddColor("Rogue Slice & Dice Bar Color", "rogueSliceAndDice", false)
     AddColor("Rogue Adrenaline Rush Color", "adrenalineRushBar", false)
     AddColor("Druid Energy Tick Marker", "druidEnergyTick", false)
     AddColor("Druid Mana Bar Color", "druidManaBarColor", false)
-    AddColor("Druid Ravage Cue Color", "ravageCue", false)
-    AddColor("Druid Omen of Clarity Glow", "omenGlow", false)
     AddColor("Shaman Lightning Shield Tracker", "shamanLightningShield", false)
-    AddColor("Shaman Windfury ICD Color", "windfuryIcd", false)
     AddColor("Shaman Mana Bar Color", "shamanManaBarColor", false)
 
     addRow("colors", CreateSectionBanner(content, "PALADIN & SEAL COLORS", "Customize seal twist window highlight and per-seal main-hand bar colors."), "paladin seals colors twist")
@@ -2711,9 +2707,18 @@ local function BuildClassModulesTab(addRow, content)
     ), "warrior shield block")
     addRow("class", CreatePillToggleCard(
         content, "Show Warrior Rage Bar", "Display Warrior Rage progress bar below MH/OH swings.",
-        function() return GetDBVal("showWarriorRageBar") ~= false end,
-        function(v) SetDBVal("showWarriorRageBar", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
+        function()
+            local v = GetDBVal("showPowerBar")
+            if v == nil then return GetDBVal("showWarriorRageBar") ~= false end
+            return v ~= false
+        end,
+        function(v) SetDBVal("showPowerBar", v); SetDBVal("showWarriorRageBar", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
     ), "warrior rage bar")
+    addRow("class", CreatePillToggleCard(
+        content, "Show Rage Bar (Protection Spec)", "Display the Warrior rage bar while in Protection specialization.",
+        function() return GetDBVal("showWarriorRageProtection") ~= false end,
+        function(v) SetDBVal("showWarriorRageProtection", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
+    ), "warrior rage bar protection spec")
     addRow("class", CreatePillToggleCard(
         content, "Show Warrior Flurry Stack Counter", "Display remaining Flurry stacks on the Flurry buff/proc aura icon.",
         function() return GetDBVal("showWarriorFlurryCounter") ~= false end,
