@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.2", 1, true) ~= nil, "TOC Version must be v0.4.2")
+        IsTrue(content:find("## Version: v0.4.4", 1, true) ~= nil, "TOC Version must be v0.4.4")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -2169,6 +2169,93 @@ local function RegisterSSTTests()
             end
         end
         onEvent(sstFrame, "PLAYER_REGEN_ENABLED")
+    end
+
+    function MoveMode:MoveMode_UnlocksAllHudGroups()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
+        local prevDb = SuperSwingTimerDB
+        SuperSwingTimerDB = {
+            lockBars = true,
+            cooldownHudLocked = true,
+            utilityHudLocked = true,
+            classUtilityHudLocked = true,
+        }
+
+        local prevShowHud = SuperSwingTimerDB.showCooldownHud
+
+        ns.StartMoveMode()
+        IsFalse(SuperSwingTimerDB.cooldownHudLocked, "StartMoveMode unlocks the main cooldown group")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "StartMoveMode unlocks the utility group")
+        IsFalse(SuperSwingTimerDB.classUtilityHudLocked, "StartMoveMode unlocks the class utility group")
+        IsFalse(ns.IsHudGroupLocked("main"), "main group is movable after unlock")
+        IsFalse(ns.IsHudGroupLocked("utility"), "utility group is movable after unlock")
+
+        -- The unlock must reach the HUD handles even while the HUD is disabled:
+        -- a hidden HUD would otherwise leave nothing to grab.
+        SuperSwingTimerDB.showCooldownHud = false
+        SuperSwingTimerDB.cooldownHudSplitUtility = true
+        ns.UpdateCooldownHUD(true)
+        local st = ns.GetCooldownHUDState()
+        IsTrue(st.frame ~= nil and st.frame:IsShown(), "HUD container stays shown in move mode with the HUD disabled")
+        IsTrue(st.frame ~= nil and st.frame._dragOverlay ~= nil and st.frame._dragOverlay:IsShown(),
+            "main group handle is shown in move mode with the HUD disabled")
+        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown(), "utility container stays shown in move mode with the HUD disabled")
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown(),
+            "utility group handle is shown in move mode with the HUD disabled")
+
+        -- Toggling a group lock inside move mode is a deliberate choice and
+        -- must survive the stop instead of being inverted back.
+        SuperSwingTimerDB.utilityHudLocked = true
+        ns.RecordMoveModeGroupLockChoice("utility", true)
+        ns.UpdateCooldownHUD(true)
+        st = ns.GetCooldownHUDState()
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown() == false,
+            "utility handle hides when the group is locked inside move mode")
+
+        ns.StopMoveMode()
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "StopMoveMode re-locks the main cooldown group")
+        IsTrue(SuperSwingTimerDB.utilityHudLocked, "StopMoveMode re-locks the utility group (in-session lock kept)")
+        IsTrue(SuperSwingTimerDB.classUtilityHudLocked, "StopMoveMode re-locks the class utility group")
+        st = ns.GetCooldownHUDState()
+        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown() == false,
+            "utility container hides after move mode ends")
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown() == false,
+            "utility handle hides after move mode ends")
+        SuperSwingTimerDB.showCooldownHud = prevShowHud
+
+        -- A group unlocked on purpose before move mode stays unlocked after it.
+        SuperSwingTimerDB.utilityHudLocked = false
+        ns.StartMoveMode()
+        ns.StopMoveMode()
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "StopMoveMode keeps a deliberate utility unlock")
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "StopMoveMode re-locks the main group it unlocked")
+
+        -- A bare ApplyVisibility cancel must restore the locks too, not leave
+        -- the bulk-unlocked groups leaked into SavedVariables.
+        ns.StartMoveMode()
+        SuperSwingTimerDB.lockBars = true
+        ns.ApplyVisibility()
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "ApplyVisibility cancel re-locks the main group")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "ApplyVisibility cancel keeps the deliberate utility unlock")
+
+        -- A class-utility handle shown in move mode must be hidden on exit
+        -- even when no utility render follows the stop.
+        ns.StartMoveMode()
+        ns.SyncUtilityGroupMoveState()
+        IsTrue(type(ns.SyncUtilityGroupMoveState) == "function", "SyncUtilityGroupMoveState is exported for move-mode exit")
+        local overlay = ns.GetUtilityGroupOverlay()
+        if overlay ~= nil then
+            IsTrue(overlay:IsShown(), "class utility handle shows in move mode")
+            ns.StopMoveMode()
+            IsFalse(overlay:IsShown(), "class utility handle hides on move-mode exit")
+        else
+            ns.StopMoveMode()
+        end
+
+        SuperSwingTimerDB = prevDb
     end
 
     function MoveMode:TestPreview_SlashCommand()
@@ -5406,6 +5493,18 @@ local function RegisterSSTTests()
         AreEqual(cx, -30, "class utility x offset persisted")
         AreEqual(cy, 40, "class utility y offset persisted")
 
+        -- The Forever class-utility row is the native aura container and
+        -- cannot be dragged, so bulk lock writes must leave its key alone.
+        local prevForever = ns.isForever
+        SuperSwingTimerDB.classUtilityHudLocked = nil
+        ns.isForever = true
+        IsFalse(ns.IsHudGroupDraggable("classUtility"), "class utility is not draggable on Forever")
+        IsTrue(ns.IsHudGroupDraggable("utility"), "utility group stays draggable on Forever")
+        ns.SetAllHudGroupsLocked(false)
+        AreEqual(SuperSwingTimerDB.classUtilityHudLocked, nil, "bulk unlock skips the Forever class utility key")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "bulk unlock still frees the utility group")
+        ns.isForever = prevForever
+
         SuperSwingTimerDB = prevDb
     end
 
@@ -5975,8 +6074,12 @@ local function RegisterSSTTests()
         for _, entry in ipairs(hunterCat) do
             keys[entry.key] = entry.spellIDs
         end
-        for _, k in ipairs({ "strider_kick", "mongoose_bite", "counterattack", "summon_hawk", "volley" }) do
+        for _, k in ipairs({ "strider_kick", "summon_hawk", "volley" }) do
             Exists(keys[k], "Hunter CooldownHUD catalog must include " .. k)
+        end
+        -- Proc-gated attacks have no real cooldown; their home is the Buff/Proc row.
+        for _, k in ipairs({ "mongoose_bite", "counterattack" }) do
+            AreEqual(keys[k], nil, "Hunter proc ability " .. k .. " must not be in CooldownHUD catalog")
         end
         for _, trapKey in ipairs({ "immolation_trap", "explosive_trap", "freezing_trap", "frost_trap" }) do
             AreEqual(keys[trapKey], nil, "Hunter trap " .. trapKey .. " must not be in CooldownHUD catalog")
@@ -6003,8 +6106,10 @@ local function RegisterSSTTests()
             ShouldSpellCooldownBeSecret = function() return true end,
         }
         _G.canaccesssecrets = function() return false end
-        _G.IsPlayerSpell = function(id) return id == 1495 end
-        _G.C_SpellBook = { IsSpellKnown = function(id) return id == 1495 end }
+        -- Arcane Shot stays in the HUD catalog; proc abilities like Mongoose
+        -- Bite moved to the Buff/Proc row, but the overlay glow is generic.
+        _G.IsPlayerSpell = function(id) return id == 3044 end
+        _G.C_SpellBook = { IsSpellKnown = function(id) return id == 3044 end }
         _G.C_Spell = {
             GetSpellCooldownDuration = function() return nil end,
             GetSpellCooldown = function() return nil end,
@@ -6012,19 +6117,19 @@ local function RegisterSSTTests()
         }
         local overlayed = false
         _G.C_SpellActivationOverlay = {
-            IsSpellOverlayed = function(id) return overlayed and id == 1495 end,
+            IsSpellOverlayed = function(id) return overlayed and id == 3044 end,
         }
 
         ns.RefreshCooldownHUD()
         local st = ns.GetCooldownHUDState()
         IsFalse(st.tickerActive == true, "Forever secret mode with nil cdInfo and nil durObj must let 20Hz ticker sleep")
 
-        -- 3. Reactive proc overlay (e.g. Expose Prey -> Mongoose Bite) lights up glowOverlay
+        -- 3. Reactive proc overlay (e.g. Sudden Death -> Execute) lights up glowOverlay
         overlayed = true
         ns.OnCooldownHUDEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
         st = ns.GetCooldownHUDState()
         local btn = st.buttons[1]
-        Exists(btn, "Mongoose Bite HUD button must be visible")
+        Exists(btn, "Arcane Shot HUD button must be visible")
         AreEqual(btn.glowOverlay:GetAlpha(), 1, "Proc overlay must activate gold glow even when ready/nil durObj")
 
         overlayed = false
@@ -6079,9 +6184,10 @@ local function RegisterSSTTests()
         _G.C_SwingTimer = prevCSwing
         _G.Enum = prevEnum
 
-        for _, k in ipairs({ "overpower", "victory_rush", "spearing_strike" }) do
+        for _, k in ipairs({ "victory_rush", "spearing_strike" }) do
             Exists(war[k], "Warrior CooldownHUD catalog must include " .. k)
         end
+        AreEqual(war["overpower"], nil, "Warrior proc ability overpower must not be in CooldownHUD catalog")
         for _, k in ipairs({ "holy_strike", "holy_shock" }) do
             Exists(pal[k], "Paladin CooldownHUD catalog must include " .. k)
         end
@@ -7295,6 +7401,40 @@ local function RegisterSSTTests()
         if setMockTime then setMockTime(prevNow) end
     end
 
+    -- Regression for the live crash at ClassMods:8458: the shared snapshot
+    -- iterator returned the aura as the FIRST loop value only, so every
+    -- `for _, _aura in IterateTargetAuras(...)` consumer got _aura == nil
+    -- and indexing it errored. The old tests never caught it because they
+    -- fed an empty snapshot (UnitDebuff mocked to nil) or went through
+    -- WoWUnit-only exports. Drive the real consumer with the live shape:
+    -- a non-matching aura first, the tracked one second.
+    function AuditV042:SerpentStingConsumer_IteratesSnapshotAuras()
+        if type(ns.IterateTargetAuras) ~= 'function' then return end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        _G.UnitAura = function(unit, index, filter)
+            if index == 1 then
+                return "Hunter's Mark", '', 'icon', 0, nil, 120, 37959.27, 'player', false, '', 14324
+            end
+            if index == 2 then
+                return 'Serpent Sting', '', 'icon', 0, nil, 15, 37854.27, 'player', false, '', 27019
+            end
+            return nil
+        end
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+        local seen = {}
+        local ok, err = pcall(function()
+            for _, _aura in ns.IterateTargetAuras(true) do
+                seen[#seen + 1] = _aura.name
+            end
+        end)
+        IsTrue(ok, 'snapshot iterator consumer does not error' .. (ok and '' or ': ' .. tostring(err)))
+        AreEqual(#seen, 2, 'iterator yields both snapshot auras')
+        AreEqual(seen[1], "Hunter's Mark", 'first iterated aura is index 1')
+        AreEqual(seen[2], 'Serpent Sting', 'second iterated aura is index 2')
+        _G.UnitAura = prevUnitAura
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+    end
+
     function AuditV042:CooldownTickerForeverGate_SourcePin()
         local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
         IsTrue(cd ~= nil, 'CooldownHUD source readable')
@@ -7474,6 +7614,222 @@ local function RegisterSSTTests()
         ns.RefreshUpdateLoop = prevRefresh
         ns.IsAuraDataSecret = prevIsSecret
         ns.foreverNativeAuraIcons = prevNative
+    end
+
+    -- The hunter clip verdict must reach the cast bar: the helper that resolves
+    -- green/red used to have no production caller, so the bar always painted base.
+    function AuditV042:HunterCastBar_AppliesClipVerdict()
+        local ui = ReadSourceFile('SuperSwingTimer_UI.lua')
+        IsTrue(ui ~= nil, 'UI source readable')
+        if not ui then return end
+        local fnPos = ui:find('local function ApplyHunterCastBarColor', 1, true)
+        IsTrue(fnPos ~= nil, 'ApplyHunterCastBarColor exists')
+        if not fnPos then return end
+        local body = ui:sub(fnPos, fnPos + 2500)
+        local nextFn = body:find('\nlocal function ', 10, true)
+        if nextFn then body = body:sub(1, nextFn) end
+        IsTrue(body:find('ns.ResolveHunterCastBarColor(clipSafe, baseColor)', 1, true) ~= nil,
+            'cast bar paints the resolved clip colour instead of the base colour')
+        local baseWrites = 0
+        for _ in body:gmatch('SetStatusBarColor%(baseColor') do baseWrites = baseWrites + 1 end
+        AreEqual(baseWrites, 0, 'no branch bypasses the clip verdict with a raw base colour')
+
+        local base = { r = 0.1, g = 0.2, b = 0.3, a = 0.4 }
+        local r1, g1, b1, a1 = ns.ResolveHunterCastBarColor(true, base)
+        local r2, g2, b2 = ns.ResolveHunterCastBarColor(false, base)
+        local r3, g3, b3, a3 = ns.ResolveHunterCastBarColor(nil, base)
+        IsTrue(r1 ~= r2 or g1 ~= g2 or b1 ~= b2, 'safe and clipped verdicts stay distinct colours')
+        AreEqual(a1, a3, 'verdict keeps the configured alpha')
+        AreEqual(r3, base.r, 'unknown verdict falls back to the base colour')
+        AreEqual(g3, base.g, 'unknown verdict falls back to the base colour')
+        AreEqual(b3, base.b, 'unknown verdict falls back to the base colour')
+    end
+
+    -- A cancelled cast (movement, /stopcasting) ends in the STOP handler without
+    -- FAILED/INTERRUPTED. If pauseSwingTime survives that, the melee bars pin to
+    -- the pause stamp until combat ends.
+    function AuditV042:SpellcastStop_SettlesSwingPause()
+        local st = ReadSourceFile('SuperSwingTimer_State.lua')
+        IsTrue(st ~= nil, 'State source readable')
+        if not st then return end
+        local fnPos = st:find('local function EndPlayerCast(unit)', 1, true)
+        IsTrue(fnPos ~= nil, 'EndPlayerCast exists')
+        if not fnPos then return end
+        local body = st:sub(fnPos, fnPos + 1400)
+        IsTrue(body:find('if ns.pauseSwingTime then', 1, true) ~= nil,
+            'stop path settles an outstanding swing pause')
+        IsTrue(body:find('ns.AdjustSwingTimesAfterPause(ns.GetAlignedTime())', 1, true) ~= nil,
+            'stop path shifts the swing times by the pause offset')
+
+        local mh = ns.timers.mh
+        local prevPause = ns.pauseSwingTime
+        local prevLast = mh.lastSwing
+        local prevState = mh.state
+        mh.state = 'swinging'
+        mh.lastSwing = 100.0
+        ns.pauseSwingTime = 101.0
+        ns.AdjustSwingTimesAfterPause(103.0)
+        AreEqual(ns.pauseSwingTime, nil, 'settling clears the pause stamp')
+        IsTrue(math.abs(mh.lastSwing - 102.0) < 1e-9, 'MH lastSwing shifts by the pause offset')
+        ns.pauseSwingTime = prevPause
+        mh.lastSwing = prevLast
+        mh.state = prevState
+    end
+
+    -- A parry/dodge-gated attack has no real cooldown, so a HUD swipe on it is
+    -- noise; it belongs where the player sees the proc window.
+    function AuditV042:ProcAbilities_LiveInBuffRowNotHud()
+        local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        IsTrue(cm ~= nil, 'ClassMods source readable')
+        if not cm then return end
+        local pin = function(listName, needle, label)
+            local pos = cm:find(listName, 1, true)
+            IsTrue(pos ~= nil, label .. ' tracked list exists')
+            if not pos then return end
+            local stop = cm:find('\n    }', pos, true) or (pos + 6000)
+            IsTrue(cm:sub(pos, stop):find(needle, 1, true) ~= nil, label .. ' lists ' .. needle)
+        end
+        pin('local HUNTER_TRACKED_SPELLS = {', 'name = "Counterattack"', 'Hunter Buff/Proc row')
+        pin('local HUNTER_TRACKED_SPELLS = {', 'name = "Mongoose Bite"', 'Hunter Buff/Proc row')
+        pin('local ROGUE_TRACKED_SPELLS = {', 'name = "Riposte"', 'Rogue Buff/Proc row')
+
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        for _, key in ipairs({ 'overpower', 'mongoose_bite', 'counterattack' }) do
+            IsTrue(cd:find('key = "' .. key .. '"', 1, true) == nil,
+                'CooldownHUD catalog drops proc ability ' .. key)
+        end
+    end
+
+    -- Source pins can pass while the row never paints: drive the real Hunter
+    -- buff renderer with a Counterattack aura and require a live icon.
+    function AuditV042:HunterBuffRow_RendersCounterattack()
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevTime = ns.GetAlignedTime
+        local prevUnitBuff = ns.UnitBuff
+        local prevUpdate = ns.UpdateHunterBuffIcons
+        local prevCount = ns.activeBuffIconCount
+        local prevRangedBar = ns.rangedBar
+        ns.playerClass, ns.classConfig = "HUNTER", ns.CLASS_CONFIG and ns.CLASS_CONFIG.HUNTER
+        ns.GetAlignedTime = function() return 1000.0 end
+        local baseActive, altActive, nameActive
+        local ok = pc(function()
+            -- The Hunter row renders only when its ranged bar exists.
+            ns.rangedBar = ns.rangedBar or CreateFrame("Frame", nil, UIParent)
+            ns._Test.SetupHunter()
+            -- index 1 is the proc; everything else is empty. Each mode covers
+            -- one match path the icon can take: base ID, alt rank ID, name.
+            local mode = "base"
+            ---@type fun(unit: string, index: number): string, string, string, number, string, number, number, string, boolean, string, number
+            ns.UnitBuff = function(_, auraIndex)
+                -- Live expiration: the row computes remaining from the clock.
+                local expires = ns.GetAlignedTime() + 10
+                if auraIndex ~= 1 then
+                    -- Keep every return slot a concrete type: the workspace
+                    -- analyzer infers ns.UnitBuff from this stub, and nil in
+                    -- the duration/expiration slots turns them into number?
+                    -- for every consumer.
+                    return "", "", "", 0, "", 0, 0, "", false, "", 0
+                end
+                if mode == "base" then
+                    return "Counterattack", "", "icon", 0, "", 10, expires, "", false, "", 19306
+                elseif mode == "alt" then
+                    -- Rank 2 ID with a name the base entry does not carry: only
+                    -- altSpellIds can match this.
+                    return "Counterattack Rank 2", "", "icon", 0, "", 10, expires, "", false, "", 20909
+                end
+                -- No spell ID at all, as on clients that omit it: name fallback.
+                return "Counterattack", "", "icon", 0, "", 10, expires, "", false, "", 0
+            end
+            ns.UpdateHunterBuffIcons(1.0)
+            baseActive = ns.activeBuffIconCount
+            mode = "alt"
+            ns.UpdateHunterBuffIcons(1.0)
+            altActive = ns.activeBuffIconCount
+            mode = "name"
+            ns.UpdateHunterBuffIcons(1.0)
+            nameActive = ns.activeBuffIconCount
+        end)
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+        ns.GetAlignedTime = prevTime
+        ns.UnitBuff = prevUnitBuff
+        ns.activeBuffIconCount = prevCount
+        ns.rangedBar = prevRangedBar
+        -- Unconditional: a nil prevUpdate must clear the stub, not keep it.
+        ns.UpdateHunterBuffIcons = prevUpdate
+        IsTrue(ok, "Hunter buff render must not error on a Counterattack aura")
+        IsTrue((baseActive or 0) >= 1, "Counterattack base ID must paint an active icon")
+        IsTrue((altActive or 0) >= 1, "Counterattack alt rank ID must paint through altSpellIds")
+        IsTrue((nameActive or 0) >= 1, "Counterattack without a spell ID must paint by name")
+    end
+
+    -- The native containers are capped at 16 frames each; ability candidates
+    -- belong to the buff row only, or they eat the debuff row's budget too.
+    function AuditV042:ForeverCandidates_NotMergedIntoDebuffs()
+        local fv = ReadSourceFile('SuperSwingTimer_Forever.lua')
+        IsTrue(fv ~= nil, 'Forever source readable')
+        if not fv then return end
+        local refs = 0
+        for _ in fv:gmatch('FOREVER_NEW_ABILITY_CANDIDATES') do refs = refs + 1 end
+        AreEqual(refs, 2, 'ability candidates are referenced only by their declaration and the buff-row merge')
+        local buffMerge = fv:find('for class, classList in pairs(ns.FOREVER_BUFF_SPELLS) do', 1, true)
+        IsTrue(buffMerge ~= nil, 'buff list merge block exists')
+        if buffMerge then
+            IsTrue(fv:sub(buffMerge, buffMerge + 400):find('FOREVER_NEW_ABILITY_CANDIDATES', 1, true) ~= nil,
+                'ability candidates still reach the buff container')
+        end
+    end
+
+    -- Secret returns must be gated before any Lua operation runs on them.
+    function AuditV042:CooldownHUD_SecretReadsAreGated()
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        IsTrue(cd:find('ns.CanAccessValue(info.isEnabled)', 1, true) ~= nil,
+            'isEnabled is access-checked before its truthiness test')
+        IsTrue(cd:find('ns.CanAccessValue(fetchedChg.isActive)', 1, true) ~= nil,
+            'charge isActive is access-checked like the cooldown one')
+        IsTrue(cd:find('ns.IsSecretValue(name)', 1, true) ~= nil,
+            'a secret spell name never becomes the seenNames table key')
+        local overrideGates = 0
+        for _ in cd:gmatch('ns%.SafeNumber%(ov%)') do overrideGates = overrideGates + 1 end
+        AreEqual(overrideGates, 3, 'every override-spell probe routes through SafeNumber')
+    end
+
+    -- Pooled AuraContainer buttons are re-initialized; entries must be replaced,
+    -- not appended, or the 10 Hz glow tick degrades all session.
+    function AuditV042:ForeverGlowEntries_KeyedByFrame()
+        local fv = ReadSourceFile('SuperSwingTimer_Forever.lua')
+        IsTrue(fv ~= nil, 'Forever source readable')
+        if not fv then return end
+        IsTrue(fv:find('foreverGlowEntries[i].auraFrame == auraFrame', 1, true) ~= nil,
+            'glow entries are looked up by their aura frame')
+        IsTrue(fv:find('foreverGlowEntries[#foreverGlowEntries + 1] = {', 1, true) ~= nil,
+            'a first sighting of a frame still registers an entry')
+        IsTrue(fv:find('entry.overlay = overlay', 1, true) ~= nil,
+            'a recycled frame replaces its overlay instead of stacking a new entry')
+    end
+
+    -- The events check dropped pcall's second return, so errHook=top was unreachable.
+    function AuditV042:Diag_EventsCheckReadsHandler()
+        local dg = ReadSourceFile('SuperSwingTimer_Diag.lua')
+        IsTrue(dg ~= nil, 'Diag source readable')
+        if not dg then return end
+        IsTrue(dg:find('okErr, curErr = pcall(getHandler)', 1, true) ~= nil,
+            'events check keeps the handler pcall returned by geterrorhandler')
+        IsTrue(dg:find('pcall(getHandler) or false, nil', 1, true) == nil,
+            'the discarded-return expression is gone')
+    end
+
+    -- A colour swatch with no frame behind it just confuses the user.
+    function AuditV042:Config_NoOrphanRogueEnergySwatch()
+        local cf = ReadSourceFile('SuperSwingTimer_Config.lua')
+        IsTrue(cf ~= nil, 'Config source readable')
+        if not cf then return end
+        IsTrue(cf:find('AddColor("Rogue Energy Bar Fill"', 1, true) == nil,
+            'orphaned Rogue Energy Bar Fill swatch removed')
+        IsTrue(ns.rogueEnergyTotalBar == nil, 'and no rogue energy total bar exists to colour')
     end
 
     local nGroups = 0

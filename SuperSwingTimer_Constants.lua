@@ -81,7 +81,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.2"
+    return "v0.4.4"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -2474,6 +2474,12 @@ function ns.AreBarsLocked()
     return db and db.lockBars == true
 end
 
+local HUD_GROUP_LOCK_KEYS = {
+    main = "cooldownHudLocked",
+    utility = "utilityHudLocked",
+    classUtility = "classUtilityHudLocked",
+}
+
 --- Lock state of one HUD group ("main" | "utility" | "classUtility").
 --  A group is movable only in move mode, out of combat, with its own lock
 --  off. The main bars keep the master `lockBars` toggle; the Cooldown HUD
@@ -2485,14 +2491,102 @@ function ns.IsHudGroupLocked(group)
     if ns.combatLocked == true then
         return true
     end
-    if group == "main" then
-        return not db or db.cooldownHudLocked ~= false
-    elseif group == "utility" then
-        return not db or db.utilityHudLocked ~= false
-    elseif group == "classUtility" then
-        return not db or db.classUtilityHudLocked ~= false
+    local key = HUD_GROUP_LOCK_KEYS[group]
+    if key ~= nil then
+        return not db or db[key] ~= false
     end
     return ns.AreBarsLocked()
+end
+
+--- Can this HUD group be dragged at all on the current client?
+--  The class-utility group is the native aura container on WoW Forever and
+--  cannot be rebuilt or dragged there, so its lock toggle is inert.
+--  @param group (string) group key
+--  @return (boolean) true when the group has a draggable surface
+function ns.IsHudGroupDraggable(group)
+    if group == "classUtility" and ns.isForever == true then
+        return false
+    end
+    return true
+end
+
+--- Set every draggable HUD group's lock at once. Move mode calls this so
+--  one unlock frees the swing bars and all cooldown groups together. Keys
+--  the client cannot drag are left untouched.
+--  @param locked (boolean) true locks every group
+function ns.SetAllHudGroupsLocked(locked)
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if not db then return end
+    for group, key in pairs(HUD_GROUP_LOCK_KEYS) do
+        if ns.IsHudGroupDraggable(group) then
+            db[key] = locked
+        end
+    end
+end
+
+--- Snapshot the draggable HUD groups that are currently unlocked, so move
+--  mode can put them back after it force-unlocks every group.
+--  @return (table) map of lock key -> false for each unlocked group
+function ns.SnapshotUnlockedHudGroups()
+    local snapshot = {}
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if not db then return snapshot end
+    for group, key in pairs(HUD_GROUP_LOCK_KEYS) do
+        if ns.IsHudGroupDraggable(group) and db[key] == false then
+            snapshot[key] = false
+        end
+    end
+    return snapshot
+end
+
+--- Re-apply a snapshot from ns.SnapshotUnlockedHudGroups.
+--  @param snapshot (table) lock key -> false pairs to restore
+function ns.RestoreUnlockedHudGroups(snapshot)
+    local db = rawget(_G, "SuperSwingTimerDB")
+    if not db or type(snapshot) ~= "table" then return end
+    for key in pairs(snapshot) do
+        db[key] = false
+    end
+end
+
+-- Per-group lock values the user chose while inside move mode. A dashboard
+-- pill toggle during move mode is a deliberate, current choice: it must win
+-- over both the pre-move-mode snapshot and the bulk re-lock on stop.
+local moveModeGroupLockChoices
+
+--- Record the user's own choice for one group while move mode is active.
+--  @param group (string) "main" | "utility" | "classUtility"
+--  @param locked (boolean) the value the user chose
+function ns.RecordMoveModeGroupLockChoice(group, locked)
+    local key = HUD_GROUP_LOCK_KEYS[group]
+    if key == nil then return end
+    if not moveModeGroupLockChoices then moveModeGroupLockChoices = {} end
+    moveModeGroupLockChoices[key] = locked
+end
+
+--- The groups explicitly toggled during this move-mode session.
+--  @return (table|nil) map of lock key -> locked, or nil when none
+function ns.MoveModeGroupLockChoices()
+    return moveModeGroupLockChoices
+end
+
+--- End a move-mode group session: re-lock everything move mode unlocked,
+--  restore groups that were unlocked before it started, then apply any
+--  choices the user made inside the session.
+--  @param priorUnlocked (table) snapshot from ns.SnapshotUnlockedHudGroups
+--  @param choices (table|nil) map of lock key -> locked from in-session toggles
+function ns.SetMoveModeGroupLockChoice(priorUnlocked, choices)
+    ns.SetAllHudGroupsLocked(true)
+    if priorUnlocked then ns.RestoreUnlockedHudGroups(priorUnlocked) end
+    if choices then
+        local db = rawget(_G, "SuperSwingTimerDB")
+        if db then
+            for key, locked in pairs(choices) do
+                db[key] = locked
+            end
+        end
+    end
+    moveModeGroupLockChoices = nil
 end
 
 --- Read a group's saved drag offset from the anchor.

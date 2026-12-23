@@ -774,12 +774,10 @@ for class, classList in pairs(ns.FOREVER_BUFF_SPELLS) do
         AppendUnique(classList, candidates)
     end
 end
-for class, classList in pairs(ns.FOREVER_DEBUFF_SPELLS) do
-    local candidates = ns.FOREVER_NEW_ABILITY_CANDIDATES[class]
-    if candidates then
-        AppendUnique(classList, candidates)
-    end
-end
+-- Candidates go to the buff row only. Appending them here too put every
+-- ability ID in the HARMFUL|PLAYER container, inflating the 16-frame cap and
+-- starving real debuffs; an ability with a target debuff is already listed in
+-- FOREVER_DEBUFF_SPELLS under its aura ID.
 
 -- Per-class utility (long buff) spell IDs for the native utility
 -- container, flattened from ns.CLASS_UTILITY_SPELLS (Constants) minus the
@@ -1396,13 +1394,33 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
         glowArtFailures = glowArtFailures + 1
     end
 
-    foreverGlowEntries[#foreverGlowEntries + 1] = {
-        overlay = overlay,
-        durationObj = durationObj,
-        durationBar = durationBar,
-        groupKey = groupKey,
-        lastPlainAlpha = 0,
-    }
+    -- AuraContainer recycles its buttons, so the same aura frame can be
+    -- initialized again with a fresh overlay. Key by frame and replace the old
+    -- entry: appending instead grew this list without bound, making the 10 Hz
+    -- glow tick slower every fight.
+    local entry = nil
+    for i = 1, #foreverGlowEntries do
+        if foreverGlowEntries[i].auraFrame == auraFrame then
+            entry = foreverGlowEntries[i]
+            break
+        end
+    end
+    if entry then
+        entry.overlay = overlay
+        entry.durationObj = durationObj
+        entry.durationBar = durationBar
+        entry.groupKey = groupKey
+        entry.lastPlainAlpha = 0
+    else
+        foreverGlowEntries[#foreverGlowEntries + 1] = {
+            auraFrame = auraFrame,
+            overlay = overlay,
+            durationObj = durationObj,
+            durationBar = durationBar,
+            groupKey = groupKey,
+            lastPlainAlpha = 0,
+        }
+    end
     ApplyForeverGlowHostState()
     return overlay
 end

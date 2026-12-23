@@ -343,10 +343,15 @@ end
 local function IterateTargetAuras(force)
     local snap = GetTargetAuraSnapshot(force)
     if snap ~= nil then
+        local n = #snap
         local idx = 0
+        -- Consumers use `for _, _aura in ...`: the aura must be the second
+        -- return value, and iteration must stop on the first value's nil,
+        -- so bound by the snapshot length, not by a nil hole in the array.
         return function()
             idx = idx + 1
-            return snap[idx]
+            if idx > n then return nil end
+            return idx, snap[idx]
         end
     end
     -- Snapshot build failed: fall back to the original direct scan.
@@ -357,13 +362,14 @@ local function IterateTargetAuras(force)
         local name, count, duration, expirationTime, caster, spellId, icon =
             GetHarmfulAuraData("target", idx, "HARMFUL")
         if not name then return nil end
-        return {
+        return idx, {
             name = name, count = count, duration = duration,
             expirationTime = expirationTime, caster = caster,
             spellId = spellId, icon = icon,
         }
     end
 end
+ns.IterateTargetAuras = IterateTargetAuras
 
 local buffScratchIcons = {}
 local buffScratchSeen = {}
@@ -2552,9 +2558,18 @@ local function EnsureUtilityGroupOverlay()
 end
 
 local function SyncUtilityGroupMoveState()
-    local group = utilityGroupFrame
-    if not group then return end
     local want = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("classUtility") ~= true)
+    local group = utilityGroupFrame
+    if not group then
+        -- The group frame is built lazily by the icon renders; build it here
+        -- so a move-mode entry before the first render still gets a handle.
+        -- CreateFrame is protected during combat lockdown, so never create
+        -- the frame there: the next unlock (or PLAYER_REGEN_ENABLED) retries.
+        if not want then return end
+        local inLockdown = rawget(_G, "InCombatLockdown")
+        if type(inLockdown) == "function" and inLockdown() then return end
+        group = EnsureUtilityGroupFrame()
+    end
     if group._sstMoveWant == want then return end
     group._sstMoveWant = want
     if want then
@@ -2565,6 +2580,17 @@ local function SyncUtilityGroupMoveState()
         if utilityGroupOverlay and utilityGroupOverlay.Hide then utilityGroupOverlay:Hide() end
         if group.EnableMouse then group:EnableMouse(false) end
     end
+end
+
+-- Move-mode entry/exit (SuperSwingTimer_UI.lua) drives the class-utility
+-- handle through this export: the only other callers are utility icon
+-- renders, which do not run when the generic cast bar is hidden.
+ns.SyncUtilityGroupMoveState = SyncUtilityGroupMoveState
+
+--- Current class-utility drag handle, or nil when never built.
+--  @return (frame|nil) the CLASS UTILITY overlay
+function ns.GetUtilityGroupOverlay()
+    return utilityGroupOverlay
 end
 
 -- Manual cursor-tracking drag (no StartMoving: combat-safe and consistent
@@ -8235,6 +8261,12 @@ local function SetupHunter()
         { spellId = 34026, name = "Kill Command",       label = "KC",   kind = "cd" },
         { spellId = 23989, name = "Readiness",          label = "Read", kind = "cd" },
         { spellId = 34477, name = "Misdirection",       label = "MD",   kind = "cd" },
+        -- Parry/dodge-gated attacks have no real cooldown; their only limit is
+        -- the proc window, so they belong here instead of the Cooldowns HUD.
+        { spellId = 19306, name = "Counterattack",      label = "CAtk", kind = "buff",
+          altSpellIds = { [20909] = true, [20910] = true, [27067] = true } },
+        { spellId = 1495,  name = "Mongoose Bite",      label = "MB",   kind = "buff",
+          altSpellIds = { [14269] = true, [14270] = true, [14271] = true, [36916] = true } },
     }
     MergeTrackedSpells(HUNTER_TRACKED_SPELLS, HUNTER_RACIAL_SPELLS)
     if ns.SOD_TRACKED_SPELLS and ns.SOD_TRACKED_SPELLS.HUNTER then
@@ -11383,6 +11415,8 @@ local COMBO_POINT_MAX = 5
         { spellId = 14179, name = "Premeditation",    label = "Pre",  kind = "buff" },
         { spellId = 36554, name = "Shadowstep",       label = "ShS",  kind = "buff" },
         { spellId = 31209, name = "Cloak of Shadows", label = "CoS",  kind = "buff" },
+        -- Parry-gated, no real cooldown: the proc window is the only limit.
+        { spellId = 14251, name = "Riposte",          label = "Rip",  kind = "buff" },
         -- External buffs (party/raid-wide, consumables, not learned spells):
         { spellId = 2825,  name = "Bloodlust",        label = "BL",   kind = "buff", external = true },
         { spellId = 32182, name = "Heroism",          label = "Hero", kind = "buff", external = true },

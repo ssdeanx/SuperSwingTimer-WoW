@@ -823,7 +823,10 @@ addCheck("events", "events", function()
         return "fail", "missing " .. table_concat(missing, ", ")
     end
     local getHandler = rawget(_G, "geterrorhandler")
-    local okErr, curErr = type(getHandler) == "function" and pcall(getHandler) or false, nil
+    local okErr, curErr = false, nil
+    if type(getHandler) == "function" then
+        okErr, curErr = pcall(getHandler)
+    end
     local hookState = (okErr and D.wrapper and curErr == D.wrapper) and "top"
         or (D.installed and "chained/overridden" or "unhooked")
     local optEvents = {}

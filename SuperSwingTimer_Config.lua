@@ -1518,6 +1518,9 @@ function ns.RefreshConfigLockControls()
     if panel.lockBarsQuickRow and panel.lockBarsQuickRow.refresh then
         panel.lockBarsQuickRow.refresh()
     end
+    for _, row in ipairs(panel.hudGroupLockRows or {}) do
+        if row.refresh then row.refresh() end
+    end
     local unlocked = not (ns.AreBarsLocked and ns.AreBarsLocked())
     if panel.moveHeaderBtn and panel.moveHeaderText then
         if unlocked then
@@ -1846,13 +1849,17 @@ local function BuildGeneralTab(addRow, content)
         function() return GetDBVal("cooldownHudLocked") ~= false end,
         function(val)
             SetDBVal("cooldownHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("main", val)
+            end
             if ns.SetCooldownHUDMoveOverlay and ns.isMoveModeActive then
-                ns.SetCooldownHUDMoveOverlay(true)
+                ns.SetCooldownHUDMoveOverlay(ns.IsHudGroupLocked("main") ~= true)
             end
             if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
         end,
         "Main cooldown HUD group lock, independent of the utility and class-utility groups."
     )
+    panel.hudGroupLockRows = { mainHudLockRow }
     addRow("general", mainHudLockRow, "main cooldown group lock move drag")
 
     local utilityLockRow = CreatePillToggleCard(
@@ -1862,10 +1869,14 @@ local function BuildGeneralTab(addRow, content)
         function() return GetDBVal("utilityHudLocked") ~= false end,
         function(val)
             SetDBVal("utilityHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("utility", val)
+            end
             if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
         end,
         "Utility cooldown group lock, independent of the main bars."
     )
+    table.insert(panel.hudGroupLockRows, utilityLockRow)
     addRow("general", utilityLockRow, "utility cooldown group lock move drag")
 
     if ns.isForever == true then
@@ -1886,10 +1897,15 @@ local function BuildGeneralTab(addRow, content)
             function() return GetDBVal("classUtilityHudLocked") ~= false end,
             function(val)
                 SetDBVal("classUtilityHudLocked", val)
+                if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                    ns.RecordMoveModeGroupLockChoice("classUtility", val)
+                end
                 if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
+                if ns.SyncUtilityGroupMoveState then ns.SyncUtilityGroupMoveState() end
             end,
             "Class utility icon row lock, independent of the main bars."
         )
+        table.insert(panel.hudGroupLockRows, classUtilityLockRow)
         addRow("general", classUtilityLockRow, "class utility group lock move drag")
     end
     addRow("general", lockRow, "lock bars unlock move drag")
@@ -2501,7 +2517,8 @@ local function BuildColorsTab(addRow, content)
     AddColor("Warrior Shield Block Bar Color", "shieldBlockBar", false)
     AddColor("Rogue Sinister / Main Queue", "rogueSinister", false)
     AddColor("Rogue Energy Tick Marker", "rogueEnergyTick", false)
-    AddColor("Rogue Energy Bar Fill", "rogueEnergyTotal", false)
+    -- No "Rogue Energy Bar Fill" row: ns.rogueEnergyTotalBar is never created,
+    -- so the swatch edited a colour nothing paints.
     AddColor("Rogue Combo Points Color", "rogueComboPoints", false)
     AddColor("Druid Combo Points Color", "druidComboPoints", false)
     AddColor("Rogue Slice & Dice Bar Color", "rogueSliceAndDice", false)
@@ -2902,7 +2919,7 @@ local function BuildClassModulesTab(addRow, content)
         function(v) SetDBVal("showEnchantIcons", v); if ns.UpdateWeaponEnchantIcons then ns.UpdateWeaponEnchantIcons() end end
     ), "weapon enchant icons poisons imbues")
     addRow("class", CreatePillToggleCard(
-        content, "Show Centre Proc Alerts", "Icon-only centre-screen callouts: Overpower, Riposte, Counterattack, Mongoose Bite, Lock and Load, Art of War, plus missing poison/imbue and pet reminders.",
+        content, "Show Centre Proc Alerts", "Icon-only centre-screen callouts: Overpower, Riposte, Counterattack, Mongoose Bite, Lock and Load, Art of War, plus missing poison/imbue and pet reminders. These proc abilities also appear in the Buff/Proc icon row, not the Cooldowns HUD.",
         function() return GetDBVal("showProcAlerts") ~= false end,
         function(v) SetDBVal("showProcAlerts", v) end
     ), "centre proc alerts overpower riposte")

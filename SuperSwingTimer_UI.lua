@@ -987,7 +987,6 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
     -- Use the dedicated hunter cast bar color, not the ranged bar fill color
     -- This allows users to set the cast bar color independently from the ranged bar
     local baseColor = (ns.GetBarColor and ns.GetBarColor("hunterCastBar")) or { r = 0.35, g = 0.65, b = 0.95, a = 1 }
-    local alpha = baseColor.a ~= nil and baseColor.a or 1
     local clipSafe = nil
     if spellId and remainingCastTime and remainingCastTime > 0 then
         local isSpellEligible = (ns.IsHunterActualCastSpell and ns.IsHunterActualCastSpell(spellId))
@@ -1004,13 +1003,15 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
                 -- TBC hunter clip behavior for both spell types.
                 local gracePeriod = isMultiShot and 0 or (ns.STEADY_SHOT_GRACE or 0.5)
                 clipSafe = remainingCastTime <= math.max(timeUntilNextShot + gracePeriod - safetyBuffer, 0)
-                f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
+                local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+                f:SetStatusBarColor(r, g, b, a)
                 return clipSafe
             end
         end
     end
 
-    f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
+    local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+    f:SetStatusBarColor(r, g, b, a)
     return clipSafe
 end
 
@@ -1397,6 +1398,10 @@ end
 ns.ForEachSwingBar = ForEachSwingBar
 
 -- ============================================================
+-- Forward-declared: move-mode group-lock restore is defined with the move
+-- mode functions below, but ApplyLockBars / ApplyVisibility call it too.
+local RestoreMoveModeGroupLocks
+
 --- Lock or unlock all draggable bars. When locked, bars are
 --  mouse-disabled to prevent accidental drag or camera interference.
 --  During combat, bars are force-disabled regardless of lock state.
@@ -1407,11 +1412,18 @@ function ns.ApplyLockBars()
         if locked and ns.isMoveModeActive then
             ns.isMoveModeActive = false
             ns.barTestActive = false
+            RestoreMoveModeGroupLocks()
         end
         if ns.moveHUD and ns.moveHUD.Hide then
             ns.moveHUD:Hide()
         end
         HideAllDragOverlays()
+    elseif ns.isMoveModeActive and ns.SetCooldownHUDMoveOverlay then
+        -- Move mode keeps the HUD handles up even when the HUD itself is
+        -- hidden in the current context (showCooldownHud off, no visible
+        -- buttons), since the unlock exists to let the user drag them.
+        -- Only in move mode: a plain unlock must not leave a stale handle.
+        ns.SetCooldownHUDMoveOverlay(true)
     end
     ForEachSwingBar(function(bar)
         local isHunterMH = (ns.playerClass == "HUNTER" and bar == ns.mhBar)
@@ -1435,6 +1447,9 @@ function ns.ApplyLockBars()
     end
     if ns.UpdateUtilityIcons then
         ns.UpdateUtilityIcons(0)
+    end
+    if ns.SyncUtilityGroupMoveState then
+        ns.SyncUtilityGroupMoveState()
     end
     if ns.RefreshConfigLockControls then
         ns.RefreshConfigLockControls()
@@ -1658,10 +1673,34 @@ local function EnsureMoveHUD()
     return f
 end
 
+-- Groups move mode itself unlocked, restored to their prior locks on stop so
+-- a deliberate per-group unlock (or lock) is never overwritten by moving.
+local moveModePriorGroupLocks
+
+--- End any move-mode group session: re-lock the groups move mode unlocked,
+--  restore groups that were already unlocked before it started, and keep
+--  groups the user toggled while inside move mode at their chosen value.
+--  Every exit path (StopMoveMode, ApplyLockBars, ApplyVisibility, combat)
+--  must go through here so locks never leak out of a cancelled move mode.
+RestoreMoveModeGroupLocks = function()
+    if not moveModePriorGroupLocks then return end
+    if ns.SetMoveModeGroupLockChoice then
+        ns.SetMoveModeGroupLockChoice(moveModePriorGroupLocks, ns.MoveModeGroupLockChoices and ns.MoveModeGroupLockChoices())
+    else
+        if ns.SetAllHudGroupsLocked then ns.SetAllHudGroupsLocked(true) end
+        if ns.RestoreUnlockedHudGroups then ns.RestoreUnlockedHudGroups(moveModePriorGroupLocks) end
+    end
+    moveModePriorGroupLocks = nil
+end
+
 function ns.StartMoveMode()
     local db = SuperSwingTimerDB or {}
     SuperSwingTimerDB = db
     db.lockBars = false
+    if not ns.isMoveModeActive then
+        moveModePriorGroupLocks = (ns.SnapshotUnlockedHudGroups and ns.SnapshotUnlockedHudGroups()) or {}
+    end
+    if ns.SetAllHudGroupsLocked then ns.SetAllHudGroupsLocked(false) end
     ns.isMoveModeActive = true
     ns.barTestActive = true
     if ns.ShowBarPreview then
@@ -1703,6 +1742,7 @@ function ns.StopMoveMode()
         SuperSwingTimerDB = {}
     end
     SuperSwingTimerDB.lockBars = true
+    RestoreMoveModeGroupLocks()
     ns.isMoveModeActive = false
     ns.barTestActive = false
 
@@ -3100,6 +3140,7 @@ function ns.ApplyVisibility()
     if not ns.isMoveModeActive or (SuperSwingTimerDB and SuperSwingTimerDB.lockBars == true) then
         if ns.isMoveModeActive and (SuperSwingTimerDB and SuperSwingTimerDB.lockBars == true) then
             ns.isMoveModeActive = false
+            RestoreMoveModeGroupLocks()
         end
         HideAllDragOverlays()
     end
@@ -3504,6 +3545,7 @@ local function CoreRenderHook(elapsed)
             ns.StopMoveMode()
         else
             ns.isMoveModeActive = false
+            RestoreMoveModeGroupLocks()
             HideAllDragOverlays()
         end
     end

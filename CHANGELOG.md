@@ -4,6 +4,51 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.4.4 - 2026-12-21
+
+### Added
+
+- **Proc abilities live in the Buff/Proc row (`SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_CooldownHUD.lua`).** Hunter **Counterattack** and **Mongoose Bite**, Warrior **Overpower**, and Rogue **Riposte** moved into (or joined) the Buff/Proc icon rows. They are parry/dodge-gated attacks with no real cooldown until the proc fires, so a Cooldown HUD swipe on them was noise; they are now out of the Cooldowns HUD catalog (Riposte previously had only a centre alert and no row icon at all). Victory Rush and Primal Bite keep their HUD entries because they have real cooldowns. Centre proc alerts are unchanged, and the dashboard description says where each ability now lives.
+- **Runtime coverage for the Hunter Buff/Proc row (`SuperSwingTimer_Tests.lua`).** `HunterBuffRow_RendersCounterattack` drives the real `ns.UpdateHunterBuffIcons` and proves all three match paths (base ID, alt rank ID via `altSpellIds`, name fallback when the client omits the ID) paint an active icon, instead of only grepping source text.
+
+### Fixed
+
+- **Hunter cast-bar clip tint never rendered (`SuperSwingTimer_UI.lua`).** `ApplyHunterCastBarColor` computed the green/red no-clip verdict but painted the base colour in both branches, and `ns.ResolveHunterCastBarColor` had no production caller. The bar now paints the resolved verdict, so Steady/Multi-Shot show safe versus clipped.
+- **Melee bars could freeze after a cancelled cast (`SuperSwingTimer_State.lua`).** `pauseSwingTime` was only settled by the success and FAILED/INTERRUPTED paths; a `/stopcasting` or movement-cancelled Slam ends in the STOP handler, which left the pause stamp set and pinned the MH/OH display until combat ended. `EndPlayerCast` now settles the pause too.
+- **Secret reads in the Cooldown HUD (`SuperSwingTimer_CooldownHUD.lua`).** `info.isEnabled`, charge `isActive`, and `currentCharges` are now access-checked before any truthiness or nil test, a secret spell name can no longer become the `seenNames` table key, and the three override-spell probes route through `ns.SafeNumber`.
+- **Forever glow entries grew without bound (`SuperSwingTimer_Forever.lua`).** `foreverGlowEntries` appended a new entry every time the AuraContainer re-initialized a pooled button, so the 10 Hz glow tick slowed all session. Entries are now keyed by aura frame and replaced in place.
+- **Ability candidates doubled into the debuff container (`SuperSwingTimer_Forever.lua`).** `FOREVER_NEW_ABILITY_CANDIDATES` was appended to both the buff and the debuff `includeSpellIDs`, inflating the 16-frame cap in each row and starving real procs/debuffs. They now merge into the buff row only.
+- **Stale or redundant cooldown handle on a plain unlock (`SuperSwingTimer_UI.lua`).** The move-mode handle branch in `ApplyLockBars` ran whenever bars were unlocked, not only in move mode, enabling a handle that is mouse-transparent outside detached mode and skipping `HideAllDragOverlays`. It is now gated on `ns.isMoveModeActive`.
+- **Frame creation during combat lockdown (`SuperSwingTimer_ClassMods.lua`).** `SyncUtilityGroupMoveState` could call `EnsureUtilityGroupFrame()` (a `CreateFrame`) at move-mode entry while locked down. It now defers creation until unlocked.
+- **Diagnostics `events` check could never report `errHook=top` (`SuperSwingTimer_Diag.lua`).** The handler `pcall`'s second return was discarded; it is now kept.
+- **Orphaned colour control (`SuperSwingTimer_Config.lua`).** The "Rogue Energy Bar Fill" swatch edited `colors.rogueEnergyTotal`, but no rogue energy total bar exists, so it painted nothing; the row is removed.
+
+### Internal
+
+- **Version bump to v0.4.4** across `SuperSwingTimer.toc`, the `GetDisplayVersion` fallback, the harness `GetAddOnMetadata` mock, and the TOC assertion.
+- **Headless suite 312 → 321 tests** under Lua 5.1 (the docs previously lagged at 311). New cases: `HunterCastBar_AppliesClipVerdict`, `SpellcastStop_SettlesSwingPause`, `ProcAbilities_LiveInBuffRowNotHud`, `ForeverCandidates_NotMergedIntoDebuffs`, `CooldownHUD_SecretReadsAreGated`, `ForeverGlowEntries_KeyedByFrame`, `Diag_EventsCheckReadsHandler`, `Config_NoOrphanRogueEnergySwatch`, `HunterBuffRow_RendersCounterattack`. The `ForeverSpells_IdleTickerSleep_And_ProcOverlay` proc case was re-pointed from Mongoose Bite to Arcane Shot because Mongoose Bite left the HUD catalog. `wowlua_ls check .` stays at 0 errors and the same 5 known `unused-function` warnings.
+
+### Notes
+
+- No DB schema change (stays at `v75`).
+- Open, needing an in-game pass or an operator decision: which two Hunter traps were meant (Snake Trap 34600 and Black Arrow 3674 are the only unregistered trap-family abilities), Maelstrom Weapon rank scaling on Forever, and whether upgraded profiles should be forced to the new defaults with a v76 migration.
+
+## v0.4.3 - 2026-12-20
+
+### Changed
+
+- **One unlock for every movable group (`SuperSwingTimer_UI.lua`, `SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Config.lua`).** Unlocking from the dashboard header, `/sst unlock`, or the floating Move HUD now frees the swing bars *and* the three cooldown HUD groups (main, utility, class utility) together, and locking saves them all again. Previously the group locks stayed on their own defaults, so a fresh unlock only let you drag the swing bars. `ns.SetAllHudGroupsLocked` centralizes the three lock keys, `ns.IsHudGroupLocked` reads them through one table, and the three group lock toggles refresh with move mode. A group you unlocked on purpose before move mode is restored unlocked when you lock again instead of being silently re-locked, and the group-utility key is left untouched on WoW Forever, where that row is the native aura container and cannot be dragged.
+- **Group handles stay visible while the HUD is hidden (`SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_UI.lua`).** Move mode now shows the cooldown group's drag handle and keeps its container up even when **Show Cooldown HUD** is off, the HUD is in minimal mode, or no buttons are visible. The unlock exists so the groups can be dragged, so it no longer leaves you with nothing to grab.
+
+### Internal
+
+- **Move-mode regression tests (`SuperSwingTimer_Tests.lua`).** `MoveMode_UnlocksAllHudGroups` pins that starting move mode clears all three group locks, that the main group's handle and container stay shown while the HUD is disabled, and that stopping restores the locks while keeping a deliberate pre-move-mode unlock; `HudGroupLocks_AndOffsets` pins that bulk lock writes skip the Forever class-utility key. The headless suite is **311/311** under Lua 5.1.
+- **Profiling pass, no code change shipped.** A per-script profiler over a simulated combat loop measured ~0.03 ms of CPU per frame, ~18 `GetAlignedTime()` calls and ~13 `pcall`s per frame. Two candidate optimizations (skipping healthy-hook `pcall`s, reordering the precise-clock drift check) were tried, measured and reverted: the first would lose the per-hook failure isolation, the second saved nothing because the freshness gate already returns before `GetTime()`.
+
+### Notes
+
+- No DB schema change (stays at `v75`).
+
 ## v0.4.2 - 2026-12-18
 
 ### Performance

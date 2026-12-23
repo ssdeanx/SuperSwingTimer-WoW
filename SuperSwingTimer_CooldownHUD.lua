@@ -98,7 +98,6 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bladestorm",         name = "Bladestorm",           category = "utility",   spellIDs = { 46924 } },
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
         { key = "quick_strike",       name = "Quick Strike",         category = "utility",   spellIDs = { 429765 } },
-        { key = "overpower",          name = "Overpower",            category = "utility",   spellIDs = { 7384, 7887, 11584, 11585 } },
         { key = "victory_rush",       name = "Victory Rush",         category = "utility",   spellIDs = { 402927, 34428 } },
         { key = "spearing_strike",    name = "Spearing Strike",      category = "utility",   spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "utility",   spellIDs = { 12292 } },
@@ -175,8 +174,6 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", spellIDs = { 53301 } },
         { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", spellIDs = { 415320 } },
         { key = "raptor_strike",      name = "Raptor Strike",        category = "utility",   spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
-        { key = "mongoose_bite",      name = "Mongoose Bite",        category = "utility",   spellIDs = { 1495, 14269, 14270, 14271, 36916 } },
-        { key = "counterattack",      name = "Counterattack",        category = "utility",   spellIDs = { 19306, 20909, 20910, 27067 } },
         { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
         { key = "volley",             name = "Volley",               category = "utility",   spellIDs = { 1510, 14294, 14295, 27022 } },
         { key = "rapid_fire",         name = "Rapid Fire",           category = "utility",   spellIDs = { 3045 } },
@@ -449,7 +446,8 @@ local function ResolveSpellName(spellID)
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellName) == "function" then
         local ok, name = pcall(cSpell.GetSpellName, spellID)
-        if ok and type(name) == "string" and name ~= "" then
+        -- A secret name is still a string; it must never become a table key.
+        if ok and type(name) == "string" and name ~= "" and not ns.IsSecretValue(name) then
             return name
         end
     end
@@ -499,22 +497,25 @@ local function ResolveOverrideSpellID(spellID)
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetOverrideSpell) == "function" then
         local ok, ov = pcall(cSpell.GetOverrideSpell, spellID)
-        if ok and type(ov) == "number" and ov > 0 then
-            return ov
+        local ovNum = ok and ns.SafeNumber(ov) or nil
+        if ovNum and ovNum > 0 then
+            return ovNum
         end
     end
     local cSpellBook = rawget(_G, "C_SpellBook")
     if type(cSpellBook) == "table" and type(cSpellBook.FindSpellOverrideByID) == "function" then
         local ok, ov = pcall(cSpellBook.FindSpellOverrideByID, spellID)
-        if ok and type(ov) == "number" and ov > 0 then
-            return ov
+        local ovNum = ok and ns.SafeNumber(ov) or nil
+        if ovNum and ovNum > 0 then
+            return ovNum
         end
     end
     local findOv = rawget(_G, "FindSpellOverrideByID")
     if type(findOv) == "function" then
         local ok, ov = pcall(findOv, spellID)
-        if ok and type(ov) == "number" and ov > 0 then
-            return ov
+        local ovNum = ok and ns.SafeNumber(ov) or nil
+        if ovNum and ovNum > 0 then
+            return ovNum
         end
     end
     return spellID
@@ -1179,6 +1180,26 @@ local function PositionUtilitySplitDragOverlay(groupW, groupH, offsetX, offsetY)
     else
         overlay:Hide()
     end
+end
+
+--- Show the empty utility placeholder handle while in move mode.
+--  The two UpdateCooldownHUD early-outs (HUD disabled, no buttons visible)
+--  never reach LayoutVisibleButtons, the only other caller of
+--  PositionUtilitySplitDragOverlay, so without this the unlocked utility
+--  group has no handle to grab in exactly those states.
+local function ShowEmptyUtilityHandleInMoveMode()
+    if ns.isMoveModeActive ~= true or GetDB().cooldownHudSplitUtility ~= true then
+        if utilityHudFrame and utilityHudFrame.Hide then
+            utilityHudFrame:Hide()
+        end
+        HideUtilitySplitDragOverlay()
+        return
+    end
+    local offX, offY = 0, 0
+    if ns.GetHudGroupOffset then
+        offX, offY = ns.GetHudGroupOffset("utility")
+    end
+    PositionUtilitySplitDragOverlay(0, 0, offX, offY)
 end
 
 --- Lay out visible buttons symmetrically centered per row below the container TOP.
@@ -1885,7 +1906,11 @@ local function QueryStandardCooldown(spellID)
             end
             startTime = tonumber(info.startTime) or 0
             duration = tonumber(info.duration) or 0
-            enabled = info.isEnabled and 1 or 0
+            if checkSecrets and not ns.CanAccessValue(info.isEnabled) then
+                enabled = 1
+            else
+                enabled = info.isEnabled and 1 or 0
+            end
             modRate = (not checkSecrets or ns.CanAccessValue(info.modRate)) and (tonumber(info.modRate) or 1) or 1
             return startTime, duration, enabled, modRate, false
         end
@@ -1984,7 +2009,8 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
                 chgInfo = fetchedChg
                 local maxChg = fetchedChg.maxCharges
                 if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 then
-                    if type(fetchedChg.isActive) == "boolean" and fetchedChg.isActive == true then
+                    if ns.CanAccessValue(fetchedChg.isActive) and type(fetchedChg.isActive) == "boolean"
+                        and fetchedChg.isActive == true then
                         hasChargeCooldown = true
                         knownRealCd = true
                     end
@@ -1995,8 +2021,12 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
         if btn.chargesText then
             if showCharges and chgTableOk and chgInfo ~= nil then
                 local maxChg = chgInfo.maxCharges
-                if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 and chgInfo.currentCharges ~= nil then
-                    pcall(btn.chargesText.SetText, btn.chargesText, chgInfo.currentCharges)
+                local curChg = chgInfo.currentCharges
+                if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1
+                    and (curChg == nil or not ns.IsSecretValue(curChg)) then
+                    -- SetText accepts a secret argument; only the nil test above
+                    -- must never run on one.
+                    pcall(btn.chargesText.SetText, btn.chargesText, curChg)
                     btn.chargesText:Show()
                 else
                     btn.chargesText:Hide()
@@ -2286,7 +2316,9 @@ function ns.SetCooldownHUDMoveOverlay(show)
     local mainUnlocked = ns.IsHudGroupLocked("main") ~= true
     local unlocked = show and mainUnlocked
     local detached = mainUnlocked and (db.cooldownHudAnchorMode or "below_power") == "detached"
-    if unlocked and db.showCooldownHud ~= false then
+    -- The handle must not depend on db.showCooldownHud: move mode unlocks the
+    -- group precisely so the user can drag it, even while the HUD is hidden.
+    if unlocked then
         if f._dragOverlay then
             if f._dragOverlay.text then
                 f._dragOverlay.text:SetText(detached and "COOLDOWN HUD (DRAG)" or "COOLDOWN HUD (BELOW POWER)")
@@ -2355,6 +2387,13 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     local db = GetDB()
     local f = EnsureHUDContainer()
 
+    -- Move mode shows the group handles before the visibility early-outs
+    -- below: the HUD may be hidden (showCooldownHud off, no buttons visible)
+    -- yet unlocked for dragging, and a handle is the only way to grab it.
+    if ns.isMoveModeActive then
+        ns.SetCooldownHUDMoveOverlay(true)
+    end
+
     -- Self-healing layout poll: the dashboard setters push refreshes, but a DB
     -- write that bypasses them (profile switch, external edit, a new option
     -- added without wiring) would otherwise leave the HUD stale until an
@@ -2405,10 +2444,14 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         for i = #visibleButtons, 1, -1 do
             visibleButtons[i] = nil
         end
-        f:Hide()
-        if utilityHudFrame and utilityHudFrame.Hide then
-            utilityHudFrame:Hide()
+        if ns.isMoveModeActive then
+            -- The container stays up as the parent of the unlocked group's
+            -- handle; the buttons above are already hidden.
+            f:Show()
+        else
+            f:Hide()
         end
+        ShowEmptyUtilityHandleInMoveMode()
         SetHUDTickerEnabled(false)
         return
     end
@@ -2518,10 +2561,14 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     end
     local hideOoc = visHide and not previewActive and not moveActive and not anyCooldownActive
     if #visibleButtons == 0 or hideOoc then
-        f:Hide()
-        if utilityHudFrame and utilityHudFrame.Hide then
-            utilityHudFrame:Hide()
+        if moveActive then
+            -- Keep the container up as the parent of the unlocked group's
+            -- handle so the group can still be grabbed while nothing shows.
+            f:Show()
+        else
+            f:Hide()
         end
+        ShowEmptyUtilityHandleInMoveMode()
         SetHUDTickerEnabled(previewActive or (inCombat and ShouldUseSecretCooldowns() and ns.isForever ~= true))
         return
     end
@@ -2614,6 +2661,8 @@ function ns.GetCooldownHUDState()
         lastAnchorSig = lastAnchorSig,
         lastLayoutSig = lastLayoutSig,
         frame = hudFrame,
+        utilityFrame = utilityHudFrame,
+        utilityOverlay = utilitySplitOverlay,
         buttons = visibleButtons,
         knownEntries = knownEntries,
     }

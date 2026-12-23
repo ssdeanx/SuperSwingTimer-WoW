@@ -48,10 +48,13 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-11-27, v0.3.8): `lua5.1 run_tests.lua` →
-  **232/232**; `luac5.1 -p SuperSwingTimer*.lua run_tests.lua` → clean;
-  `lsp_diagnostics` on every addon file → **0 errors / 0 warnings**;
-  `git diff --check` → clean.
+- Gates (verified 2026-12-21, v0.4.4): `lua5.1 run_tests.lua` →
+  **321/321**; `wowlua_ls check .` → **0 errors** (only the 5
+  `unused-function` warnings this tree treats as non-signals, see below);
+  `git diff --check` → clean. Use `wowlua_ls` for every Lua syntax/lint
+  check, never `luac` or `luajit`. The system `lua` on this machine is
+  5.5, which lacks the global `unpack` and fails 12 config tests: always
+  run the suite with `lua5.1`.
 - **Analyzer workflow (2026-11-27): use the LSP tools, not the batch CLI.**
   `wowlua_ls check .` re-analyzes the whole workspace on every call — one
   to two seconds per run plus a full cross-file harvest, and it is the
@@ -163,10 +166,22 @@ repo, so workshop files are never addon code:
 
 **Release state (current) and history quirk**
 
-- **v0.3.7 is committed** at HEAD `8cf295341327bcfa967c569eefade76490893d78`
-  (2026-11-14, "add class cooldowns HUD, obsidian settings dashboard, and
-  diagnostics console"). DB schema `70`; version surfaces aligned across
+- **v0.4.2 is the last committed release** at HEAD `5216303` (2026-12-18,
+  "optimize CPU performance, fix target aura short-circuits, and update
+  version to v0.4.2"). DB schema `75`; version surfaces aligned across
   TOC, Constants fallback, harness mock, and test assertion.
+- **v0.4.3 and v0.4.4 are uncommitted on top of it.** v0.4.3 (2026-12-20)
+  unified move mode (one unlock frees the swing bars and all three cooldown
+  groups, with `MoveMode_UnlocksAllHudGroups`). v0.4.4 (2026-12-21) is the
+  deep-audit fix set: proc abilities (Counterattack, Mongoose Bite,
+  Overpower, Riposte) moved from the Cooldowns HUD to the Buff/Proc rows,
+  the Hunter cast-bar clip tint actually paints, the stop path settles the
+  swing pause, Cooldown HUD secret reads are gated, Forever glow entries are
+  keyed per frame, ability candidates merge into the buff container only,
+  the plain-unlock cooldown handle and combat-lockdown frame creation are
+  fixed, and the diagnostics `events` check and orphan rogue colour swatch
+  are corrected. Suite 312 → 321; version bumped in TOC, Constants
+  fallback, harness mock and test assertion. No DB change (stays `v75`).
 - Commit subjects are **not** a version source of truth: `c67d074` says
   "release v0.3.5" while the same tree moved through v0.3.6 to v0.3.7.
   Always read TOC / Constants / test surfaces.
@@ -178,7 +193,7 @@ repo, so workshop files are never addon code:
 - In-game verification is `/sst diag` (plus `/sst diag cooldownHud`,
   `/sst diag auraGroup`); the operator no longer uses WoWUnit in-game.
   `SuperSwingTimer_Tests.lua` is not in the production TOC and is only
-  the input to the headless suite (`lua5.1 run_tests.lua`, 229 tests).
+  the input to the headless suite (`lua5.1 run_tests.lua`, 321 tests).
 - No CI. The operator zips and uploads manually.
 - The operator verifies in-game before releasing; code reading alone
   never establishes runtime/API behavior.
@@ -196,14 +211,16 @@ repo, so workshop files are never addon code:
 ## 2026-11-16 deep audit sync
 
 - Current code + recent changes audited at HEAD `8cf2953`; gates green
-  (229/229 tests, luacheck 0/0 in 16 files, syntax clean).
+  (229/229 tests, analyzer 0/0 in 16 files, syntax clean; the analyzer
+  was `luacheck` then, since retired in favour of `wowlua_ls`).
 - New surface: `SuperSwingTimer_CooldownHUD.lua` (1546 lines), 800×1100
   nine-tab dashboard, diagnostics console with error-handler re-chaining,
   gated CLEU scrubbing, wider `CanAccess*` guards, DB migrations v68–v70.
 - No new shipped-code defect. Latent vendored `offset` defect
-  (`Lib/LibClassicSwingTimerAPI/...:635-648`) is unreachable and already
-  in Mnemon; repository `MEMORY.md` is stale (v0.2.8/DB66/12 files/166
-  tests). Open item needing in-game proof: CooldownHUD `:1163` treats an
-  unknown `knownRealCd` as on-cooldown — see the bench report.
+  (`Lib/LibClassicSwingTimerAPI/...:638` and `:647`) is unreachable and already
+  in Mnemon; repository `MEMORY.md` was stale in that audit (it now reads
+  v0.4.4/DB75/16 files/321 tests, kept in sync with this map). Open item
+  needing in-game proof: CooldownHUD `:2091` treats an unknown
+  `knownRealCd` as on-cooldown — see the bench report.
 - Full report: `bench/findings-sst-v0.3.7-2026-11-16.md`. Mnemon anchor:
   Document `816ea2d2-a881-4074-8303-3ac8b947070a`; 5 new atomic facts.

@@ -1572,6 +1572,12 @@ local function EndPlayerCast(unit)
             and ns.IsHunterCastSpell(ns.hunterCastSpellId) and ns.hunterCastDuration and ns.hunterCastDuration > 0) then
         ClearHunterCastState(false)
     end
+    -- A cancelled cast (movement, /stopcasting) ends here without FAILED/INTERRUPTED.
+    -- Leaving pauseSwingTime set pins the melee display to the pause stamp until
+    -- combat ends, so always settle the pause from the stop path too.
+    if ns.pauseSwingTime then
+        ns.AdjustSwingTimesAfterPause(ns.GetAlignedTime())
+    end
     ns.preventSwingReset = false
     ns.RefreshUpdateLoop()
 end
