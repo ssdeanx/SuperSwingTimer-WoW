@@ -135,6 +135,11 @@ end
 -- @param active (boolean) Desired state
 -- @param color (table|nil) {r,g,b,a}
 -- @param style (string|nil) "autocast" (default, best for thin bars) or "proc"
+---@param bar table
+---@param key string?
+---@param active boolean
+---@param color table?
+---@param style string?
 function Glow.SetBar(bar, key, active, color, style)
     if not bar then return end
     key = key or "default"
@@ -183,6 +188,9 @@ end
 
 --- Start or stop the standard button/proc glow on an icon frame.
 -- ButtonGlow is one-per-frame, so no key is needed.
+---@param icon table
+---@param active boolean
+---@param color table?
 function Glow.SetIcon(icon, active, color)
     if not icon then return end
     -- Stop the glow automatically whenever the host icon hides (aura expired,
@@ -250,6 +258,7 @@ function Glow.Refresh()
     end
 end
 
+---@return boolean
 function Glow.IsEnabled()
     return enabled()
 end

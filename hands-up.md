@@ -13,6 +13,50 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-12-24:** re-read against v0.4.5 + diagnostics/type pass
+(uncommitted on top of HEAD `e670ce4`, v0.4.4). HU-007 is still open with
+no operator verdict. Since the 2026-12-23 sync: the enterprise diagnostics
+rebuild landed (single-snapshot reporting, trace ring with pre-error
+context, `/sst diag trace`, profiler rates/skipped rows + precise-clock
+timer cross-check, re-entrancy-guarded capture, lazy handler re-chain),
+two review rounds were fixed (cast-fraction client units, trap-cache
+uncached-on-error, same-dispatch toggle dedupe, trace pcall decoupling,
+snapshot single-stamp, spark scale agreement on all four application
+sites, duplicate Forever slider removed, missing-return from the trap
+lookup, class-utility placeholder in move mode, cooldown anchor before
+drag, trinket/consumable icon projection, slider steps reaching 15px,
+trace-age single rounding, skipped-sample wording, `/sst reset` vs.
+move-mode lock restore, and the Hunter buff-row test's snapshot
+invalidation, secret charge badge visibility, profiler tamper test clock sync, trap candidate loop continuing past failed probes, utility placeholder following live drag offsets), and the `wowlua_ls` type pass
+took coverage 63.8% to 69.0% with `missing-*-annotation` at 0. Suite is
+341/341, analyzer 0 errors / 5 baseline warnings. The in-game CPU drop on
+WoW Forever still needs `/sst diag profile` on a Hunter before and after;
+dashboard, spark appearance, and pill clicks likewise remain operator
+in-game checks. No new hands-up raised.
+
+**sync 2026-12-23:** re-read against v0.4.5 code (uncommitted on top of
+HEAD `e670ce4`, v0.4.4). HU-007 is still open with no operator verdict.
+The v0.4.5 player-aura snapshot work (one shared helpful-aura scan per
+render pass, the remaining ten direct scans migrated, trap spellbook
+probes cached) raised no new hands-up, but its review did find real
+defects that were fixed with the suite at 324/324: stale snapshot state
+leaking between tests that swap aura mocks (now invalidated in the
+harness `ClearReplaces`), a Lightning Shield charge count re-read at a
+possibly stale snapshot index (now taken from the matched slot), and a
+source-pin test window that could pass vacuously. One open item is not a
+desk disagreement but an unverified claim: the in-game CPU drop on WoW
+Forever still needs `/sst diag profile` on a Hunter before and after.
+
+**sync 2026-12-21:** re-read against v0.4.4 code (uncommitted on top of
+HEAD `5216303`, v0.4.2). HU-007 is still open with no operator verdict.
+The v0.4.3 move-mode/group-lock review findings were all addressed in
+code (guarded `hudGroupLockRows` refresh, drag handles kept visible in
+move mode, `StopMoveMode` preserving a deliberately unlocked group, and
+lock writes skipping groups that cannot be dragged), and the v0.4.4 deep
+audit's own findings were fixed with regression tests. No desk
+disagreement was raised in either pass, so no new hands-up; release state
+and gates live in `workshop.md`.
+
 **sync 2026-11-16:** re-read against current v0.3.7 code at HEAD `8cf2953`.
 HU-007 is still open — no operator verdict exists, so none was invented.
 The 2026-11-16 deep audit raised **no new hands-up** (no desk disagreement);
@@ -24,7 +68,7 @@ Document `816ea2d2-a881-4074-8303-3ac8b947070a`.
 
 | # | raised | raised by | question | evidence |
 |---|--------|-----------|----------|----------|
-| HU-007 | 2026-10-27 | sst-release-0.2.8 | **Intent of the two removed `now` locals is not recorded.** `HandleSpellcastStop` and `HandleSpellcastChannelStop` acquired `now` but never read it; the only timestamp consumers in the sibling handler are `AdjustSwingTimesAfterPause`, the Steady red-zone compare, and `RefreshGcdWindow`, none of which exist in the stop path. Removal is functionally inert. Under the operator's "do not leave unused code" rule removal stands; restore only if the operator states the original purpose was a missing time guard. **Still open after 2026-11-16 re-check** — current code aliases both handlers to one `EndPlayerCast`, which still reads no `now`; nothing in the v0.3.7 audit supplies the missing intent. | current: `SuperSwingTimer_State.lua:1278-1296` (`EndPlayerCast`, both aliases at 1295-1296, no `now` read) vs interrupted/failed handler `:1322-1325` (where `now` is read at 1325); `ClearHunterCastState` `:388-440` still takes a boolean only. Original 2026-10-27 evidence: stop handlers `:1091-1119` vs sibling `:1145-1202`. |
+| HU-007 | 2026-10-27 | sst-release-0.2.8 | **Intent of the two removed `now` locals is not recorded.** `HandleSpellcastStop` and `HandleSpellcastChannelStop` acquired `now` but never read it; the only timestamp consumers in the sibling handler are `AdjustSwingTimesAfterPause`, the Steady red-zone compare, and `RefreshGcdWindow`, none of which exist in the stop path. Removal is functionally inert. Under the operator's "do not leave unused code" rule removal stands; restore only if the operator states the original purpose was a missing time guard. **Still open after 2026-11-16 re-check** — current code aliases both handlers to one `EndPlayerCast`, which still reads no `now`; nothing in the v0.3.7 audit supplies the missing intent. | current (2026-12-21): `SuperSwingTimer_State.lua:1562-1583` (`EndPlayerCast`, both aliases at 1585-1586, no `now` read); `ClearHunterCastState` still takes a boolean only. v0.4.4 added a `pauseSwingTime` settle to this handler; it still reads no `now` local, it calls `ns.GetAlignedTime()` inline. Earlier 2026-11-16 evidence, now stale: `:1278-1296` vs interrupted/failed handler `:1322-1325`, `ClearHunterCastState` `:388-440`. Original 2026-10-27 evidence: stop handlers `:1091-1119` vs sibling `:1145-1202`. |
 
 ## resolved
 

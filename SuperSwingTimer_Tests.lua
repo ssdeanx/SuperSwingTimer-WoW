@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.2", 1, true) ~= nil, "TOC Version must be v0.4.2")
+        IsTrue(content:find("## Version: v0.4.5", 1, true) ~= nil, "TOC Version must be v0.4.5")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -934,6 +934,7 @@ local function RegisterSSTTests()
         ns.rangedBar:SetAlpha(1)
 
         -- Mock active Aspect of the Hawk returning numeric FileID 136006
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
         Replace('UnitAura', function(u, i)
             if u == "player" and i == 1 then
                 return 'Aspect of the Hawk', 136006, 0, nil, 0, 0, 'player', false, false, 13165
@@ -968,6 +969,7 @@ local function RegisterSSTTests()
         if SuperSwingTimerDB then SuperSwingTimerDB.showUtilityIcons = true end
 
         -- No auras active
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
         Replace('UnitAura', function() return nil end)
 
         -- 1. Out of combat: icon should hide (alpha 0)
@@ -989,6 +991,7 @@ local function RegisterSSTTests()
         end
 
         -- 3. Gain Aspect of the Hawk during combat: alert clears (Class Utility owns the active aspect)
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
         Replace('UnitAura', function(u, i)
             if u == "player" and i == 1 then
                 return 'Aspect of the Hawk', 136006, 0, nil, 0, 0, 'player', false, false, 13165
@@ -2171,6 +2174,93 @@ local function RegisterSSTTests()
         onEvent(sstFrame, "PLAYER_REGEN_ENABLED")
     end
 
+    function MoveMode:MoveMode_UnlocksAllHudGroups()
+        if not SuperSwingTimerDB then
+            IsTrue(false, 'SuperSwingTimerDB must be initialised before this case runs')
+            return
+        end
+        local prevDb = SuperSwingTimerDB
+        SuperSwingTimerDB = {
+            lockBars = true,
+            cooldownHudLocked = true,
+            utilityHudLocked = true,
+            classUtilityHudLocked = true,
+        }
+
+        local prevShowHud = SuperSwingTimerDB.showCooldownHud
+
+        ns.StartMoveMode()
+        IsFalse(SuperSwingTimerDB.cooldownHudLocked, "StartMoveMode unlocks the main cooldown group")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "StartMoveMode unlocks the utility group")
+        IsFalse(SuperSwingTimerDB.classUtilityHudLocked, "StartMoveMode unlocks the class utility group")
+        IsFalse(ns.IsHudGroupLocked("main"), "main group is movable after unlock")
+        IsFalse(ns.IsHudGroupLocked("utility"), "utility group is movable after unlock")
+
+        -- The unlock must reach the HUD handles even while the HUD is disabled:
+        -- a hidden HUD would otherwise leave nothing to grab.
+        SuperSwingTimerDB.showCooldownHud = false
+        SuperSwingTimerDB.cooldownHudSplitUtility = true
+        ns.UpdateCooldownHUD(true)
+        local st = ns.GetCooldownHUDState()
+        IsTrue(st.frame ~= nil and st.frame:IsShown(), "HUD container stays shown in move mode with the HUD disabled")
+        IsTrue(st.frame ~= nil and st.frame._dragOverlay ~= nil and st.frame._dragOverlay:IsShown(),
+            "main group handle is shown in move mode with the HUD disabled")
+        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown(), "utility container stays shown in move mode with the HUD disabled")
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown(),
+            "utility group handle is shown in move mode with the HUD disabled")
+
+        -- Toggling a group lock inside move mode is a deliberate choice and
+        -- must survive the stop instead of being inverted back.
+        SuperSwingTimerDB.utilityHudLocked = true
+        ns.RecordMoveModeGroupLockChoice("utility", true)
+        ns.UpdateCooldownHUD(true)
+        st = ns.GetCooldownHUDState()
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown() == false,
+            "utility handle hides when the group is locked inside move mode")
+
+        ns.StopMoveMode()
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "StopMoveMode re-locks the main cooldown group")
+        IsTrue(SuperSwingTimerDB.utilityHudLocked, "StopMoveMode re-locks the utility group (in-session lock kept)")
+        IsTrue(SuperSwingTimerDB.classUtilityHudLocked, "StopMoveMode re-locks the class utility group")
+        st = ns.GetCooldownHUDState()
+        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown() == false,
+            "utility container hides after move mode ends")
+        IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown() == false,
+            "utility handle hides after move mode ends")
+        SuperSwingTimerDB.showCooldownHud = prevShowHud
+
+        -- A group unlocked on purpose before move mode stays unlocked after it.
+        SuperSwingTimerDB.utilityHudLocked = false
+        ns.StartMoveMode()
+        ns.StopMoveMode()
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "StopMoveMode keeps a deliberate utility unlock")
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "StopMoveMode re-locks the main group it unlocked")
+
+        -- A bare ApplyVisibility cancel must restore the locks too, not leave
+        -- the bulk-unlocked groups leaked into SavedVariables.
+        ns.StartMoveMode()
+        SuperSwingTimerDB.lockBars = true
+        ns.ApplyVisibility()
+        IsTrue(SuperSwingTimerDB.cooldownHudLocked, "ApplyVisibility cancel re-locks the main group")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "ApplyVisibility cancel keeps the deliberate utility unlock")
+
+        -- A class-utility handle shown in move mode must be hidden on exit
+        -- even when no utility render follows the stop.
+        ns.StartMoveMode()
+        ns.SyncUtilityGroupMoveState()
+        IsTrue(type(ns.SyncUtilityGroupMoveState) == "function", "SyncUtilityGroupMoveState is exported for move-mode exit")
+        local overlay = ns.GetUtilityGroupOverlay()
+        if overlay ~= nil then
+            IsTrue(overlay:IsShown(), "class utility handle shows in move mode")
+            ns.StopMoveMode()
+            IsFalse(overlay:IsShown(), "class utility handle hides on move-mode exit")
+        else
+            ns.StopMoveMode()
+        end
+
+        SuperSwingTimerDB = prevDb
+    end
+
     function MoveMode:TestPreview_SlashCommand()
         local cmdHandler = SlashCmdList["SUPERSWINGTIMER"]
         IsTrue(type(cmdHandler) == "function", "SUPERSWINGTIMER slash handler must exist")
@@ -2212,20 +2302,20 @@ local function RegisterSSTTests()
         local origGetWidth = UIParent.GetWidth
         local origGetHeight = UIParent.GetHeight
 
-        -- Simulate spacious 1440p/1200p screen: keeps logical 800x1100 at 1.0 scale
+        -- Simulate spacious 1440p/1200p screen: keeps logical 1080x760 at 1.0 scale
         UIParent.GetWidth = function() return 1920 end
         UIParent.GetHeight = function() return 1200 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 800, "Dashboard logical width must be 800")
-        AreEqual(p:GetHeight(), 1100, "Dashboard logical height must be 1100")
+        AreEqual(p:GetWidth(), 1080, "Dashboard logical width must be 1080")
+        AreEqual(p:GetHeight(), 760, "Dashboard logical height must be 760")
         AreEqual(p:GetScale(), 1.0, "Dashboard scale must be 1.0 on tall viewport")
 
         -- Simulate 1080p UIScale=1.0 screen (virtual height 768): scales to fit cleanly
         UIParent.GetWidth = function() return 1366 end
         UIParent.GetHeight = function() return 768 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 800, "Logical width remains 800 on 768h screen")
-        AreEqual(p:GetHeight(), 1100, "Logical height remains 1100 on 768h screen")
+        AreEqual(p:GetWidth(), 1080, "Logical width remains 1080 on 768h screen")
+        AreEqual(p:GetHeight(), 760, "Logical height remains 760 on 768h screen")
         local scaledH768 = p:GetHeight() * (p:GetScale() or 1)
         IsTrue(scaledH768 <= 748, "Scaled dashboard height must fit inside 768h viewport")
         IsTrue(scaledH768 >= 550, "Scaled dashboard height must stay readable")
@@ -2354,7 +2444,7 @@ local function RegisterSSTTests()
         if tabBtn and tabBtn.refresh then
             tabBtn.refresh()
             local r, g = tabBtn.label:GetTextColor()
-            IsTrue(g ~= nil and g > 0.9 and r ~= nil and r > 0.7, "Active tab text should use the logo lime accent (green-dominant)")
+            IsTrue(r ~= nil and r > 0.9 and g ~= nil and g > 0.9, "Active tab text should use the logo white primary text")
             Exists(tabBtn.activeBorder, "Active tab should have active bottom border texture")
         end
     end
@@ -2388,8 +2478,8 @@ local function RegisterSSTTests()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
         local p = ns.panel
         IsTrue(p ~= nil, "Config dashboard must exist")
-        AreEqual(p:GetWidth(), 800, "Dashboard width must be 800")
-        AreEqual(p:GetHeight(), 1100, "Dashboard height must be 1100")
+        AreEqual(p:GetWidth(), 1080, "Dashboard width must be 1080")
+        AreEqual(p:GetHeight(), 760, "Dashboard height must be 760")
 
         local expectedTabs = {
             "general", "sizing", "visuals", "colors",
@@ -2799,6 +2889,131 @@ local function RegisterSSTTests()
         IsTrue(d.profile and d.profile.active, 'profile active')
         d.StopProfile()
         IsFalse(d.profile and d.profile.active, 'profile stopped')
+    end
+
+    function Diag:Profile_ReportShowsRatesAndSkipped()
+        local d = ns.Diag
+        local captured = {}
+        local prevPrint = _G.print
+        _G.print = function(...) captured[#captured + 1] = table.concat({ ... }, " ") end
+        local ok, err = pcall(function()
+            d.StartProfile(2)
+            d.RecordHookTime(1, 10, 'core')
+            d.RecordHookTime(2, 30, 'hunter')
+            d.RecordHookSkipped(3, 'quarantined-hook')
+            d.StopProfile()
+        end)
+        _G.print = prevPrint
+        IsTrue(ok, 'profile report must not error: ' .. tostring(err))
+        local text = table.concat(captured, "\n")
+        IsTrue(text:find("ms/s", 1, true) ~= nil, 'profile header must show ms/s rate')
+        IsTrue(text:find("budget", 1, true) ~= nil, 'profile rows must show frame-budget share')
+        IsTrue(text:find("core", 1, true) ~= nil, 'profile rows must name timed hooks')
+        IsTrue(text:find("skipped", 1, true) ~= nil or text:find("quarantined", 1, true) ~= nil,
+            'skipped hooks must be reported, not silently dropped')
+    end
+
+    function Diag:Trace_RingCapsAndFreezesContext()
+        local d = ns.Diag
+        d.Clear()
+        for i = 1, 5 do d.Trace("event", "test", "step " .. i) end
+        d.Record("trace-context-probe failure", nil, "test")
+        local found = false
+        for _, e in ipairs(d.errors) do
+            if e.message and e.message:find("trace-context-probe", 1, true) then
+                found = true
+                IsTrue(e.context ~= nil and #e.context > 0, 'new capture freezes trace context')
+                local sawStep = false
+                for _, ce in ipairs(e.context) do
+                    if ce.message and ce.message:find("step 5", 1, true) then sawStep = true end
+                end
+                IsTrue(sawStep, 'frozen context includes the latest pre-error trace entry')
+            end
+        end
+        IsTrue(found, 'probe error captured')
+        -- Ring cap: appending past maxTrace evicts oldest, never grows beyond.
+        for _ = 1, d.maxTrace + 5 do d.Trace("event", "test", "fill") end
+        IsTrue(#d.trace <= d.maxTrace, 'trace ring capped at maxTrace')
+        local text = d.BuildReport('full')
+        IsTrue(text:find("Trace", 1, true) ~= nil, 'full report includes trace section')
+        local errs = d.BuildReport('errors')
+        IsTrue(errs:find("before:", 1, true) ~= nil, 'errors report shows frozen pre-error context')
+    end
+
+    function Diag:Trace_SlashConsumesOnlyTrace()
+        local d = ns.Diag
+        IsTrue(d.HandleSlash("diag trace"), 'diag trace consumed')
+        IsTrue(d.HandleSlash("diag trace 3"), 'diag trace N consumed')
+        IsFalse(d.HandleSlash("trace"), 'bare trace not consumed')
+    end
+
+    function Diag:TraceFailure_DoesNotDropCapture()
+        local d = ns.Diag
+        d.Clear()
+        local prevTrace = d.Trace
+        d.Trace = function(_, _, _) error("trace sink exploded") end
+        local ok, err = pcall(function()
+            local entry = d.Record("trace-failure-probe", nil, "test")
+            IsTrue(entry ~= nil, 'capture returns its entry even when Trace throws')
+            local found = false
+            for _, e in ipairs(d.errors) do
+                if e.message and e.message:find("trace-failure-probe", 1, true) then found = true end
+            end
+            IsTrue(found, 'capture landed despite Trace failure')
+            -- Dedupe-hit path traces too; same guarantee.
+            local again = d.Record("trace-failure-probe", nil, "test")
+            IsTrue(again ~= nil, 'dedupe-hit capture returns entry despite Trace failure')
+        end)
+        d.Trace = prevTrace
+        IsTrue(ok, 'trace failure must not break capture: ' .. tostring(err))
+    end
+
+    function Diag:Snapshot_SingleRunPerExportWindow()
+        local d = ns.Diag
+        d.Clear()
+        d.Record("snapshot-probe", nil, "test")
+        -- Check results embed live state and must be FRESH on every call:
+        -- back-to-back reports agree here only because nothing changed.
+        local a = d.BuildReport('full')
+        local b = d.BuildReport('full')
+        IsTrue(a:find("snapshot-probe", 1, true) ~= nil, 'first report sees probe')
+        IsTrue(b:find("snapshot-probe", 1, true) ~= nil, 'second report sees probe')
+        d.Record("snapshot-probe-2", nil, "test")
+        local c = d.BuildReport('errors')
+        IsTrue(c:find("snapshot-probe-2", 1, true) ~= nil, 'new capture visible immediately')
+        -- Live-state freshness: mutate a check-visible field with NO capture
+        -- in between; the next report must reflect it (no snapshot reuse).
+        local prevClass = ns.playerClass
+        ns.playerClass = "MAGE"
+        local live = d.BuildReport('compact')
+        ns.playerClass = prevClass
+        IsTrue(live:find("MAGE", 1, true) ~= nil,
+            'check results are never served from a stale snapshot')
+    end
+
+    function Diag:Record_ReentrantCallIsDropped()
+        local d = ns.Diag
+        -- True re-entrancy: a capture whose formatting path calls Record
+        -- again must have the inner call dropped (nil), never recurse, and
+        -- the outer capture must still land exactly once.
+        local outerOk, outerErr = pcall(function()
+            local msg = setmetatable({}, {
+                __tostring = function()
+                    assert(d.Record("inner-nested", nil, "test") == nil,
+                        'inner nested Record must be dropped by the guard')
+                    return "outer-probe failure"
+                end,
+            })
+            return d.Record(msg, nil, "test")
+        end)
+        IsTrue(outerOk, 're-entrant capture must not error: ' .. tostring(outerErr))
+        local found, nested = false, false
+        for _, e in ipairs(d.errors) do
+            if e.message and e.message:find("outer-probe", 1, true) then found = true end
+            if e.message and e.message:find("inner-nested", 1, true) then nested = true end
+        end
+        IsTrue(found, 'outer capture recorded once')
+        IsFalse(nested, 'inner nested capture dropped, not recorded')
     end
 
     function Diag:RunTests_NoError()
@@ -4456,15 +4671,34 @@ local function RegisterSSTTests()
     end
 
     function ForeverAura:CastFraction_BothClientShapes()
-        -- Forever shape: millisecond timestamps.
-        AreEqual(ns.NormalizeCastFraction(100000, 102000, 101), 0.5, "Forever ms midpoint")
-        AreEqual(ns.NormalizeCastFraction(100000, 102000, 99), 0, "Forever ms clamps before start")
-        AreEqual(ns.NormalizeCastFraction(100000, 102000, 103), 1, "Forever ms clamps after end")
-        -- Classic shape: GetTime() seconds.
-        AreEqual(ns.NormalizeCastFraction(100, 102, 101), 0.5, "Classic seconds midpoint")
-        AreEqual(ns.NormalizeCastFraction(nil, 102, 101), nil, "Secret start hides the bar")
-        AreEqual(ns.NormalizeCastFraction(102, 100, 101), nil, "Inverted range hides the bar")
-        AreEqual(ns.NormalizeCastFraction(100, 102, nil), nil, "Missing clock hides the bar")
+        -- UnitCastingInfo/UnitChannelInfo timestamps are milliseconds on every
+        -- supported client (classic_era/classic_anniversary/titanforge/Forever).
+        local prevForever = ns.isForever
+        local ok, err = pcall(function()
+            -- Forever shape: millisecond timestamps.
+            ns.isForever = true
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, 101), 0.5, "Forever ms midpoint")
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, 99), 0, "Forever ms clamps before start")
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, 103), 1, "Forever ms clamps after end")
+            -- Sub-second Forever cast: 800ms span is milliseconds on this client.
+            IsTrue(math.abs((ns.NormalizeCastFraction(100000, 100800, 100.4) or -1) - 0.5) < 0.001,
+                "Forever sub-second ms midpoint")
+            IsTrue(math.abs((ns.NormalizeCastFraction(100000, 100800, 100.2) or -1) - 0.25) < 0.001,
+                "Forever sub-second ms quarter")
+            -- Classic Era/Anniversary also return milliseconds.
+            ns.isForever = false
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, 101), 0.5, "Classic ms midpoint")
+            AreEqual(ns.NormalizeCastFraction(nil, 102000, 101), nil, "Secret start hides the bar")
+            AreEqual(ns.NormalizeCastFraction(102000, 100000, 101), nil, "Inverted range hides the bar")
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, nil), nil, "Missing clock hides the bar")
+            IsTrue(math.abs((ns.NormalizeCastFraction(100000, 100800, 100.4) or -1) - 0.5) < 0.001,
+                "Classic sub-second ms midpoint")
+            -- Bounds far ahead of the clock clamp to 0, never wrap to ~1.
+            AreEqual(ns.NormalizeCastFraction(1000000, 1002000, 101), 0,
+                "Classic bounds ahead of clock clamp to 0")
+        end)
+        ns.isForever = prevForever
+        IsTrue(ok, 'cast fraction shapes must not error: ' .. tostring(err))
     end
 
     function ForeverAura:HunterCastBarColor_ConsumesClipVerdict()
@@ -5337,6 +5571,7 @@ local function RegisterSSTTests()
 
         ns.playerClass = prevClass
         _G.UnitBuff = prevUnitBuff
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
         ns.mhBar = prevMh
         ns.activeBuffIconCount = prevCount
         if SuperSwingTimerDB then SuperSwingTimerDB.showPaladinBuffIcons = prevToggle end
@@ -5405,6 +5640,18 @@ local function RegisterSSTTests()
         local cx, cy = ns.GetHudGroupOffset("classUtility")
         AreEqual(cx, -30, "class utility x offset persisted")
         AreEqual(cy, 40, "class utility y offset persisted")
+
+        -- The Forever class-utility row is the native aura container and
+        -- cannot be dragged, so bulk lock writes must leave its key alone.
+        local prevForever = ns.isForever
+        SuperSwingTimerDB.classUtilityHudLocked = nil
+        ns.isForever = true
+        IsFalse(ns.IsHudGroupDraggable("classUtility"), "class utility is not draggable on Forever")
+        IsTrue(ns.IsHudGroupDraggable("utility"), "utility group stays draggable on Forever")
+        ns.SetAllHudGroupsLocked(false)
+        AreEqual(SuperSwingTimerDB.classUtilityHudLocked, nil, "bulk unlock skips the Forever class utility key")
+        IsFalse(SuperSwingTimerDB.utilityHudLocked, "bulk unlock still frees the utility group")
+        ns.isForever = prevForever
 
         SuperSwingTimerDB = prevDb
     end
@@ -5975,8 +6222,12 @@ local function RegisterSSTTests()
         for _, entry in ipairs(hunterCat) do
             keys[entry.key] = entry.spellIDs
         end
-        for _, k in ipairs({ "strider_kick", "mongoose_bite", "counterattack", "summon_hawk", "volley" }) do
+        for _, k in ipairs({ "strider_kick", "summon_hawk", "volley" }) do
             Exists(keys[k], "Hunter CooldownHUD catalog must include " .. k)
+        end
+        -- Proc-gated attacks have no real cooldown; their home is the Buff/Proc row.
+        for _, k in ipairs({ "mongoose_bite", "counterattack" }) do
+            AreEqual(keys[k], nil, "Hunter proc ability " .. k .. " must not be in CooldownHUD catalog")
         end
         for _, trapKey in ipairs({ "immolation_trap", "explosive_trap", "freezing_trap", "frost_trap" }) do
             AreEqual(keys[trapKey], nil, "Hunter trap " .. trapKey .. " must not be in CooldownHUD catalog")
@@ -6003,8 +6254,10 @@ local function RegisterSSTTests()
             ShouldSpellCooldownBeSecret = function() return true end,
         }
         _G.canaccesssecrets = function() return false end
-        _G.IsPlayerSpell = function(id) return id == 1495 end
-        _G.C_SpellBook = { IsSpellKnown = function(id) return id == 1495 end }
+        -- Arcane Shot stays in the HUD catalog; proc abilities like Mongoose
+        -- Bite moved to the Buff/Proc row, but the overlay glow is generic.
+        _G.IsPlayerSpell = function(id) return id == 3044 end
+        _G.C_SpellBook = { IsSpellKnown = function(id) return id == 3044 end }
         _G.C_Spell = {
             GetSpellCooldownDuration = function() return nil end,
             GetSpellCooldown = function() return nil end,
@@ -6012,19 +6265,19 @@ local function RegisterSSTTests()
         }
         local overlayed = false
         _G.C_SpellActivationOverlay = {
-            IsSpellOverlayed = function(id) return overlayed and id == 1495 end,
+            IsSpellOverlayed = function(id) return overlayed and id == 3044 end,
         }
 
         ns.RefreshCooldownHUD()
         local st = ns.GetCooldownHUDState()
         IsFalse(st.tickerActive == true, "Forever secret mode with nil cdInfo and nil durObj must let 20Hz ticker sleep")
 
-        -- 3. Reactive proc overlay (e.g. Expose Prey -> Mongoose Bite) lights up glowOverlay
+        -- 3. Reactive proc overlay (e.g. Sudden Death -> Execute) lights up glowOverlay
         overlayed = true
         ns.OnCooldownHUDEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
         st = ns.GetCooldownHUDState()
         local btn = st.buttons[1]
-        Exists(btn, "Mongoose Bite HUD button must be visible")
+        Exists(btn, "Arcane Shot HUD button must be visible")
         AreEqual(btn.glowOverlay:GetAlpha(), 1, "Proc overlay must activate gold glow even when ready/nil durObj")
 
         overlayed = false
@@ -6079,9 +6332,10 @@ local function RegisterSSTTests()
         _G.C_SwingTimer = prevCSwing
         _G.Enum = prevEnum
 
-        for _, k in ipairs({ "overpower", "victory_rush", "spearing_strike" }) do
+        for _, k in ipairs({ "victory_rush", "spearing_strike" }) do
             Exists(war[k], "Warrior CooldownHUD catalog must include " .. k)
         end
+        AreEqual(war["overpower"], nil, "Warrior proc ability overpower must not be in CooldownHUD catalog")
         for _, k in ipairs({ "holy_strike", "holy_shock" }) do
             Exists(pal[k], "Paladin CooldownHUD catalog must include " .. k)
         end
@@ -7295,6 +7549,604 @@ local function RegisterSSTTests()
         if setMockTime then setMockTime(prevNow) end
     end
 
+    -- Regression for the live crash at ClassMods:8458: the shared snapshot
+    -- iterator returned the aura as the FIRST loop value only, so every
+    -- `for _, _aura in IterateTargetAuras(...)` consumer got _aura == nil
+    -- and indexing it errored. The old tests never caught it because they
+    -- fed an empty snapshot (UnitDebuff mocked to nil) or went through
+    -- WoWUnit-only exports. Drive the real consumer with the live shape:
+    -- a non-matching aura first, the tracked one second.
+    function AuditV042:SerpentStingConsumer_IteratesSnapshotAuras()
+        if type(ns.IterateTargetAuras) ~= 'function' then return end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        _G.UnitAura = function(unit, index, filter)
+            if index == 1 then
+                return "Hunter's Mark", '', 'icon', 0, nil, 120, 37959.27, 'player', false, '', 14324
+            end
+            if index == 2 then
+                return 'Serpent Sting', '', 'icon', 0, nil, 15, 37854.27, 'player', false, '', 27019
+            end
+            return nil
+        end
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+        local seen = {}
+        local ok, err = pcall(function()
+            for _, _aura in ns.IterateTargetAuras(true) do
+                seen[#seen + 1] = _aura.name
+            end
+        end)
+        IsTrue(ok, 'snapshot iterator consumer does not error' .. (ok and '' or ': ' .. tostring(err)))
+        AreEqual(#seen, 2, 'iterator yields both snapshot auras')
+        AreEqual(seen[1], "Hunter's Mark", 'first iterated aura is index 1')
+        AreEqual(seen[2], 'Serpent Sting', 'second iterated aura is index 2')
+        _G.UnitAura = prevUnitAura
+        if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
+    end
+
+    -- The per-class tracked-icon getters now match against ONE shared player-aura
+    -- snapshot instead of re-scanning all 40 auras per tracked spell. Parity is
+    -- the whole contract: for the same auras the getter must return exactly what
+    -- the original inline scan returned for each tracked spell.
+    function AuditV042:PlayerAuraSnapshot_MatchesDirectScanPerClass()
+        if type(ns.IteratePlayerAuras) ~= 'function' or type(ns.GetTrackedSpellRemaining) ~= 'function' then
+            IsTrue(true, 'player-aura snapshot helpers unavailable')
+            return
+        end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local prevTime = ns.GetAlignedTime
+        local snapshotScans = 0
+        ns.GetAlignedTime = function() return 100.0 end
+        _G.UnitAura = function(_, index)
+            snapshotScans = snapshotScans + 1
+            if index == 1 then
+                return 'Aspect of the Hawk', '', 'icon', 1, nil, 3600, 4600.0, 'player', false, '', 13165
+            end
+            if index == 2 then
+                return 'Rapid Fire', '', 'icon', 1, nil, 15, 110.0, 'player', false, '', 3045
+            end
+            if index == 3 then
+                return 'Untimed Proc', '', 'icon', 2, nil, 0, 0, 'player', false, '', 999001
+            end
+            return nil
+        end
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+        local ok, err = pcall(function()
+            -- Timed aura: remaining is expiration - now, total is the duration.
+            local r1, t1, s1 = ns.GetTrackedSpellRemaining({ spellId = 3045, name = 'Rapid Fire' })
+            AreEqual(r1, 10, 'timed aura remaining matches the inline scan')
+            AreEqual(t1, 15, 'timed aura total matches the inline scan')
+            AreEqual(s1, 1, 'timed aura stacks match the inline scan')
+            -- Rank ladder: an alt rank ID still matches through altSpellIds.
+            local r2 = ns.GetTrackedSpellRemaining(
+                { spellId = 13165, name = 'Aspect of the Hawk', altSpellIds = { [25296] = true } })
+            IsTrue(type(r2) == 'number' and r2 > 0, 'alt rank aura matches through altSpellIds')
+            -- Untimed aura with allowUntimed keeps its sentinel.
+            local r3, t3 = ns.GetTrackedSpellRemaining(
+                { spellId = 999001, name = 'Untimed Proc' }, true)
+            AreEqual(r3, 99999, 'untimed hit keeps the sentinel')
+            AreEqual(t3, 99999, 'untimed total keeps the sentinel')
+            -- Untimed aura WITHOUT allowUntimed reports a match with no values,
+            -- so the caller stops instead of falling through to the target scan.
+            local r4, _, _, matched4 = ns.GetTrackedSpellRemaining({ spellId = 999001, name = 'Untimed Proc' })
+            AreEqual(r4, nil, 'untimed hit without allowUntimed returns nil')
+            AreEqual(matched4, true, 'untimed hit still reports matched')
+            -- Absent spell: no match flag.
+            local _, _, _, matched5 = ns.GetTrackedSpellRemaining({ spellId = 123456, name = 'Nothing' })
+            AreEqual(matched5, false, 'absent spell reports no match')
+            -- Guard against a vacuous pass: the snapshot path must have read
+            -- through the mocked UnitAura global (not a cached/real reader).
+            IsTrue(snapshotScans > 0, 'snapshot parity must actually invoke the mocked UnitAura')
+        end)
+        -- Fallback parity: when the snapshot build fails (pcall error), the
+        -- getter must fall back to the original direct scan and answer the same.
+        local prevUnitBuff = ns.UnitBuff
+        local fallbackScans = 0
+        local raws = {
+            { 'Rapid Fire', '', 'icon', 1, nil, 15, 110.0, 'player', false, '', 3045 },
+        }
+        ns.UnitBuff = function(_, index)
+            fallbackScans = fallbackScans + 1
+            local raw = raws[index]
+            if raw == nil then error('restricted aura read') end
+            return unpack(raw)
+        end
+        local okFallback, errFallback = pcall(function()
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            local r, t, s = ns.GetTrackedSpellRemaining({ spellId = 3045, name = 'Rapid Fire' })
+            AreEqual(r, 10, 'fallback scan remaining matches the inline scan')
+            AreEqual(t, 15, 'fallback scan total matches the inline scan')
+            AreEqual(s, 1, 'fallback scan stacks match the inline scan')
+            IsTrue(fallbackScans > 0, 'fallback parity must actually invoke the mocked ns.UnitBuff')
+        end)
+        ns.UnitBuff = prevUnitBuff
+        _G.UnitAura = prevUnitAura
+        ns.GetAlignedTime = prevTime
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+        IsTrue(ok, 'player-aura snapshot parity must not error: ' .. tostring(err))
+        IsTrue(okFallback, 'player-aura fallback parity must not error: ' .. tostring(errFallback))
+    end
+
+    -- The point of the snapshot is sharing: N tracked spells inside one render
+    -- pass must cost ONE 40-aura scan, not N. Counts UnitAura reads directly
+    -- and asserts relative cost (reads must not grow with iteration count),
+    -- never an exact read total, so a change to the scan's stop condition
+    -- cannot make this test lie.
+    function AuditV042:PlayerAuraSnapshot_ScansOncePerPass()
+        if type(ns.IteratePlayerAuras) ~= 'function' then return end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local scans = 0
+        _G.UnitAura = function(_, index)
+            scans = scans + 1
+            if index == 1 then
+                return 'Rapid Fire', '', 'icon', 1, nil, 15, 110.0, 'player', false, '', 3045
+            end
+            return nil
+        end
+        local function CountIterations(n)
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            local before = scans
+            for _ = 1, n do
+                for _ in ns.IteratePlayerAuras(false) do end
+            end
+            return scans - before
+        end
+        local ok, err = pcall(function()
+            local one = CountIterations(1)
+            local three = CountIterations(3)
+            IsTrue(one > 0, 'a single iteration actually scans the auras')
+            AreEqual(three, one,
+                'three iterations in one window cost the same as one (shared scan); a per-iteration rescan would cost 3x')
+        end)
+        _G.UnitAura = prevUnitAura
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+        IsTrue(ok, 'repeated snapshot iterations must not error: ' .. tostring(err))
+    end
+
+    -- The ten remaining direct player-aura scans (Paladin seal scan,
+    -- HasPlayerBuff, Shield Block, prot buffs, Windfury ICD, Lightning
+    -- Shield, Rapid Fire, current Aspect, Slice & Dice, Adrenaline Rush)
+    -- now match against the same shared snapshot. This pins, at source
+    -- level, that every one of them actually consults ns.IteratePlayerAuras
+    -- and keeps its original direct scan as the failed-build fallback —
+    -- gated on IsPlayerAuraDataSecret() so Forever secret reads answer
+    -- no-match instead of erroring into the raw aura APIs. The
+    -- snapshot itself is proven equivalent to a direct scan by
+    -- PlayerAuraSnapshot_MatchesDirectScanPerClass above, so source pins
+    -- plus that parity test cover the migration.
+    function AuditV042:PlayerAuraSnapshot_AllConsumersMigrated_SourcePin()
+        local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        IsTrue(cm ~= nil, 'SuperSwingTimer_ClassMods.lua source readable')
+        if cm == nil then return end
+
+        local function CountOccurrences(text, needle)
+            local n = 0
+            for _ in string.gmatch(text, needle) do n = n + 1 end
+            return n
+        end
+
+        -- Functions that must iterate the shared snapshot on their happy path.
+        local snapshotConsumers = {
+            'ScanPaladinSeals',
+            'HasPlayerBuff%(',
+            'GetShieldBlockAuraData',
+            'GetPlayerBuffData',
+            'PlayerHasWindfuryBuff',
+            'IsLightningShieldActive',
+            'GetRapidFireAuraData',
+            'GetCurrentAspectData',
+            'GetRogueSliceAndDiceAura',
+            'GetAdrenalineRushAuraData',
+        }
+        for _, name in ipairs(snapshotConsumers) do
+            local s, e = string.find(cm, 'local function ' .. name)
+            if s == nil then
+                s, e = string.find(cm, name .. '%s*=%s*function')
+            end
+            IsTrue(s ~= nil, name .. ' must be defined in ClassMods')
+            if s ~= nil and e ~= nil then
+                -- Bound the body at the next top-level definition so a later
+                -- function's direct scan cannot satisfy the assertions below.
+                local bodyEnd = #cm
+                local nextDef = string.find(cm, '\n    local function ', e + 1)
+                if nextDef ~= nil then
+                    bodyEnd = nextDef - 1
+                end
+                local body = string.sub(cm, s, bodyEnd)
+                -- The migrated helper must query the snapshot by its full
+                -- namespace path (not a same-file alias).
+                IsTrue(string.find(body, 'ns%.IteratePlayerAuras%(false%)', 1, false) ~= nil,
+                    name .. ' must iterate the shared snapshot (ns.IteratePlayerAuras(false))')
+                -- ...and keep its original direct scan as the fallback when
+                -- the snapshot build fails: the GetHelpfulAuraData call must
+                -- appear after the snapshot query inside the helper body.
+                local iterPos = string.find(body, 'ns%.IteratePlayerAuras', 1, false)
+                local fallbackPos = string.find(body, 'GetHelpfulAuraData%("player"', 1, false)
+                IsTrue(fallbackPos ~= nil and iterPos ~= nil and fallbackPos > iterPos,
+                    name .. ' must keep its direct scan as the fallback after the snapshot query')
+                -- ...and the fallback must be secret-gated: on WoW Forever a
+                -- secret direct read raises, so the gate must appear before
+                -- the fallback loop (or, for the seal scan's elseif branch,
+                -- as the branch condition guarding it).
+                local gatePos = string.find(body, 'IsPlayerAuraDataSecret%(%)', 1, false)
+                IsTrue(gatePos ~= nil and fallbackPos ~= nil and gatePos < fallbackPos,
+                    name .. ' must gate its direct-scan fallback on IsPlayerAuraDataSecret()')
+            end
+        end
+
+        -- Count the snapshot consultations: GetTrackedSpellRemaining plus
+        -- each of the ten migrated consumers must be present.
+        local iterCalls = CountOccurrences(cm, 'ns%.IteratePlayerAuras%(false%)')
+        IsTrue(iterCalls >= 11,
+            'expected at least 11 ns.IteratePlayerAuras(false) call sites (1 builder consumer + 10 helpers), got ' .. iterCalls)
+    end
+
+    -- Slider reset-defaults resolve BY SAVED KEY from DB_DEFAULTS, never by
+    -- value matching: a customized value (powerBarHeight 22, default 14)
+    -- must still resolve _defaultVal=14. Behavioral: uses the live harness
+    -- panel row (8-arg tooltip shape); the 7-arg shape is pinned by source
+    -- inspection of the resolver + key threading below.
+    function AuditV042:SliderDefault_ResolvesByDbKey()
+        local prevPower = SuperSwingTimerDB and SuperSwingTimerDB.powerBarHeight
+        local ok, err = pcall(function()
+            if not ns.panel and ns.InitConfig then ns.InitConfig() end
+            local p = ns.panel
+            IsTrue(p ~= nil and p.powerBarHeightSlider ~= nil, 'power slider row must exist')
+            if SuperSwingTimerDB then SuperSwingTimerDB.powerBarHeight = 22 end
+            -- Re-resolve the way construction does: default by key, not value.
+            AreEqual(p.powerBarHeightSlider._defaultVal, 14,
+                'customized powerBarHeight (22) must still resolve default 14 by key')
+            -- Dot follows _defaultVal: at default hidden, away from it shown.
+            p.powerBarHeightSlider:SetValue(14)
+            AreEqual(p.powerBarHeightSlider._resetDot and p.powerBarHeightSlider._resetDot:IsShown(), false,
+                'reset dot hidden at default value')
+            p.powerBarHeightSlider:SetValue(22)
+            AreEqual(p.powerBarHeightSlider._resetDot and p.powerBarHeightSlider._resetDot:IsShown(), true,
+                'reset dot shown away from default value')
+        end)
+        if SuperSwingTimerDB then SuperSwingTimerDB.powerBarHeight = prevPower end
+        if ns.panel and ns.panel.powerBarHeightSlider and ns.panel.powerBarHeightSlider.refresh then
+            ns.panel.powerBarHeightSlider.refresh()
+        end
+        IsTrue(ok, 'slider default by-key behavior must not error: ' .. tostring(err))
+        -- Secondary source pins: resolver reads DB_DEFAULTS[dbKey] (no
+        -- value-matching) and both arg shapes thread the key.
+        local src = ReadSourceFile('SuperSwingTimer_Config.lua') or ''
+        IsTrue(src:find('ns%.DB_DEFAULTS%[dbKey%]') ~= nil,
+            'slider default must resolve via DB_DEFAULTS[dbKey]')
+        IsTrue(src:find('math%.abs%(dbValue %- current%)') == nil,
+            'slider default must not value-match over all DB_DEFAULTS keys')
+        IsTrue(src:find('nil, nil, "barWidth"') ~= nil,
+            '7-arg barWidth slider must thread dbKey as third trailing arg')
+        IsTrue(src:find('nil, "globalScale"%)') ~= nil,
+            '8-arg globalScale slider (tooltip shape) must thread dbKey after tooltip')
+    end
+
+    -- Forever secret mode: IteratePlayerAuras returns nil and every migrated
+    -- consumer's direct-scan fallback is gated on IsPlayerAuraDataSecret(),
+    -- so secret reads answer no-match without touching the aura APIs (which
+    -- raise on Forever) instead of error-retrying a 40-slot scan per tick.
+    function AuditV042:PlayerAuraSecret_GatesFallbackScans()
+        local prevForever = ns.isForever
+        local prevSecret = ns.IsAuraDataSecret
+        local prevUnitBuff = ns.UnitBuff
+        local scans = 0
+        local ok, err = pcall(function()
+            ns.isForever = true
+            ns.IsAuraDataSecret = function() return true end
+            ns.UnitBuff = function() scans = scans + 1; error('secret aura read') end
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            local okRead, r, _, _, matched = pcall(ns.GetTrackedSpellRemaining, { spellId = 3045, name = 'Rapid Fire' })
+            IsTrue(okRead, 'secret-mode tracked read must not error: ' .. tostring(r))
+            IsTrue(type(matched) == 'boolean',
+                'secret-mode tracked read must return a boolean matched flag (not truncated nil)')
+            AreEqual(matched, false, 'secret-mode tracked read reports no match')
+            AreEqual(scans, 0, 'secret mode must not touch the direct aura scan')
+            local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua') or ''
+            IsTrue((cm:match('IsPlayerAuraDataSecret%(%) then') or '') ~= '',
+                'ClassMods must gate fallbacks on IsPlayerAuraDataSecret()')
+        end)
+        -- Unconditional restore: an assertion error above must not leak the
+        -- error-throwing mock or forced secret mode into later tests.
+        ns.isForever = prevForever
+        ns.IsAuraDataSecret = prevSecret
+        ns.UnitBuff = prevUnitBuff
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+        IsTrue(ok, 'secret-mode fallback gating must not error: ' .. tostring(err))
+    end
+
+    -- TTL: a backwards clock jump counts as expired — it rebuilds ONCE at
+    -- the new timebase and re-stamps, then serves the cache inside the new
+    -- window; a forwards TTL expiry past the re-stamped time rebuilds once
+    -- more. Both clocks are mocked (aligned + precise) so the jump
+    -- reproduces a genuine client rebase.
+    -- Snapshot store uses the same now() reading as the cache-hit test: a
+    -- second reading could cross the raw->aligned clock-domain switch and
+    -- age the snapshot against a different timebase than it was stamped in.
+    function AuditV042:DiagSnapshot_SingleStamp()
+        local dg = ReadSourceFile('SuperSwingTimer_Diag.lua')
+        IsTrue(dg ~= nil, 'Diag source readable')
+        if not dg then return end
+        -- No reusable check-result snapshot exists anymore (live state).
+        IsTrue(dg:find('snapshotCache = results', 1, true) == nil,
+            'check results must not be cached across calls')
+        -- Counts memo is bounded by version AND TTL.
+        IsTrue(dg:find('countsCacheAt = stamp', 1, true) ~= nil,
+            'counts cache stamps its fill time')
+        IsTrue(dg:find('countsCacheVersion == captureVersion', 1, true) ~= nil,
+            'counts cache still version-gates on captures')
+    end
+
+    -- Counts memo must expire by TTL even when the buffer was mutated
+    -- WITHOUT going through Record/Clear (direct D.errors edits), so summary
+    -- counts can never lag the buffer indefinitely.
+    function Diag:CountsCache_ExpiresByTTLOnExternalMutation()
+        local d = ns.Diag
+        d.Clear()
+        local prevTime = ns.GetAlignedTime
+        local mockNow = 9000.0
+        ns.GetAlignedTime = function() return mockNow end
+        local ok, err = pcall(function()
+            d.Record("SuperSwingTimer counts-ttl-probe", nil, "diag")
+            local s1 = d.GetSummary()
+            IsTrue((s1.sstErrors or 0) >= 1, 'summary sees the recorded probe')
+            local warmedCount = s1.sstErrors
+            -- External mutation bypassing Record: version does not move.
+            table.insert(d.errors, 1, {
+                signature = "external-probe", message = "external-probe failure",
+                source = "lua", kind = "error", attributed = true, count = 1,
+            })
+            -- Within the TTL the memo still serves (bounded staleness)...
+            local s2 = d.GetSummary()
+            AreEqual(s2.sstErrors, warmedCount, 'counts memo serves within TTL')
+            -- ...past the TTL it MUST refresh even though version never moved.
+            mockNow = mockNow + 1.0
+            local s3 = d.GetSummary()
+            AreEqual(s3.sstErrors, warmedCount + 1,
+                'counts cache expires by TTL on external mutation')
+        end)
+        ns.GetAlignedTime = prevTime
+        d.Clear()
+        IsTrue(ok, 'counts TTL pin must not error: ' .. tostring(err))
+    end
+
+    -- Trap-known cache: a throwing spellbook probe returns the partial
+    -- answer WITHOUT caching it, so a known trap icon is never hidden for a
+    -- full TTL by one bad probe.
+    function AuditV042:TrapKnownCache_UncachedOnProbeError()
+        local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        IsTrue(cm ~= nil, 'ClassMods source readable')
+        if not cm then return end
+        IsTrue(cm:find('pcall%(IsTrapSpellKnown', 1, false) ~= nil,
+            'trap probe loop is pcall-wrapped')
+        IsTrue(cm:find('if probeOk then', 1, true) ~= nil,
+            'trap cache write is gated on clean probe completion')
+    end
+
+    -- Pill toggle dedupe is same-dispatch only: the bubbled row handler right
+    -- after the pill click is dropped, but a deliberate re-click after the
+    -- frame clears toggles again (no 50ms human-input dead zone).
+    function AuditV042:PillToggle_SameDispatchDedupeOnly()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        IsTrue(p ~= nil and p.showMHRow ~= nil and p.showMHRow.pill ~= nil, 'showMH pill row must exist')
+        if not p or not p.showMHRow or not p.showMHRow.pill then return end
+        local prevTime = ns.GetAlignedTime
+        local prevAfter = _G.C_Timer and _G.C_Timer.After
+        local mockNow = 5000.0
+        ns.GetAlignedTime = function() return mockNow end
+        -- Capture the After(0) clear callbacks instead of the harness no-op,
+        -- so the pin proves the flag-clear path with the clock FROZEN (the
+        -- 0.05s backstop can never fire): only the frame clear re-enables.
+        local pendingClears = {}
+        _G.C_Timer.After = function(sec, cb)
+            if sec == 0 and type(cb) == "function" then pendingClears[#pendingClears + 1] = cb end
+        end
+        local db = SuperSwingTimerDB
+        IsTrue(type(db) == "table", 'DB must exist for toggle pin')
+        if type(db) ~= "table" then
+            ns.GetAlignedTime = prevTime
+            if _G.C_Timer then _G.C_Timer.After = prevAfter end
+            return
+        end
+        local prevVal = db.showMH
+        local ok, err = pcall(function()
+            db.showMH = true
+            p.showMHRow.refresh()
+            local before = db.showMH
+            -- Same dispatch (clock frozen): pill OnClick then the bubbled
+            -- row OnMouseUp. The consumed flag drops the bubble.
+            local pillClick = p.showMHRow.pill:GetScript("OnClick")
+            local rowMouseUp = p.showMHRow:GetScript("OnMouseUp")
+            IsTrue(type(pillClick) == "function" and type(rowMouseUp) == "function", 'both handlers wired')
+            pillClick(p.showMHRow.pill)
+            rowMouseUp(p.showMHRow, "LeftButton")
+            AreEqual(db.showMH, not before, 'bubbled second handler must not double-toggle')
+            IsTrue(#pendingClears >= 1, 'toggle must schedule the next-frame flag clear')
+            -- Still same instant, flag not yet cleared: another call drops.
+            pillClick(p.showMHRow.pill)
+            AreEqual(db.showMH, not before, 'consumed dispatch stays consumed until the clear fires')
+            -- Frame clears (clock still frozen): deliberate re-click toggles.
+            for _, cb in ipairs(pendingClears) do cb() end
+            pillClick(p.showMHRow.pill)
+            AreEqual(db.showMH, before, 're-click after the frame clear toggles back (clock frozen)')
+        end)
+        db.showMH = prevVal
+        if p.showMHRow.refresh then p.showMHRow.refresh() end
+        ns.GetAlignedTime = prevTime
+        if _G.C_Timer then _G.C_Timer.After = prevAfter end
+        IsTrue(ok, 'pill same-dispatch dedupe must not error: ' .. tostring(err))
+    end
+
+    function AuditV042:PlayerAuraSnapshot_NegativeAgeRebuildsOnce()
+        if type(ns.IteratePlayerAuras) ~= 'function' then return end
+        local prevUnitAura = rawget(_G, 'UnitAura')
+        local prevTime = ns.GetAlignedTime
+        local scans = 0
+        local mockNow = 1000.0
+        -- Pin the precise clock as well: GetAlignedTime's offset is learned
+        -- from GetTimePreciseSec in production, so a rebase moves both.
+        local prevPrecise = rawget(_G, 'GetTimePreciseSec')
+        _G.GetTimePreciseSec = function() return mockNow end
+        ns.GetAlignedTime = function() return mockNow end
+        _G.UnitAura = function(_, index)
+            scans = scans + 1
+            if index == 1 then
+                return 'Rapid Fire', '', 'icon', 1, nil, 15, mockNow + 10, 'player', false, '', 3045
+            end
+            return nil
+        end
+        local ok, err = pcall(function()
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            for _ in ns.IteratePlayerAuras(false) do end
+            -- One build = 2 reads (index 1 hits, index 2 nil stops).
+            local afterFirst = scans
+            AreEqual(afterFirst, 2, 'first iteration builds exactly once (2 reads)')
+            -- Backwards jump: exactly ONE rebuild at the new timebase (2
+            -- reads), then the remaining calls in the window are cached.
+            mockNow = 500.0
+            for _ = 1, 3 do for _ in ns.IteratePlayerAuras(false) do end end
+            AreEqual(scans, afterFirst + 2, 'backwards clock rebuilds exactly once (2 reads)')
+            -- Forwards expiry past the RE-STAMPED time (500): age >= TTL
+            -- again, so exactly one more rebuild (2 reads).
+            mockNow = 510.0
+            for _ in ns.IteratePlayerAuras(false) do end
+            AreEqual(scans, afterFirst + 4, 'forwards TTL expiry rebuilds exactly once (2 reads)')
+        end)
+        _G.UnitAura = prevUnitAura
+        _G.GetTimePreciseSec = prevPrecise
+        ns.GetAlignedTime = prevTime
+        if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+        IsTrue(ok, 'negative-age snapshot handling must not error: ' .. tostring(err))
+    end
+
+    -- Migration v76 seeds unset spark heights from the profile's barHeight
+    -- (full-height spark), preserving explicit heights and widths.
+    function AuditV042:MigrationV76_SeedsSparkHeightFromBarHeight()
+        local db = { version = 75, barHeight = 24 }
+        local ok = pc(ns.MigrateDB, db)
+        IsTrue(ok, 'migration to v76 must not error')
+        AreEqual(db.version, ns.DB_CURRENT_VERSION, 'profile lands on the current schema')
+        AreEqual(db.sparkHeight, 24, 'unset sparkHeight seeds from barHeight')
+        AreEqual(db.weaveSparkHeight, 24, 'unset weaveSparkHeight seeds from barHeight')
+        AreEqual(db.sparkWidth, 4, 'unset sparkWidth seeds to 4')
+        AreEqual(db.sparkTexture, "Interface\\Buttons\\WHITE8X8", 'unset spark texture seeds to WHITE8X8')
+        local custom = { version = 75, barHeight = 24, sparkHeight = 9, sparkWidth = 3 }
+        IsTrue(pc(ns.MigrateDB, custom), 'custom-profile migration must not error')
+        AreEqual(custom.sparkHeight, 9, 'explicit sparkHeight is preserved')
+        AreEqual(custom.sparkWidth, 3, 'explicit sparkWidth 3 is preserved')
+    end
+
+
+    -- Spark size must be identical whichever application path ran last:
+    -- ApplySparkSettings (slider/init) scales like ApplyBarSize's resize
+    -- path (globalScale 2.0 -> width 4 becomes 8px, height capped at bar).
+    -- Stored DB settings stay unscaled base pixels.
+    function AuditV042:SparkSettings_ScalesLikeResizePath()
+        IsTrue(type(ns.ApplySparkSettings) == "function" and ns.mhBar ~= nil and ns.mhBar.sparkTexture ~= nil,
+            'mhBar spark must exist for scale pin')
+        if type(ns.ApplySparkSettings) ~= "function" or not (ns.mhBar and ns.mhBar.sparkTexture) then return end
+        local db = SuperSwingTimerDB
+        IsTrue(type(db) == "table", 'DB must exist for spark scale pin')
+        if type(db) ~= "table" then return end
+        local prevScale = db.globalScale
+        local prevWidth, prevHeight = db.sparkWidth, db.sparkHeight
+        local ok, err = pcall(function()
+            -- Baseline at scale 1.0 (bar height in the mock depends on prior tests).
+            db.globalScale = 1.0
+            ns.ApplySparkSettings("Interface\\Buttons\\WHITE8X8", 4, 15, "OVERLAY", 1, nil)
+            local baseWidth = ns.mhBar.sparkTexture._width
+            local baseHeight = ns.mhBar.sparkTexture._height
+            AreEqual(baseWidth, 4, 'applied spark width is raw at scale 1.0')
+            -- At scale 2.0 the same settings apply doubled (height still
+            -- clamped to the bar, so compare against the scale-1.0 baseline).
+            db.globalScale = 2.0
+            ns.ApplySparkSettings("Interface\\Buttons\\WHITE8X8", 4, 15, "OVERLAY", 1, nil)
+            AreEqual(db.sparkWidth, 4, 'stored sparkWidth stays unscaled')
+            AreEqual(db.sparkHeight, 15, 'stored sparkHeight stays unscaled')
+            AreEqual(ns.mhBar.sparkTexture._width, 8, 'applied spark width scales by globalScale')
+            IsTrue(ns.mhBar.sparkTexture._height ~= nil and baseHeight ~= nil
+                and ns.mhBar.sparkTexture._height >= baseHeight,
+                'applied spark height scales (or clamps at bar height), never raw-shrinks')
+        end)
+        db.globalScale = prevScale
+        db.sparkWidth, db.sparkHeight = prevWidth, prevHeight
+        if ns.ApplySparkSettings then
+            ns.ApplySparkSettings(ns.GetSparkTexture(), ns.GetSparkWidth(), ns.GetSparkHeight(),
+                ns.GetSparkTextureLayer(), ns.GetSparkAlpha(), nil)
+        end
+        IsTrue(ok, 'spark scale pin must not error: ' .. tostring(err))
+        -- Completeness pin: no swing-spark size application may use the raw
+        -- setting. The weave spark is raw everywhere by its own convention
+        -- (no scaled path exists to disagree with) and is excluded here.
+        local ui = ReadSourceFile('SuperSwingTimer_UI.lua')
+        IsTrue(ui ~= nil, 'UI source readable for spark site pin')
+        if ui then
+            IsTrue(ui:find('sparkTexture:SetWidth%(width%)') == nil,
+                'no unscaled spark SetWidth(width) site remains')
+            IsTrue(ui:find('ClampSparkHeightForBar%(bar, height%)') == nil,
+                'no unscaled spark height site remains in ApplySparkSettings')
+            IsTrue(ui:find('ClampSparkHeightForBar%(f, ns%.GetSparkHeight%(%)%)') == nil,
+                'no unscaled spark height site remains in CreateOHBar')
+        end
+    end
+
+    -- debugprofile* is one global timer slot: a hook that touches it mid-run
+    -- corrupts its own sample. The dispatcher cross-checks against the
+    -- precise clock and records corrupted samples as skipped, while clean
+    -- hooks still time normally.
+    function AuditV042:Profiler_TamperedTimerSampleSkipped()
+        local d = ns.Diag
+        IsTrue(d ~= nil, 'Diag must exist for profiler pin')
+        if not d then return end
+        local savedHooks = {}
+        for i, h in ipairs(ns.OnUpdateHooks or {}) do savedHooks[i] = h end
+        local savedProfile = d.profile
+        local AdvanceMockTime = rawget(_G, 'AdvanceMockTime')
+        local GetMockTime = rawget(_G, 'GetMockTime')
+        local SetMockTime = rawget(_G, 'SetMockTime')
+        local savedTime = GetMockTime and GetMockTime() or nil
+        local BURN = 0.006
+        local function burn()
+            local t0 = os.clock()
+            while os.clock() - t0 < BURN do end
+        end
+        local cleanHook = function() end
+        -- Slow hook: the same wall-clock work is inside both timers and the
+        -- precise clock advances with it, so the sample must be recorded.
+        local slowHook = function()
+            burn()
+            if AdvanceMockTime then AdvanceMockTime(BURN) end
+        end
+        -- Foreign touch: the work happens before the reset, so debugprofile*
+        -- discards it while the precise clock still counts it — the timers
+        -- disagree and the sample must be skipped.
+        local tamperHook = function()
+            burn()
+            if AdvanceMockTime then AdvanceMockTime(BURN) end
+            _G.debugprofilestart()
+        end
+        local ok, err = pcall(function()
+            d.StartProfile(30)
+            ns.OnUpdateHooks = { cleanHook, slowHook, tamperHook }
+            ns.OnUpdate(0.016)
+            local hooks = d.profile and d.profile.hooks or {}
+            local clean = hooks[1]
+            local slow = hooks[2]
+            local tampered = hooks[3]
+            IsTrue(clean ~= nil and clean.count == 1,
+                'clean hook sample must be recorded despite the tampered neighbour')
+            IsTrue(slow ~= nil and slow.count == 1 and (slow.skipped or 0) == 0,
+                'slow hook with synchronized clocks must be recorded, not skipped')
+            IsTrue(tampered ~= nil and (tampered.count or 0) == 0 and (tampered.skipped or 0) >= 1,
+                'tampered timer sample must be skipped, not recorded as garbage time')
+            if d.profile and d.profile.active then d.StopProfile() end
+        end)
+        ns.OnUpdateHooks = savedHooks
+        d.profile = savedProfile
+        if savedTime ~= nil and SetMockTime then SetMockTime(savedTime) end
+        IsTrue(ok, 'profiler tamper pin must not error: ' .. tostring(err))
+    end
+
     function AuditV042:CooldownTickerForeverGate_SourcePin()
         local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
         IsTrue(cd ~= nil, 'CooldownHUD source readable')
@@ -7474,6 +8326,241 @@ local function RegisterSSTTests()
         ns.RefreshUpdateLoop = prevRefresh
         ns.IsAuraDataSecret = prevIsSecret
         ns.foreverNativeAuraIcons = prevNative
+    end
+
+    -- The hunter clip verdict must reach the cast bar: the helper that resolves
+    -- green/red used to have no production caller, so the bar always painted base.
+    function AuditV042:HunterCastBar_AppliesClipVerdict()
+        local ui = ReadSourceFile('SuperSwingTimer_UI.lua')
+        IsTrue(ui ~= nil, 'UI source readable')
+        if not ui then return end
+        local fnPos = ui:find('local function ApplyHunterCastBarColor', 1, true)
+        IsTrue(fnPos ~= nil, 'ApplyHunterCastBarColor exists')
+        if not fnPos then return end
+        local body = ui:sub(fnPos, fnPos + 2500)
+        local nextFn = body:find('\nlocal function ', 10, true)
+        if nextFn then body = body:sub(1, nextFn) end
+        IsTrue(body:find('ns.ResolveHunterCastBarColor(clipSafe, baseColor)', 1, true) ~= nil,
+            'cast bar paints the resolved clip colour instead of the base colour')
+        local baseWrites = 0
+        for _ in body:gmatch('SetStatusBarColor%(baseColor') do baseWrites = baseWrites + 1 end
+        AreEqual(baseWrites, 0, 'no branch bypasses the clip verdict with a raw base colour')
+
+        local base = { r = 0.1, g = 0.2, b = 0.3, a = 0.4 }
+        local r1, g1, b1, a1 = ns.ResolveHunterCastBarColor(true, base)
+        local r2, g2, b2 = ns.ResolveHunterCastBarColor(false, base)
+        local r3, g3, b3, a3 = ns.ResolveHunterCastBarColor(nil, base)
+        IsTrue(r1 ~= r2 or g1 ~= g2 or b1 ~= b2, 'safe and clipped verdicts stay distinct colours')
+        AreEqual(a1, a3, 'verdict keeps the configured alpha')
+        AreEqual(r3, base.r, 'unknown verdict falls back to the base colour')
+        AreEqual(g3, base.g, 'unknown verdict falls back to the base colour')
+        AreEqual(b3, base.b, 'unknown verdict falls back to the base colour')
+    end
+
+    -- A cancelled cast (movement, /stopcasting) ends in the STOP handler without
+    -- FAILED/INTERRUPTED. If pauseSwingTime survives that, the melee bars pin to
+    -- the pause stamp until combat ends.
+    function AuditV042:SpellcastStop_SettlesSwingPause()
+        local st = ReadSourceFile('SuperSwingTimer_State.lua')
+        IsTrue(st ~= nil, 'State source readable')
+        if not st then return end
+        local fnPos = st:find('local function EndPlayerCast(unit)', 1, true)
+        IsTrue(fnPos ~= nil, 'EndPlayerCast exists')
+        if not fnPos then return end
+        local body = st:sub(fnPos, fnPos + 1400)
+        IsTrue(body:find('if ns.pauseSwingTime then', 1, true) ~= nil,
+            'stop path settles an outstanding swing pause')
+        IsTrue(body:find('ns.AdjustSwingTimesAfterPause(ns.GetAlignedTime())', 1, true) ~= nil,
+            'stop path shifts the swing times by the pause offset')
+
+        local mh = ns.timers.mh
+        local prevPause = ns.pauseSwingTime
+        local prevLast = mh.lastSwing
+        local prevState = mh.state
+        mh.state = 'swinging'
+        mh.lastSwing = 100.0
+        ns.pauseSwingTime = 101.0
+        ns.AdjustSwingTimesAfterPause(103.0)
+        AreEqual(ns.pauseSwingTime, nil, 'settling clears the pause stamp')
+        IsTrue(math.abs(mh.lastSwing - 102.0) < 1e-9, 'MH lastSwing shifts by the pause offset')
+        ns.pauseSwingTime = prevPause
+        mh.lastSwing = prevLast
+        mh.state = prevState
+    end
+
+    -- A parry/dodge-gated attack has no real cooldown, so a HUD swipe on it is
+    -- noise; it belongs where the player sees the proc window.
+    function AuditV042:ProcAbilities_LiveInBuffRowNotHud()
+        local cm = ReadSourceFile('SuperSwingTimer_ClassMods.lua')
+        IsTrue(cm ~= nil, 'ClassMods source readable')
+        if not cm then return end
+        local pin = function(listName, needle, label)
+            local pos = cm:find(listName, 1, true)
+            IsTrue(pos ~= nil, label .. ' tracked list exists')
+            if not pos then return end
+            local stop = cm:find('\n    }', pos, true) or (pos + 6000)
+            IsTrue(cm:sub(pos, stop):find(needle, 1, true) ~= nil, label .. ' lists ' .. needle)
+        end
+        pin('local HUNTER_TRACKED_SPELLS = {', 'name = "Counterattack"', 'Hunter Buff/Proc row')
+        pin('local HUNTER_TRACKED_SPELLS = {', 'name = "Mongoose Bite"', 'Hunter Buff/Proc row')
+        pin('local ROGUE_TRACKED_SPELLS = {', 'name = "Riposte"', 'Rogue Buff/Proc row')
+
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        for _, key in ipairs({ 'overpower', 'mongoose_bite', 'counterattack' }) do
+            IsTrue(cd:find('key = "' .. key .. '"', 1, true) == nil,
+                'CooldownHUD catalog drops proc ability ' .. key)
+        end
+    end
+
+    -- Source pins can pass while the row never paints: drive the real Hunter
+    -- buff renderer with a Counterattack aura and require a live icon.
+    function AuditV042:HunterBuffRow_RendersCounterattack()
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevTime = ns.GetAlignedTime
+        local prevUnitBuff = ns.UnitBuff
+        local prevUpdate = ns.UpdateHunterBuffIcons
+        local prevCount = ns.activeBuffIconCount
+        local prevRangedBar = ns.rangedBar
+        ns.playerClass, ns.classConfig = "HUNTER", ns.CLASS_CONFIG and ns.CLASS_CONFIG.HUNTER
+        ns.GetAlignedTime = function() return 1000.0 end
+        local baseActive, altActive, nameActive
+        local ok = pc(function()
+            -- The Hunter row renders only when its ranged bar exists.
+            ns.rangedBar = ns.rangedBar or CreateFrame("Frame", nil, UIParent)
+            ns._Test.SetupHunter()
+            -- index 1 is the proc; everything else is empty. Each mode covers
+            -- one match path the icon can take: base ID, alt rank ID, name.
+            local mode = "base"
+            ---@type fun(unit: string, index: number): string, string, string, number, string, number, number, string, boolean, string, number
+            ns.UnitBuff = function(_, auraIndex)
+                -- Live expiration: the row computes remaining from the clock.
+                local expires = ns.GetAlignedTime() + 10
+                if auraIndex ~= 1 then
+                    -- Keep every return slot a concrete type: the workspace
+                    -- analyzer infers ns.UnitBuff from this stub, and nil in
+                    -- the duration/expiration slots turns them into number?
+                    -- for every consumer.
+                    return "", "", "", 0, "", 0, 0, "", false, "", 0
+                end
+                if mode == "base" then
+                    return "Counterattack", "", "icon", 0, "", 10, expires, "", false, "", 19306
+                elseif mode == "alt" then
+                    -- Rank 2 ID with a name the base entry does not carry: only
+                    -- altSpellIds can match this.
+                    return "Counterattack Rank 2", "", "icon", 0, "", 10, expires, "", false, "", 20909
+                end
+                -- No spell ID at all, as on clients that omit it: name fallback.
+                return "Counterattack", "", "icon", 0, "", 10, expires, "", false, "", 0
+            end
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            ns.UpdateHunterBuffIcons(1.0)
+            baseActive = ns.activeBuffIconCount
+            mode = "alt"
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            ns.UpdateHunterBuffIcons(1.0)
+            altActive = ns.activeBuffIconCount
+            mode = "name"
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
+            ns.UpdateHunterBuffIcons(1.0)
+            nameActive = ns.activeBuffIconCount
+        end)
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+        ns.GetAlignedTime = prevTime
+        ns.UnitBuff = prevUnitBuff
+        ns.activeBuffIconCount = prevCount
+        ns.rangedBar = prevRangedBar
+        -- Unconditional: a nil prevUpdate must clear the stub, not keep it.
+        ns.UpdateHunterBuffIcons = prevUpdate
+        IsTrue(ok, "Hunter buff render must not error on a Counterattack aura")
+        IsTrue((baseActive or 0) >= 1, "Counterattack base ID must paint an active icon")
+        IsTrue((altActive or 0) >= 1, "Counterattack alt rank ID must paint through altSpellIds")
+        IsTrue((nameActive or 0) >= 1, "Counterattack without a spell ID must paint by name")
+    end
+
+    -- The native containers are capped at 16 frames each; ability candidates
+    -- belong to the buff row only, or they eat the debuff row's budget too.
+    function AuditV042:ForeverCandidates_NotMergedIntoDebuffs()
+        local fv = ReadSourceFile('SuperSwingTimer_Forever.lua')
+        IsTrue(fv ~= nil, 'Forever source readable')
+        if not fv then return end
+        local refs = 0
+        for _ in fv:gmatch('FOREVER_NEW_ABILITY_CANDIDATES') do refs = refs + 1 end
+        AreEqual(refs, 2, 'ability candidates are referenced only by their declaration and the buff-row merge')
+        local buffMerge = fv:find('for class, classList in pairs(ns.FOREVER_BUFF_SPELLS) do', 1, true)
+        IsTrue(buffMerge ~= nil, 'buff list merge block exists')
+        if buffMerge then
+            IsTrue(fv:sub(buffMerge, buffMerge + 400):find('FOREVER_NEW_ABILITY_CANDIDATES', 1, true) ~= nil,
+                'ability candidates still reach the buff container')
+        end
+    end
+
+    -- Secret returns must be gated before any Lua operation runs on them.
+    function AuditV042:CooldownHUD_SecretReadsAreGated()
+        local cd = ReadSourceFile('SuperSwingTimer_CooldownHUD.lua')
+        IsTrue(cd ~= nil, 'CooldownHUD source readable')
+        if not cd then return end
+        IsTrue(cd:find('ns.CanAccessValue(info.isEnabled)', 1, true) ~= nil,
+            'isEnabled is access-checked before its truthiness test')
+        IsTrue(cd:find('ns.CanAccessValue(fetchedChg.isActive)', 1, true) ~= nil,
+            'charge isActive is access-checked like the cooldown one')
+        IsTrue(cd:find('ns.IsSecretValue(name)', 1, true) ~= nil,
+            'a secret spell name never becomes the seenNames table key')
+        local overrideGates = 0
+        for _ in cd:gmatch('ns%.SafeNumber%(ov%)') do overrideGates = overrideGates + 1 end
+        AreEqual(overrideGates, 3, 'every override-spell probe routes through SafeNumber')
+    end
+
+    -- Pooled AuraContainer buttons are re-initialized; entries must be replaced,
+    -- not appended, or the 10 Hz glow tick degrades all session.
+    function AuditV042:ForeverGlowEntries_KeyedByFrame()
+        local fv = ReadSourceFile('SuperSwingTimer_Forever.lua')
+        IsTrue(fv ~= nil, 'Forever source readable')
+        if not fv then return end
+        IsTrue(fv:find('foreverGlowEntries[i].auraFrame == auraFrame', 1, true) ~= nil,
+            'glow entries are looked up by their aura frame')
+        IsTrue(fv:find('foreverGlowEntries[#foreverGlowEntries + 1] = {', 1, true) ~= nil,
+            'a first sighting of a frame still registers an entry')
+        IsTrue(fv:find('entry.overlay = overlay', 1, true) ~= nil,
+            'a recycled frame replaces its overlay instead of stacking a new entry')
+    end
+
+    -- The events check dropped pcall's second return, so errHook=top was unreachable.
+    function AuditV042:Diag_EventsCheckReadsHandler()
+        local dg = ReadSourceFile('SuperSwingTimer_Diag.lua')
+        IsTrue(dg ~= nil, 'Diag source readable')
+        if not dg then return end
+        IsTrue(dg:find('okErr, curErr = pcall(getHandler)', 1, true) ~= nil,
+            'events check keeps the handler pcall returned by geterrorhandler')
+        IsTrue(dg:find('pcall(getHandler) or false, nil', 1, true) == nil,
+            'the discarded-return expression is gone')
+    end
+
+    -- A colour swatch with no frame behind it just confuses the user.
+    function AuditV042:Config_ForeverDebuffSlider_ExactlyOneCopy()
+        local cf = ReadSourceFile('SuperSwingTimer_Config.lua')
+        IsTrue(cf ~= nil, 'Config source readable')
+        if not cf then return end
+        local n = 0
+        for _ in cf:gmatch('Forever Target Debuff Icon Size %(px%)') do n = n + 1 end
+        AreEqual(n, 1, 'exactly one Forever debuff icon size slider (no sizing-tab duplicate)')
+        -- Getter fallbacks must agree with DB_DEFAULTS (fresh installs read them).
+        IsTrue(cf:find('GetDBVal("hunterRangeHelperWidth") or 7', 1, true) ~= nil,
+            'hunterRangeHelperWidth getter fallback matches DB default 7')
+        IsTrue(cf:find('GetDBVal("shamanLightningTrackerGap") or 6', 1, true) ~= nil,
+            'shamanLightningTrackerGap getter fallback matches DB default 6')
+        IsTrue(cf:find('GetDBVal("barBackgroundAlpha") or 0.4', 1, true) ~= nil,
+            'barBackgroundAlpha getter fallback matches DB default 0.4')
+    end
+
+    function AuditV042:Config_NoOrphanRogueEnergySwatch()
+        local cf = ReadSourceFile('SuperSwingTimer_Config.lua')
+        IsTrue(cf ~= nil, 'Config source readable')
+        if not cf then return end
+        IsTrue(cf:find('AddColor("Rogue Energy Bar Fill"', 1, true) == nil,
+            'orphaned Rogue Energy Bar Fill swatch removed')
+        IsTrue(ns.rogueEnergyTotalBar == nil, 'and no rogue energy total bar exists to colour')
     end
 
     local nGroups = 0

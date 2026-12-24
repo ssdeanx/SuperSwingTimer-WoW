@@ -52,6 +52,11 @@ D.installed = false
 D.fallbackSlashRegistered = false
 D.profile = nil
 D._chatAlertCount = 0
+-- Bounded structured trace ring: timestamped events (captures, hook
+-- quarantines, profile start/stop) so an error entry can carry the moments
+-- just before it failed. Append-only; zero cost when nothing is traced.
+D.maxTrace = 300
+D.trace = {}
 
 local COLORS = {
     ok = "|cff44ff44",
@@ -70,6 +75,13 @@ local STATUS_TAG = {
 }
 
 local function now()
+    -- Prefer the addon aligned clock so diag timestamps join to addon event
+    -- times; before Constants loads (or if it fails) fall back to raw clocks.
+    local aligned = ns.GetAlignedTime
+    if type(aligned) == "function" then
+        local ok, value = pcall(aligned)
+        if ok and type(value) == "number" then return value end
+    end
     if GetTime then
         local ok, value = pcall(GetTime)
         if ok and type(value) == "number" then return value end
@@ -148,7 +160,48 @@ local function formatKindTag(kind, useColor)
     return useColor and (COLORS.fail .. "[ERROR]" .. COLORS.reset) or "[ERROR]"
 end
 
-function D.Record(message, stack, source)
+-- Capture versioning for the single-snapshot report cache (see
+-- collectCaptureCounts): bumped on every capture mutation so memoized
+-- counts/results can never serve stale error data. Declared before Record
+-- because Record is where captures happen.
+local captureVersion = 0
+local countsCache = nil
+local countsCacheVersion = -1
+local countsCacheAt = -1
+
+--- Append one event to the trace ring (oldest evicted past D.maxTrace).
+-- @param kind (string) e.g. "error"|"warning"|"taint"|"profile"|"hook"
+-- @param source (string) capture source key
+-- @param message (string) short label
+---@param kind string?
+---@param source string?
+---@param message string?
+function D.Trace(kind, source, message)
+    local ring = D.trace
+    ring[#ring + 1] = {
+        t = now(),
+        kind = tostring(kind or "event"),
+        source = tostring(source or "diag"),
+        message = tostring(message or ""):sub(1, 160),
+    }
+    while #ring > D.maxTrace do
+        table_remove(ring, 1)
+    end
+end
+
+--- Copy of the last n trace entries (for freezing into an error entry).
+local function traceTail(n)
+    local ring = D.trace
+    local out = {}
+    local first = math.max(1, #ring - (n or 8) + 1)
+    for i = first, #ring do
+        local e = ring[i]
+        out[#out + 1] = { t = e.t, kind = e.kind, source = e.source, message = e.message }
+    end
+    return out
+end
+
+local function recordImpl(message, stack, source)
     local text = tostring(message or "unknown error")
     local sig = signatureFor(text, stack)
     local stamp = now()
@@ -168,6 +221,11 @@ function D.Record(message, stack, source)
             end
             D.errorTotal = D.errorTotal + 1
             D.lastErrorAt = stamp
+            captureVersion = captureVersion + 1
+            -- Trace is best-effort: its failure must never drop a capture that
+            -- already landed (D.Record's outer pcall would otherwise swallow
+            -- the throw and report failure for a recorded entry).
+            pcall(D.Trace, kind, sourceKey, firstLine(text))
             return entry
         end
     end
@@ -182,6 +240,7 @@ function D.Record(message, stack, source)
         count = 1,
         firstSeen = stamp,
         lastSeen = stamp,
+        context = traceTail(8),
     }
     table_insert(D.errors, 1, entry)
     while #D.errors > D.maxErrors do
@@ -202,6 +261,8 @@ function D.Record(message, stack, source)
     D.errorTotal = D.errorTotal + 1
     D.errorUnique = D.errorUnique + 1
     D.lastErrorAt = stamp
+    captureVersion = captureVersion + 1
+    pcall(D.Trace, kind, sourceKey, firstLine(text))
     if attributed and not entry.notified then
         entry.notified = true
         D._errorHintShown = true
@@ -228,6 +289,27 @@ end
 --  @param hookName (string|nil) registered hook name, when known
 --  @param err (any) the value thrown by the hook
 --  @return (table) stored entry
+local recordActive = false
+
+--- Guarded capture entry point. A throw inside the capture path must never
+--- propagate into the (possibly foreign) error handler chain.
+---@param message any
+---@param stack string?
+---@param source string?
+---@return table?
+function D.Record(message, stack, source)
+    if recordActive then return nil end
+    recordActive = true
+    local ok, entry = pcall(recordImpl, message, stack, source)
+    recordActive = false
+    if not ok then return nil end
+    ---@cast entry table?
+    return entry
+end
+
+---@param hookName string?
+---@param err any
+---@return table?
 function D.RecordHookFailure(hookName, err)
     local label = hookName and ("update hook [" .. tostring(hookName) .. "]") or "update hook"
     return D.Record(label .. " failed: " .. tostring(err), nil, "hook")
@@ -237,6 +319,8 @@ end
 -- reach the top level without replacing the user's normal error display.
 -- Safe to call more than once; pass forceRewrap=true to re-chain if another
 -- addon replaced seterrorhandler later in load order.
+---@param forceRewrap boolean?
+---@return boolean
 function D.Install(forceRewrap)
     if D.installed and not forceRewrap then return true end
     local getHandler = rawget(_G, "geterrorhandler")
@@ -274,6 +358,7 @@ function D.Install(forceRewrap)
     return true
 end
 
+---@return boolean
 function D.EnsureInstalled()
     local getHandler = rawget(_G, "geterrorhandler")
     if type(getHandler) ~= "function" then return false end
@@ -364,7 +449,24 @@ local function addCheck(id, label, run)
     CHECKS[#CHECKS + 1] = { id = id, label = label, run = run }
 end
 
+-- Single-snapshot reporting: BuildReport/GetSummary/Export previously ran
+-- the full check set and re-walked the error buffer up to 5x per user action
+-- (errors/warnings/taints checks each re-collected counts, then BuildReport
+-- and GetSummary each collected again). Check results themselves are NOT
+-- cached (they embed live state); only the buffer counts are memoized,
+-- bounded by captureVersion + the TTL below.
+local SNAPSHOT_TTL = 0.25
+
 local function collectCaptureCounts()
+    -- Bounded by BOTH version and TTL: version invalidates instantly on any
+    -- capture-path mutation, and the TTL bounds staleness from mutations that
+    -- bypass Record/Clear (direct D.errors edits by other code or tests), so
+    -- counts can never lag indefinitely behind the buffer they summarize.
+    local stamp = now()
+    if countsCache ~= nil and countsCacheVersion == captureVersion
+        and countsCacheAt >= 0 and (stamp - countsCacheAt) >= 0 and (stamp - countsCacheAt) < SNAPSHOT_TTL then
+        return countsCache
+    end
     local c = {
         sstErr = 0, extErr = 0, sstErrSig = 0,
         sstWarn = 0, extWarn = 0, sstWarnSig = 0,
@@ -406,6 +508,9 @@ local function collectCaptureCounts()
     c.totalWarn = c.sstWarn + c.extWarn
     c.totalTaint = c.sstTaint + c.extTaint
     c.totalErr = c.sstErr + c.extErr
+    countsCache = c
+    countsCacheVersion = captureVersion
+    countsCacheAt = stamp
     return c
 end
 
@@ -502,6 +607,11 @@ addCheck("aura", "aura", function()
 
     local path = modern and "C_UnitAuras" or "UnitAura"
     local elapsedMs = nil
+    -- Safe to use the shared debugprofile timer here: this start/stop pair
+    -- wraps only synchronous pcall'd API reads, so no other Lua (hooks or
+    -- foreign addons) can interleave inside the window. The OnUpdate
+    -- dispatcher cross-checks its samples (UI.lua RunHookGuarded) because
+    -- hooks DO run arbitrary code inside their timed windows.
     if modern and type(debugprofilestart) == "function" and type(debugprofilestop) == "function" then
         local ok = pcall(debugprofilestart)
         if ok then
@@ -823,7 +933,10 @@ addCheck("events", "events", function()
         return "fail", "missing " .. table_concat(missing, ", ")
     end
     local getHandler = rawget(_G, "geterrorhandler")
-    local okErr, curErr = type(getHandler) == "function" and pcall(getHandler) or false, nil
+    local okErr, curErr = false, nil
+    if type(getHandler) == "function" then
+        okErr, curErr = pcall(getHandler)
+    end
     local hookState = (okErr and D.wrapper and curErr == D.wrapper) and "top"
         or (D.installed and "chained/overridden" or "unhooked")
     local optEvents = {}
@@ -916,7 +1029,13 @@ addCheck("perf", "perf", function()
     local parts = {}
     if fps then parts[#parts + 1] = string_format("fps %d", math_floor(fps + 0.5)) end
     if memKb then parts[#parts + 1] = string_format("mem %d KB", math_floor(memKb + 0.5)) end
-    if cpuMs then parts[#parts + 1] = string_format("cpu %.2f ms", cpuMs) end
+    if cpuMs and cpuMs > 0 then
+        parts[#parts + 1] = string_format("cpu %.2f ms", cpuMs)
+    elseif type(UpdateAddOnCPUUsage) == "function" and type(GetAddOnCPUUsage) == "function" then
+        -- 0 from GetAddOnCPUUsage means the client has script profiling off:
+        -- unknown, not free. Never present it as a measured zero.
+        parts[#parts + 1] = "cpu unknown (script profiling off)"
+    end
     if #parts == 0 then return "skip", "performance APIs unavailable" end
     return "ok", table_concat(parts, " | ")
 end)
@@ -1002,6 +1121,11 @@ addCheck("taints", "taints", function()
 end)
 
 local function runChecks()
+    -- Deliberately NOT cached across calls: check results embed live state
+    -- (timers, casting, combat, target, profiling) that changes with no
+    -- capture in between. Within one user action the counts memo above still
+    -- dedupes the buffer walks; re-running checks per report is the honest
+    -- cost of a current answer.
     local results = {}
     for _, check in ipairs(CHECKS) do
         local ok, status, detail = pcall(check.run)
@@ -1059,6 +1183,17 @@ local function summaryLine(results, counts)
         local loop = string_match(render.detail, "loop (%S+)") or "?"
         parts[#parts + 1] = "loop " .. loop
     end
+    local worst = {}
+    for _, check in ipairs(results) do
+        if check.status == "fail" then
+            worst[#worst + 1] = check.id
+        elseif check.status == "warn" then
+            worst[#worst + 1] = check.id .. "?"
+        end
+    end
+    if #worst > 0 then
+        parts[#parts + 1] = "worst: " .. table_concat(worst, ",")
+    end
     return table_concat(parts, "  |  ")
 end
 
@@ -1088,6 +1223,31 @@ end
 --- Build the diagnostic report as text.
 -- @param mode (string|nil) "compact" | "full" | "errors"
 -- @return (string) report text, (table) lines
+local function formatTraceLine(e)
+    local age = math.max(0, now() - (tonumber(e.t) or 0))
+    local ageText = age < 60 and string_format("%.0fs ago", age)
+        or string_format("%.0fm ago", age / 60)
+    return string_format("%s [%s] %s (%s)", tostring(e.kind), tostring(e.source), tostring(e.message), ageText)
+end
+
+--- Print the trace ring tail (oldest first). Default 20 entries.
+---@param n integer?
+function D.RunTrace(n)
+    n = tonumber(n) or 20
+    if n < 1 then n = 20 end
+    if n > D.maxTrace then n = D.maxTrace end
+    D.Print(string_format("trace (%d/%d)", math.min(n, #D.trace), #D.trace))
+    local ring = D.trace
+    for i = math.max(1, #ring - n + 1), #ring do
+        print("  " .. formatTraceLine(ring[i]))
+    end
+    if #ring == 0 then
+        print("  " .. COLORS.info .. "trace empty" .. COLORS.reset)
+    end
+end
+
+---@param mode string?
+---@return string report, string[] lines
 function D.BuildReport(mode)
     mode = mode or "compact"
     local results = runChecks()
@@ -1108,6 +1268,12 @@ function D.BuildReport(mode)
         else
             for _, entry in ipairs(D.errors) do
                 push(errorLine(entry, true) .. " [src=" .. tostring(entry.source or "lua") .. "]")
+                if entry.context and #entry.context > 0 then
+                    push("    " .. COLORS.info .. "before:" .. COLORS.reset)
+                    for _, ce in ipairs(entry.context) do
+                        push("      " .. formatTraceLine(ce))
+                    end
+                end
                 if entry.stack and entry.stack ~= "" then
                     for stackLine in tostring(entry.stack):gmatch("[^\n]+") do
                         push("    " .. COLORS.info .. stackLine .. COLORS.reset)
@@ -1174,15 +1340,29 @@ function D.BuildReport(mode)
             #D.errors, D.maxErrors, tostring(ns.DB_CURRENT_VERSION or "?"), profState) .. COLORS.reset)
     end
 
-    push(COLORS.info .. "/sst diag full | errors | export | clear | test | profile [sec] | ui" .. COLORS.reset)
+    if mode == "full" then
+        push(COLORS.accent .. string_format("--- Trace (last %d/%d) ---", math.min(10, #D.trace), #D.trace) .. COLORS.reset)
+        local ring = D.trace
+        for i = math.max(1, #ring - 9), #ring do
+            push("  " .. formatTraceLine(ring[i]))
+        end
+        if #ring == 0 then
+            push("  " .. COLORS.info .. "trace empty" .. COLORS.reset)
+        end
+    end
+
+    push(COLORS.info .. "/sst diag full | errors | export | clear | test | profile [sec] | trace [n] | ui" .. COLORS.reset)
     return table_concat(lines, "\n"), lines
 end
 
+---@param message any
 function D.Print(message)
     print(COLORS.accent .. "SST|r " .. tostring(message))
 end
 
+---@param mode string?
 function D.Run(mode)
+    if D.EnsureInstalled then pcall(D.EnsureInstalled) end
     local text = D.BuildReport(mode)
     print(text)
 end
@@ -1196,12 +1376,16 @@ function D.Clear()
     D._chatAlertCount = 0
     D._loadReported = nil
     D._activeErrorMessage = nil
+    D.trace = {}
+    captureVersion = captureVersion + 1
 end
 
 --- Strip WoW color escape sequences so diagnostic reports paste cleanly
 --  into Markdown, GitHub issues, or Discord.
 --  @param text (string)
 --  @return (string)
+---@param text string?
+---@return string
 function D.StripColors(text)
     if type(text) ~= "string" then
         return tostring(text or "")
@@ -1212,7 +1396,9 @@ end
 
 --- Summarize live diagnostic checks and captured errors for the Dashboard UI.
 --  @return (table) summary with status ("ok"|"warn"|"fail"), counts, and results
+---@return table
 function D.GetSummary()
+    if D.EnsureInstalled then pcall(D.EnsureInstalled) end
     local results = runChecks()
     local okCount, warnCount, failCount, skipCount = countCheckStatuses(results)
     local c = collectCaptureCounts()
@@ -1249,6 +1435,7 @@ end
 
 --- Build a plain-text Markdown diagnostic report with WoW color codes removed.
 --  @return (string)
+---@return string
 function D.BuildMarkdownExport()
     local full = D.StripColors(D.BuildReport("full"))
     local errs = D.StripColors(D.BuildReport("errors"))
@@ -1258,6 +1445,7 @@ end
 -- ============================================================
 -- Self-test probes
 -- ============================================================
+---@return integer passed, integer failed, string report
 function D.RunTests()
     local probes = {
         {
@@ -1333,6 +1521,7 @@ end
 -- ============================================================
 -- Export (copyable EditBox; no file I/O)
 -- ============================================================
+---@param text string
 function D.ShowExport(text)
     if type(CreateFrame) ~= "function" or not UIParent then
         print(text)
@@ -1402,6 +1591,7 @@ end
 -- ============================================================
 local PROFILE_DEFAULT_SECONDS = 10
 
+---@param seconds number?
 function D.StartProfile(seconds)
     seconds = tonumber(seconds) or PROFILE_DEFAULT_SECONDS
     if seconds <= 0 then seconds = PROFILE_DEFAULT_SECONDS end
@@ -1414,6 +1604,7 @@ function D.StartProfile(seconds)
         frames = 0,
         hooks = {},
     }
+    D.Trace("profile", "diag", "profile start " .. tostring(seconds) .. "s")
     D.Print(string_format("profiling for %ds... type /sst diag profile again to stop early",
         math_floor(seconds + 0.5)))
     -- Guarantee the profile ends even when the render loop is idle and
@@ -1435,15 +1626,33 @@ function D.StopProfile()
     profile.active = false
 
     local rows = {}
+    local skippedRows = {}
     for index, stats in pairs(profile.hooks) do
-        if stats.count > 0 then
-            rows[#rows + 1] = {
+        if stats.count > 0 or (stats.skipped or 0) > 0 then
+            local name = stats.name
+            if not name or name == "" then
+                -- The dispatcher keys samples by hook INDEX; names are keyed
+                -- by hook FUNCTION. Resolve the name at report time so a
+                -- late-named hook still prints its label instead of hook#N.
+                local hooks = ns.OnUpdateHooks
+                local hookFn = type(hooks) == "table" and hooks[index] or nil
+                local byFn = hookFn and ns.OnUpdateHookNames and ns.OnUpdateHookNames[hookFn] or nil
+                name = byFn or ("hook#" .. tostring(index))
+            end
+            local row = {
                 index = index,
-                name = stats.name or ("hook#" .. tostring(index)),
+                name = name,
                 total = stats.total,
                 count = stats.count,
                 max = stats.max,
+                skipped = stats.skipped or 0,
             }
+            if stats.count > 0 then
+                rows[#rows + 1] = row
+            else
+                -- Never sampled (skipped every frame): still report it.
+                skippedRows[#skippedRows + 1] = row
+            end
         end
     end
     table.sort(rows, function(a, b) return a.total > b.total end)
@@ -1451,45 +1660,103 @@ function D.StopProfile()
     local totalMs = 0
     for _, row in ipairs(rows) do totalMs = totalMs + row.total end
 
-    D.Print(string_format("profile %.1fs | %d frames | %.2f ms total",
-        profile.seconds, profile.frames, totalMs))
-    for index = 1, math.min(#rows, 6) do
+    -- Actual elapsed window (TickProfile may stop early, C_Timer may stop
+    -- late): derive it from the stamps so per-second rates are honest.
+    local elapsed = tonumber(profile.seconds) or 0
+    if type(profile.startedAt) == "number" and profile.endedAt == nil then
+        profile.endedAt = now()
+    end
+    if type(profile.startedAt) == "number" and type(profile.endedAt) == "number" then
+        local span = profile.endedAt - profile.startedAt
+        if span > 0 then elapsed = span end
+    end
+    if elapsed <= 0 then elapsed = 1 end
+
+    D.Trace("profile", "diag", "profile stop " .. tostring(profile.frames) .. " frames")
+    D.Print(string_format("profile %.1fs | %d frames | %.2f ms total | %.2f ms/s",
+        elapsed, profile.frames, totalMs, totalMs / elapsed))
+    for index = 1, math.min(#rows, 8) do
         local row = rows[index]
         local share = totalMs > 0 and (row.total / totalMs * 100) or 0
-        print(string_format("  %-10s %6.3f ms/frame  %5.1f%%  max %.3f",
-            row.name:sub(1, 10), row.total / row.count, share, row.max))
+        local perSec = row.total / elapsed
+        local avg = row.count > 0 and (row.total / row.count) or 0
+        -- Share of the frame budget (16.67ms @60fps): the number that
+        -- actually matters for "is this hook expensive?".
+        local budgetPct = row.total / (elapsed * 1000) * 100
+        local line = string_format("  %-14s %6.3f ms/call %5.1f%% tot | %5.2f ms/s (%4.1f%% budget) max %.3f",
+            tostring(row.name):sub(1, 14), avg, share, perSec, budgetPct, row.max)
+        if row.skipped and row.skipped > 0 then
+            line = line .. string_format(" | %d skipped", row.skipped)
+        end
+        print(line)
     end
-    if #rows == 0 then
+    for _, row in ipairs(skippedRows) do
+        print(string_format("  %-14s %d skipped (never sampled)",
+            tostring(row.name):sub(1, 14), row.skipped))
+    end
+    if #rows == 0 and #skippedRows == 0 then
         print("  " .. STATUS_TAG.info .. " no samples captured")
+    end
+    if profile.frames == 0 then
+        print("  " .. COLORS.warn .. "warning: 0 frames ticked — profile ran while the render loop was idle/blocked; swing a target and retry" .. COLORS.reset)
     end
     print("  " .. COLORS.info .. "tip: run /sst diag profile while actively swinging" .. COLORS.reset)
 end
 
+---@param index integer
+---@param ms number
+---@param name string?
 function D.RecordHookTime(index, ms, name)
     local profile = D.profile
     if not profile or not profile.active then return end
+    if type(index) ~= "number" then return end
+    ms = tonumber(ms)
+    if ms == nil or ms < 0 then return end
     local stats = profile.hooks[index]
     if not stats then
-        stats = { total = 0, count = 0, max = 0, name = name }
+        stats = { total = 0, count = 0, max = 0, name = name, skipped = 0 }
         profile.hooks[index] = stats
     end
-    if name and not stats.name then stats.name = name end
+    if name and name ~= "" and not stats.name then stats.name = name end
     stats.total = stats.total + ms
     stats.count = stats.count + 1
     if ms > stats.max then stats.max = ms end
 end
 
+--- Record one frame where a hook was NOT sampled (e.g. quarantined by the
+--- dispatcher guard). Kept separate from timing samples so a quarantined
+--- hook shows up in the report as "skipped" instead of vanishing silently.
+---@param index integer
+---@param name string?
+function D.RecordHookSkipped(index, name)
+    local profile = D.profile
+    if not profile or not profile.active then return end
+    if type(index) ~= "number" then return end
+    local stats = profile.hooks[index]
+    if not stats then
+        stats = { total = 0, count = 0, max = 0, name = name, skipped = 0 }
+        profile.hooks[index] = stats
+    end
+    if name and name ~= "" and not stats.name then stats.name = name end
+    stats.skipped = (stats.skipped or 0) + 1
+end
+
+---@return boolean
 function D.TickProfile()
     local profile = D.profile
     if not profile or not profile.active then return false end
     profile.frames = profile.frames + 1
+    -- Stamp the actual stop time so StopProfile's elapsed span is honest
+    -- (TickProfile fires per render frame; C_Timer may fire late).
     if now() >= profile.endsAt then
+        profile.endedAt = now()
         D.StopProfile()
         return false
     end
     return true
 end
 
+---@param seconds number?
 function D.ToggleProfile(seconds)
     if D.profile and D.profile.active then
         D.StopProfile()
@@ -1525,6 +1792,10 @@ local function handleSlashInner(text)
         D.Print("error buffer cleared.")
     elseif sub == "test" then
         D.RunTests()
+    elseif sub == "trace" then
+        D.RunTrace()
+    elseif string_match(sub, "^trace%s+%d+$") then
+        D.RunTrace(tonumber(string_match(sub, "(%d+)")))
     elseif sub == "profile" then
         D.ToggleProfile()
     elseif string_match(sub, "^profile%s+%d+$") then
@@ -1537,15 +1808,17 @@ local function handleSlashInner(text)
             D.Run("full")
         end
     elseif sub == "help" then
-        D.Print("/sst diag [full|errors|export|clear|test|profile [sec]|ui]")
+        D.Print("/sst diag [full|errors|export|clear|test|profile [sec]|trace [n]|ui]")
     else
-        D.Print("usage: /sst diag [full|errors|export|clear|test|profile [sec]|ui]")
+        D.Print("usage: /sst diag [full|errors|export|clear|test|profile [sec]|trace [n]|ui]")
     end
     return true
 end
 
 --- Handle the "diag" branch of the /sst command.
 -- Returns true when the message was consumed.
+---@param message string?
+---@return boolean
 function D.HandleSlash(message)
     local ok, handled = pcall(handleSlashInner, message)
     if not ok then

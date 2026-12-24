@@ -5,32 +5,32 @@
 ## Overview & Addon Identity
 
 - **Name**: SuperSwingTimer
-- **Current Version**: `v0.4.2` (DB schema migration `v75`)
+- **Current Version**: `v0.4.5` (DB schema migration `v76`)
 - **Author**: AcidBomb
 - **Target Clients**: Classic Era / SoD (`11509`), TBC Anniversary (`20506`), Titanforge WotLK (`38002`), and WoW Forever (`16001`).
-- **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/trap bars, spell-weaving assistance, centered Class Cooldowns HUD, native Forever aura rows, and Obsidian Studio `800×1100` settings dashboard.
+- **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/trap bars, spell-weaving assistance, centered Class Cooldowns HUD, native Forever aura rows, and Obsidian Studio `1080×760` settings dashboard.
 
 ## Core File Index (16 Files)
 
 | File | Role |
 | :--- | :--- |
 | [SuperSwingTimer.toc](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.toc) | TOC metadata, four-interface support, file load order. |
-| [SuperSwingTimer_Diag.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Diag.lua) | Diagnostics console, error/warning/taint capture, `/sst diag`, profiler. |
-| [SuperSwingTimer_Constants.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Constants.lua) | Client family detection, secret-value guards, colors, dimensions, sound IDs, DB defaults. |
+| [SuperSwingTimer_Diag.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Diag.lua) | Diagnostics console: capture counts memoized (0.25s TTL, capture-version invalidated) while checks run fresh per report, re-entrancy-guarded capture with lazy handler re-chain, 300-entry trace ring with pre-error context (`/sst diag trace`), per-hook profiler with precise-clock timer cross-check. Loads first; stays load-independent. |
+| [SuperSwingTimer_Constants.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Constants.lua) | Client family detection, secret-value guards (`---@secret-guard` annotated), colors, dimensions, sound IDs, DB defaults (schema `v76`). |
 | [Media/SuperSwingTimer_Media.lua](file:///home/sam/SuperSwingTimer-WoW/Media/SuperSwingTimer_Media.lua) | Status bar, spark, logo, and border texture registrations. |
 | [SuperSwingTimer_Glow.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Glow.lua) | `LibCustomGlow` wrapper and icon/bar glow helpers. |
-| [SuperSwingTimer_State.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_State.lua) | Swing timer state machine (MH, OH, Ranged), `PLAYER_SWING` + `UNIT_COMBAT` sync, pause/resume, `HasActiveTimers`. |
+| [SuperSwingTimer_State.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_State.lua) | Swing timer state machine (MH, OH, Ranged), `PLAYER_SWING` + `UNIT_COMBAT` sync, pause/resume, `HasActiveTimers`. Typed public surface (`---@param/@return`); handlers accept secret payloads as `any` and scrub inside. |
 | [SuperSwingTimer_Weaving.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Weaving.lua) | Shaman spell-weaving calculations, live cast/haste/Maelstrom scaling, clip detection. |
 | [SuperSwingTimer_Hooks.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Hooks.lua) | Combat log and spellcast event routing, swing resets, auto-shot gating. |
 | [SuperSwingTimer_UI.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_UI.lua) | Primary swing bars, Hunter 15px Auto Shot cast bar, spark position, Move Mode, scaling. |
 | [SuperSwingTimer_ClassMods.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_ClassMods.lua) | Class modules, unified 14px power bar, debuff bars, Hunter 2-slot Armed Trap Bar & deadzone cue, buff icons. |
 | [SuperSwingTimer_CooldownHUD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_CooldownHUD.lua) | Centered dynamic Class Cooldowns HUD, 5s ready glow, reactive `C_SpellActivationOverlay` proc glow, secret-safe DurationObject path. |
-| [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `800×1100` 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
-| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, DB migrations (`v75`), event registration and dispatch. |
+| [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `1080×760` 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
+| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, DB migrations (`v76`), event registration and dispatch. |
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |
 | [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/stance rows, 5s curve glow, Cheetah/Pack warning, Maelstrom & Slam rules. |
 | [SuperSwingTimer_Tests.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Tests.lua) | Headless-suite test cases loaded by `run_tests.lua` (not loaded by production TOC). |
-| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**310 tests**). |
+| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**341 tests**). |
 
 ## Key Architectural Decisions
 
@@ -48,6 +48,18 @@
    - Live cast duration dynamically resolved via `GetSpellInfo(spellId)`.
    - Real-time scaling from active haste buffs and SoD Maelstrom Weapon (20%/stack, instant at 5 stacks).
    - Over-bar spark overlay visible only while casting; Shaman blue if safe, bright red if clipped.
+5. **Shared Player-Aura Snapshot** (`SuperSwingTimer_ClassMods.lua`, since v0.4.5):
+   - `ns.IteratePlayerAuras` builds one helpful-aura scan per 0.05s TTL (40 preallocated slots), rebuilt once on backwards clock jumps, invalidated eagerly on `UNIT_AURA(player)`; secret mode returns nil and every consumer gates its direct-scan fallback on `IsPlayerAuraDataSecret()`.
+   - All tracked-icon getters match against it (`GetTrackedSpellRemaining` + 10 migrated consumers); Lightning Shield charge count comes from the same scan.
+   - Trap spellbook probes cached 1s (`ns.InvalidateTrapKnownCache` on spellbook-affecting events); a throwing probe or a failed spellbook lookup leaves the result uncached while the candidate loop still checks later IDs (e.g. 13813 after 13795).
+6. **Diagnostics Capture-Count Memo + Trace** (`SuperSwingTimer_Diag.lua`):
+   - `collectCaptureCounts` is memoized (0.25s TTL, invalidated by `captureVersion` on every capture); `runChecks` is NOT cached and each `BuildReport` (including both calls from `D.Export`) runs fresh checks against live state.
+   - 300-entry trace ring; new captures freeze the prior 8 entries as `context`; `/sst diag trace [n]`; `worst:` summary line; perf CPU reads `unknown (script profiling off)` instead of a fake zero.
+   - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. The tamper test advances the mock precise clock with the burn: a slow hook with synchronized clocks records, a hook that resets mid-run skips. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
+7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
+   - Spark width/height settings are UNSCALED base pixels in the DB (v76); every application site scales via `ns.Scale()` and clamps height to the bar. Stored values never scale.
+8. **Type Coverage Gate** (`wowlua_ls`, since 2026-12-24):
+   - Public `ns.*` surface annotated (`---@param/@return`, tuple-union aura returns, `---@secret-guard`); `missing-param/return-annotation` held at 0, coverage 69.0%, errors 0. Per-file `evaluate` for the loop, one workspace `check .` as the final gate.
 
 ## Topic References
 

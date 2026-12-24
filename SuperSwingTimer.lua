@@ -3,7 +3,10 @@ local CreateFrame = rawget(_G, "CreateFrame")
 local UIParent = rawget(_G, "UIParent")
 local SlashCmdList = rawget(_G, "SlashCmdList")
 local UnitClass = rawget(_G, "UnitClass")
-local strtrim = rawget(_G, "strtrim") or function (s) return s and s:match("^%s*(.-)%s*$") or "" end
+---@param s string?
+---@return string
+local strtrimFallback = function(s) return s and s:match("^%s*(.-)%s*$") or "" end
+local strtrim = rawget(_G, "strtrim") or strtrimFallback
 local GetShapeshiftForm = rawget(_G, "GetShapeshiftForm")
 local InCombatLockdown = rawget(_G, "InCombatLockdown")
 
@@ -1425,6 +1428,42 @@ local function MigrateDB(targetDb)
                     db.showBarEntryFade = false
                 end
             end
+        },
+        {
+            version = 76,
+            apply = function (db)
+                -- v0.4.5: swing/weave sparks default to the always-available
+                -- Blizzard WHITE8X8 texture. Unset widths seed to 4px and
+                -- unset heights seed to the profile's bar height
+                -- (full-height spark); explicit choices are preserved
+                -- (an explicit width of 3 equals the old default and may
+                -- be deliberate). Texture moves only from nil/legacy.
+                -- Heights/widths here are UNSCALED settings: GetSparkHeight
+                -- returns this value; every application site (CreateBar,
+                -- CreateOHBar, ApplySparkSettings, ApplyBarSize resize)
+                -- scales it via ns.Scale() and ClampSparkHeightForBar then
+                -- caps it at each bar's drawn height (MH full, OH/hunter-cast shorter).
+                local legacySpark = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_FullWhite"
+                if db.sparkTexture == nil or db.sparkTexture == legacySpark then
+                    db.sparkTexture = "Interface\\Buttons\\WHITE8X8"
+                end
+                if db.weaveSparkTexture == nil or db.weaveSparkTexture == legacySpark then
+                    db.weaveSparkTexture = "Interface\\Buttons\\WHITE8X8"
+                end
+                if db.sparkWidth == nil then
+                    db.sparkWidth = 4
+                end
+                if db.weaveSparkWidth == nil then
+                    db.weaveSparkWidth = 4
+                end
+                local sparkFullHeight = db.barHeight or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barHeight) or 15
+                if db.sparkHeight == nil then
+                    db.sparkHeight = sparkFullHeight
+                end
+                if db.weaveSparkHeight == nil then
+                    db.weaveSparkHeight = sparkFullHeight
+                end
+            end
         }
     }
 
@@ -1445,7 +1484,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 75
+ns.DB_CURRENT_VERSION = 76
 
 -- ============================================================
 -- Initialization
@@ -1488,7 +1527,7 @@ local function OnAddonLoaded()
         class = ns.SafeString(unitClassBase("player"))
     end
     ns.playerClass = class
-    ns.classConfig = ns.CLASS_CONFIG[class] or { ranged = false, melee = false, dualWield = false }
+    ns.classConfig = (class ~= nil and ns.CLASS_CONFIG[class]) or { ranged = false, melee = false, dualWield = false }
     if ns.InitWeaving then
         ns.InitWeaving()
     end
@@ -1605,7 +1644,7 @@ RegisterSlashCommands = function ()
         elseif msg == "help" then
             print("|cff00ccffSuper Swing Timer (/sst):|r")
             print("  |cff888888Aliases: /sst, /stt, /super, /superswingtimer, /swang|r")
-            print("  |cff00ff00/sst|r - Open/close settings dashboard (800x1100)")
+            print("  |cff00ff00/sst|r - Open/close settings dashboard (1080x760)")
             print("  |cff00ff00/sst <tab>|r - Open tab (general, sizing, visuals, colors, class, cooldowns, forever, diagnostics)")
             print("  |cff00ff00/sst move|r or |cff00ff00/sst unlock|r - Unlock bars and show reposition anchors")
             print("  |cff00ff00/sst lock|r - Lock bars in current position")
@@ -1754,6 +1793,7 @@ end
 
 local isUpdateLoopEnabled = nil
 
+---@param enabled boolean
 function ns.SetUpdateEnabled(enabled)
     local desired = enabled == true
     if desired == isUpdateLoopEnabled then
@@ -1998,6 +2038,7 @@ frame:SetScript("OnEvent", function (_, event, ...)
         end
         if unit == "player" then
             ns.SanityCheckTimers()
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
             if ns.playerClass == "SHAMAN" and ns.UpdateLightningShieldVisual then
                 ns.UpdateLightningShieldVisual()
             end
@@ -2190,6 +2231,12 @@ frame:SetScript("OnEvent", function (_, event, ...)
         or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "RUNE_UPDATED" then
         if event == "SPELLS_CHANGED" and ns.playerClass == "SHAMAN" and ns.RebuildWeaveSpellCatalog then
             ns.RebuildWeaveSpellCatalog()
+        end
+        -- Every event in this branch can change which trap ranks are known
+        -- (learned spells, level-ups, talent swaps, rune changes), so clear
+        -- the cached spellbook answer for all of them, not just SPELLS_CHANGED.
+        if ns.InvalidateTrapKnownCache then
+            ns.InvalidateTrapKnownCache()
         end
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)

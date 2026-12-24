@@ -11,6 +11,7 @@ local BackdropTemplateMixin = rawget(_G, "BackdropTemplateMixin")
 local UISpecialFrames = rawget(_G, "UISpecialFrames")
 local debugprofilestart = rawget(_G, "debugprofilestart")
 local debugprofilestop = rawget(_G, "debugprofilestop")
+local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
 
 local function GetSparkBlendMode()
     -- Keep the main swing spark color-preserving so a white/manual spark does
@@ -276,6 +277,8 @@ local function CreateOverlayFrame(parent)
     return overlayFrame
 end
 
+---@param frame table?
+---@return table?
 function ns.GetOverlayFrame(frame)
     if frame and frame.overlayFrame then
         return frame.overlayFrame
@@ -399,10 +402,14 @@ local function RestoreBarDefaultLabel(bar)
     SetBarLabelText(bar, text, text ~= "")
 end
 
+---@param bar table?
+---@param text any # secret text passes through to SetText (AllowedWhenTainted)
+---@param shown boolean?
 function ns.SetBarLabelText(bar, text, shown)
     SetBarLabelText(bar, text, shown)
 end
 
+---@param bar table?
 function ns.RestoreBarDefaultLabel(bar)
     RestoreBarDefaultLabel(bar)
 end
@@ -642,8 +649,11 @@ local function CreateBar(frameName, width, height)
         sparkTexture:SetDrawLayer(ns.GetSparkTextureLayer())
     end
     sparkTexture:SetBlendMode(GetSparkBlendMode())
-    sparkTexture:SetWidth(ns.GetSparkWidth())
-    local sparkHeight = ClampSparkHeightForBar(f, ns.GetSparkHeight())
+    -- Scaled like ApplyBarSize's resize path: settings are unscaled base
+    -- pixels, every application site scales identically or the spark size
+    -- depends on which path ran last.
+    sparkTexture:SetWidth(ns.Scale(ns.GetSparkWidth()))
+    local sparkHeight = ClampSparkHeightForBar(f, ns.Scale(ns.GetSparkHeight()))
     sparkTexture:SetHeight(sparkHeight)
     local sparkColor = ns.GetSparkColor() or ns.DB_DEFAULTS.sparkColor
     if sparkColor then
@@ -874,7 +884,7 @@ local function CreateOHBar()
     f:SetMinMaxValues(0, 1)
     f:SetSize(offHandWidth, offHandHeight)
     if f.sparkTexture then
-        f.sparkTexture:SetHeight(ClampSparkHeightForBar(f, ns.GetSparkHeight()))
+        f.sparkTexture:SetHeight(ClampSparkHeightForBar(f, ns.Scale(ns.GetSparkHeight())))
     end
     -- Anchor OH below MH with 2px gap
     f:ClearAllPoints()
@@ -963,6 +973,9 @@ ns.UpdateCastZoneVisual = UpdateCastZoneVisual
 --  @return (number) g
 --  @return (number) b
 --  @return (number) a
+---@param clipSafe boolean?
+---@param baseColor SSTColor?
+---@return number r, number g, number b, number a
 function ns.ResolveHunterCastBarColor(clipSafe, baseColor)
     local base = type(baseColor) == "table" and baseColor or {}
     local alpha = base.a ~= nil and base.a or 1
@@ -987,7 +1000,6 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
     -- Use the dedicated hunter cast bar color, not the ranged bar fill color
     -- This allows users to set the cast bar color independently from the ranged bar
     local baseColor = (ns.GetBarColor and ns.GetBarColor("hunterCastBar")) or { r = 0.35, g = 0.65, b = 0.95, a = 1 }
-    local alpha = baseColor.a ~= nil and baseColor.a or 1
     local clipSafe = nil
     if spellId and remainingCastTime and remainingCastTime > 0 then
         local isSpellEligible = (ns.IsHunterActualCastSpell and ns.IsHunterActualCastSpell(spellId))
@@ -1004,13 +1016,15 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
                 -- TBC hunter clip behavior for both spell types.
                 local gracePeriod = isMultiShot and 0 or (ns.STEADY_SHOT_GRACE or 0.5)
                 clipSafe = remainingCastTime <= math.max(timeUntilNextShot + gracePeriod - safetyBuffer, 0)
-                f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
+                local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+                f:SetStatusBarColor(r, g, b, a)
                 return clipSafe
             end
         end
     end
 
-    f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, alpha)
+    local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+    f:SetStatusBarColor(r, g, b, a)
     return clipSafe
 end
 
@@ -1397,6 +1411,10 @@ end
 ns.ForEachSwingBar = ForEachSwingBar
 
 -- ============================================================
+-- Forward-declared: move-mode group-lock restore is defined with the move
+-- mode functions below, but ApplyLockBars / ApplyVisibility call it too.
+local RestoreMoveModeGroupLocks
+
 --- Lock or unlock all draggable bars. When locked, bars are
 --  mouse-disabled to prevent accidental drag or camera interference.
 --  During combat, bars are force-disabled regardless of lock state.
@@ -1407,11 +1425,18 @@ function ns.ApplyLockBars()
         if locked and ns.isMoveModeActive then
             ns.isMoveModeActive = false
             ns.barTestActive = false
+            RestoreMoveModeGroupLocks()
         end
         if ns.moveHUD and ns.moveHUD.Hide then
             ns.moveHUD:Hide()
         end
         HideAllDragOverlays()
+    elseif ns.isMoveModeActive and ns.SetCooldownHUDMoveOverlay then
+        -- Move mode keeps the HUD handles up even when the HUD itself is
+        -- hidden in the current context (showCooldownHud off, no visible
+        -- buttons), since the unlock exists to let the user drag them.
+        -- Only in move mode: a plain unlock must not leave a stale handle.
+        ns.SetCooldownHUDMoveOverlay(true)
     end
     ForEachSwingBar(function(bar)
         local isHunterMH = (ns.playerClass == "HUNTER" and bar == ns.mhBar)
@@ -1435,6 +1460,9 @@ function ns.ApplyLockBars()
     end
     if ns.UpdateUtilityIcons then
         ns.UpdateUtilityIcons(0)
+    end
+    if ns.SyncUtilityGroupMoveState then
+        ns.SyncUtilityGroupMoveState()
     end
     if ns.RefreshConfigLockControls then
         ns.RefreshConfigLockControls()
@@ -1658,10 +1686,34 @@ local function EnsureMoveHUD()
     return f
 end
 
+-- Groups move mode itself unlocked, restored to their prior locks on stop so
+-- a deliberate per-group unlock (or lock) is never overwritten by moving.
+local moveModePriorGroupLocks
+
+--- End any move-mode group session: re-lock the groups move mode unlocked,
+--  restore groups that were already unlocked before it started, and keep
+--  groups the user toggled while inside move mode at their chosen value.
+--  Every exit path (StopMoveMode, ApplyLockBars, ApplyVisibility, combat)
+--  must go through here so locks never leak out of a cancelled move mode.
+RestoreMoveModeGroupLocks = function()
+    if not moveModePriorGroupLocks then return end
+    if ns.SetMoveModeGroupLockChoice then
+        ns.SetMoveModeGroupLockChoice(moveModePriorGroupLocks, ns.MoveModeGroupLockChoices and ns.MoveModeGroupLockChoices())
+    else
+        if ns.SetAllHudGroupsLocked then ns.SetAllHudGroupsLocked(true) end
+        if ns.RestoreUnlockedHudGroups then ns.RestoreUnlockedHudGroups(moveModePriorGroupLocks) end
+    end
+    moveModePriorGroupLocks = nil
+end
+
 function ns.StartMoveMode()
     local db = SuperSwingTimerDB or {}
     SuperSwingTimerDB = db
     db.lockBars = false
+    if not ns.isMoveModeActive then
+        moveModePriorGroupLocks = (ns.SnapshotUnlockedHudGroups and ns.SnapshotUnlockedHudGroups()) or {}
+    end
+    if ns.SetAllHudGroupsLocked then ns.SetAllHudGroupsLocked(false) end
     ns.isMoveModeActive = true
     ns.barTestActive = true
     if ns.ShowBarPreview then
@@ -1703,6 +1755,7 @@ function ns.StopMoveMode()
         SuperSwingTimerDB = {}
     end
     SuperSwingTimerDB.lockBars = true
+    RestoreMoveModeGroupLocks()
     ns.isMoveModeActive = false
     ns.barTestActive = false
 
@@ -2164,6 +2217,8 @@ end
 --  @param height (number) Base bar height before scale
 --  @return (nil)
 --  @see ns.Scale, ns.GetGlobalScale
+---@param width number
+---@param height number
 function ns.ApplyBarSize(width, height)
     local scaledWidth = ns.Scale(width)
     local scaledHeight = ns.Scale(height)
@@ -2248,6 +2303,7 @@ function ns.ApplyBarSize(width, height)
     end
 end
 
+---@param borderSize number?
 function ns.ApplyBarBorderSize(borderSize)
     borderSize = math.floor(tonumber(borderSize) or ns.DB_DEFAULTS.barBorderSize or 1)
     if borderSize < 0 then
@@ -2290,6 +2346,8 @@ function ns.ApplyBarBorderSize(borderSize)
     end
 end
 
+---@param texturePath string?
+---@param layer string?
 function ns.ApplyBarTexture(texturePath, layer)
     if not texturePath or texturePath == "" then
         texturePath = ns.DB_DEFAULTS.barTexture
@@ -2328,6 +2386,8 @@ function ns.ApplyBarTexture(texturePath, layer)
     end
 end
 
+---@param texturePath string?
+---@param layer string?
 function ns.ApplyRangedBarTexture(texturePath, layer)
     if not texturePath or texturePath == "" then
         texturePath = ns.DB_DEFAULTS.rangedBarTexture or ns.DB_DEFAULTS.barTexture
@@ -2389,6 +2449,7 @@ function ns.ApplyBarTextureLayer(layer)
     end
 end
 
+---@param color SSTColor?
 function ns.ApplyBarBackgroundColor(color)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     color = color or ns.GetBarBackgroundColor() or ns.DB_DEFAULTS.barBackgroundColor
@@ -2420,6 +2481,7 @@ function ns.ApplyBarBackgroundColor(color)
     end
 end
 
+---@param alpha number?
 function ns.ApplyBarBackgroundAlpha(alpha)
     alpha = tonumber(alpha) or ns.DB_DEFAULTS.barBackgroundAlpha
     if alpha < 0 then
@@ -2433,6 +2495,7 @@ function ns.ApplyBarBackgroundAlpha(alpha)
     ns.ApplyBarBackgroundColor(color)
 end
 
+---@param color SSTColor?
 function ns.ApplyBarBorderColor(color)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     color = color or ns.GetBarBorderColor() or ns.DB_DEFAULTS.barBorderColor
@@ -2467,6 +2530,12 @@ function ns.ApplyBarBorderColor(color)
     end
 end
 
+---@param texturePath string?
+---@param width number?
+---@param height number?
+---@param layer string?
+---@param alpha number?
+---@param color SSTColor?
 function ns.ApplySparkSettings(texturePath, width, height, layer, alpha, color)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not texturePath or texturePath == "" then
@@ -2512,8 +2581,10 @@ function ns.ApplySparkSettings(texturePath, width, height, layer, alpha, color)
                 bar.sparkTexture:SetDrawLayer(layer)
             end
             bar.sparkTexture:SetBlendMode(GetSparkBlendMode())
-            bar.sparkTexture:SetWidth(width)
-            local targetHeight = ClampSparkHeightForBar(bar, height)
+            -- Scale at application only; the DB writes above stay unscaled
+            -- (same convention as ApplyBarSize's resize path).
+            bar.sparkTexture:SetWidth(ns.Scale(width))
+            local targetHeight = ClampSparkHeightForBar(bar, ns.Scale(height))
             bar.sparkTexture:SetHeight(targetHeight)
             bar.sparkTexture:SetVertexColor(r, g, b, alpha)
         end
@@ -2599,7 +2670,9 @@ local barEntryFadeState = {}
 local BAR_ENTRY_FADE_SECONDS = 0.25
 
 --- Pure entry-fade alpha fraction: 0 at fade start, 1 when done.
---- @return (number) fraction 0..1
+---@param remaining number?
+---@param total number?
+---@return number
 function ns.BarEntryFadeFraction(remaining, total)
     local rem = ns.SafeNumber(remaining)
     local tot = ns.SafeNumber(total)
@@ -2808,6 +2881,7 @@ local function UpdateGcdTicker(elapsed)
     end
 end
 
+---@param color SSTColor?
 function ns.ApplySparkColor(color)
     color = color or ns.GetSparkColor() or ns.DB_DEFAULTS.sparkColor
     local currentTexture = ns.GetSparkTexture()
@@ -2818,6 +2892,7 @@ function ns.ApplySparkColor(color)
     ns.ApplySparkSettings(currentTexture, currentWidth, currentHeight, currentLayer, alpha, color)
 end
 
+---@param blendMode string?
 function ns.ApplyIndicatorBlendMode(blendMode)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     blendMode = blendMode or ns.GetIndicatorBlendMode()
@@ -2845,6 +2920,7 @@ function ns.ApplyIndicatorBlendMode(blendMode)
     end
 end
 
+---@param layer string?
 function ns.ApplySparkTextureLayer(layer)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
@@ -2888,6 +2964,7 @@ function ns.ApplyRogueCueLayer()
     ns.rogueSinisterAssistZone:SetDrawLayer(sparkLayer, 0)
 end
 
+---@param layer string?
 function ns.ApplyWeaveMarkerLayer(layer)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
@@ -2927,6 +3004,11 @@ function ns.ApplyWeaveMarkerLayer(layer)
     end
 end
 
+---@param texturePath string?
+---@param width number?
+---@param height number?
+---@param layer string?
+---@param alpha number?
 function ns.ApplyWeaveSparkSettings(texturePath, width, height, layer, alpha)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not texturePath or texturePath == "" then
@@ -2965,6 +3047,7 @@ function ns.ApplyWeaveSparkSettings(texturePath, width, height, layer, alpha)
     end
 end
 
+---@param layer string?
 function ns.ApplyWeaveSparkTextureLayer(layer)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not layer or layer == "" then
@@ -2976,6 +3059,7 @@ function ns.ApplyWeaveSparkTextureLayer(layer)
     end
 end
 
+---@param alpha number?
 function ns.ApplyWeaveSparkAlpha(alpha)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     alpha = tonumber(alpha) or ns.DB_DEFAULTS.weaveSparkAlpha
@@ -2990,6 +3074,12 @@ function ns.ApplyWeaveSparkAlpha(alpha)
     end
 end
 
+---@param topTexture string?
+---@param bottomTexture string?
+---@param size number?
+---@param gap number?
+---@param layer string?
+---@param alpha number?
 function ns.ApplyWeaveTriangleSettings(topTexture, bottomTexture, size, gap, layer, alpha)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     if not topTexture or topTexture == "" then
@@ -3039,6 +3129,7 @@ function ns.ApplyWeaveTriangleSettings(topTexture, bottomTexture, size, gap, lay
     end
 end
 
+---@param alpha number?
 function ns.ApplySparkAlpha(alpha)
     alpha = tonumber(alpha) or ns.DB_DEFAULTS.sparkAlpha
     if alpha < 0 then
@@ -3050,6 +3141,7 @@ function ns.ApplySparkAlpha(alpha)
     ns.ApplySparkColor({ r = color.r or 1, g = color.g or 1, b = color.b or 1, a = alpha })
 end
 
+---@param enabled boolean?
 function ns.ApplyMinimalMode(enabled)
     SuperSwingTimerDB = SuperSwingTimerDB or {}
     -- nil means "apply the stored setting". Coercing nil straight to false let
@@ -3100,6 +3192,7 @@ function ns.ApplyVisibility()
     if not ns.isMoveModeActive or (SuperSwingTimerDB and SuperSwingTimerDB.lockBars == true) then
         if ns.isMoveModeActive and (SuperSwingTimerDB and SuperSwingTimerDB.lockBars == true) then
             ns.isMoveModeActive = false
+            RestoreMoveModeGroupLocks()
         end
         HideAllDragOverlays()
     end
@@ -3423,12 +3516,50 @@ end
 local HOOK_QUARANTINE_THROWS = 25
 local hookFailures = {}
 
-local function RunHookGuarded(hook, elapsed)
+local function RunHookGuarded(hook, elapsed, onTimed, hookIndex)
     local record = hookFailures[hook]
     if record and record.quarantined then
+        -- Quarantined hooks never run, so there is nothing to time; tell the
+        -- profiler instead of silently dropping the sample.
+        if onTimed and ns.Diag and ns.Diag.RecordHookSkipped then
+            local names = ns.OnUpdateHookNames
+            ns.Diag.RecordHookSkipped(hookIndex, names and names[hook] or nil)
+        end
         return
     end
-    local ok, err = pcall(hook, elapsed)
+    local ok, err
+    if onTimed and debugprofilestart and debugprofilestop then
+        -- debugprofile* is ONE global timer slot: if the hook (or foreign
+        -- addon code it calls) touches it mid-run, our stop measures a
+        -- foreign interval. Cross-check against the precise clock around
+        -- the same window and record corrupted samples as skipped instead
+        -- of timing garbage. Tolerance is generous (2ms + 50%) so legit
+        -- samples never trip it; only a foreign start/stop diverges that far.
+        local preciseStart = GetTimePreciseSec and GetTimePreciseSec() or nil
+        debugprofilestart()
+        ok, err = pcall(hook, elapsed)
+        local ms = debugprofilestop()
+        local preciseMs = nil
+        if preciseStart ~= nil and GetTimePreciseSec then
+            local preciseEnd = GetTimePreciseSec()
+            if type(preciseEnd) == "number" then
+                preciseMs = (preciseEnd - preciseStart) * 1000
+            end
+        end
+        local corrupted = type(ms) ~= "number"
+            or (preciseMs ~= nil and math.abs(ms - preciseMs) > math.max(2, preciseMs * 0.5))
+        if corrupted then
+            if ns.Diag and ns.Diag.RecordHookSkipped then
+                local names = ns.OnUpdateHookNames
+                ns.Diag.RecordHookSkipped(hookIndex, names and names[hook] or nil)
+            end
+        elseif ns.Diag and ns.Diag.RecordHookTime then
+            local names = ns.OnUpdateHookNames
+            ns.Diag.RecordHookTime(hookIndex, ms, names and names[hook] or nil)
+        end
+    else
+        ok, err = pcall(hook, elapsed)
+    end
     if ok then
         -- A success clears the failure streak, so intermittent throws
         -- spaced by healthy frames never accumulate toward quarantine.
@@ -3470,26 +3601,27 @@ end
 --  @return (nil)
 --  @see ns.RegisterOnUpdateHook
 --  @see ns.OnUpdateHooks
+---@param elapsed number
 function ns.OnUpdate(elapsed)
+    -- The player-aura snapshot is NOT invalidated per frame: it has its own
+    -- short TTL (ClassMods PLAYER_AURA_SNAPSHOT_TTL) so one scan is shared by
+    -- every icon row and across frames inside the window; UNIT_AURA(player)
+    -- invalidates it eagerly. Invalidating here would defeat the sharing.
     local hooks = ns.OnUpdateHooks
     local n = #hooks
     local diag = ns.Diag
-    if diag and diag.profile and diag.profile.active and debugprofilestart and debugprofilestop then
-        local names = ns.OnUpdateHookNames
-        for i = 1, n do
-            local hook = hooks[i]
-            if hook then
-                debugprofilestart()
-                RunHookGuarded(hook, elapsed)
-                diag.RecordHookTime(i, debugprofilestop(), names and names[hook] or nil)
-            end
-        end
-        diag.TickProfile()
-        return
-    end
+    local profiling = diag and diag.profile and diag.profile.active
+        and debugprofilestart and debugprofilestop
     for i = 1, n do
         local hook = hooks[i]
-        if hook then RunHookGuarded(hook, elapsed) end
+        if hook then
+            RunHookGuarded(hook, elapsed, profiling, i)
+        elseif profiling and diag.RecordHookSkipped then
+            diag.RecordHookSkipped(i, nil)
+        end
+    end
+    if profiling and diag.TickProfile then
+        diag.TickProfile()
     end
 end
 
@@ -3504,6 +3636,7 @@ local function CoreRenderHook(elapsed)
             ns.StopMoveMode()
         else
             ns.isMoveModeActive = false
+            RestoreMoveModeGroupLocks()
             HideAllDragOverlays()
         end
     end

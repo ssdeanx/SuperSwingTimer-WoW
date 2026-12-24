@@ -96,6 +96,7 @@ ns.enemyTargetName = nil
 --  homeLatency / worldLatency in ns.cachedLatency for use by weave
 --  safe-window and clip calculations.
 --  @return (number) the cached latency in seconds (unchanged when unreadable)
+---@return number
 function ns.RefreshLatencyCache()
     if type(GetNetStats) ~= "function" then
         return ns.cachedLatency
@@ -115,6 +116,7 @@ end
 --  Prefers C_Spell.GetSpellCooldown() with legacy GetSpellCooldown()
 --  fallback. Also tries name-based lookup if ID fails.
 --  @return (number|nil) cooldownStart, cooldownDuration, or nil/nil if not cooling
+---@return (number? startTime, number? duration) | (nil, nil)
 function ns.GetAutoShotCooldown()
     local startTime
     local duration
@@ -226,6 +228,8 @@ end
 ns.IsHunterAutoRepeatActive = IsHunterAutoRepeatActive
 
 
+---@param now number?
+---@return boolean
 function ns.IsHunterRangedPinnedByMovement(now)
     if ns.playerClass ~= "HUNTER" or ns.isMoving ~= true then
         return false
@@ -292,6 +296,7 @@ local ClearHunterCastState
 --- Helper to check if any tracked buff icon is actively shown/counting down.
 --  Returns true initially (before first scan completes) to ensure clean bootstrap.
 --  @return (boolean) true if active buff icons are rendered
+---@return boolean
 function ns.HasActiveBuffIcons()
     if ns.activeBuffIconCount == nil and ns.activeUtilityIconCount == nil then
         return true
@@ -304,6 +309,7 @@ end
 --  Also keeps the update loop alive for Warrior combat visuals (rage bar,
 --  shield block) and Druid Cat energy tick even when no timer is swinging.
 --  @return (boolean) true if any timer, cast, or channel is active
+---@return boolean
 function ns.HasActiveTimers()
     local timers = ns.timers
     if timers then
@@ -430,6 +436,7 @@ ns.spellcastSucceededHooks = ns.spellcastSucceededHooks or {}
 --  @param callback (function) The function(unit, castGUIDOrSpellName, spellId) to call
 --  @return (nil)
 --  @usage ns.RegisterSpellcastSucceededHook(function(u, token, id) ... end)
+---@param callback fun(unit: string, castGUIDOrSpellName: any, spellId: number?)
 function ns.RegisterSpellcastSucceededHook(callback)
     if type(callback) ~= "function" then
         return
@@ -495,6 +502,7 @@ local function IsHunterQueuedMeleeSpell(spellName)
     return LookupContains(ns.HUNTER_RAPTOR_STRIKE_SPELLS, spellName)
 end
 
+---@return boolean
 function ns.IsHunterMeleeActive()
     if ns.playerClass ~= "HUNTER" then
         return false
@@ -508,6 +516,7 @@ function ns.IsHunterMeleeActive()
     return hunterTimer and hunterTimer.state == "swinging" or false
 end
 
+---@return boolean
 function ns.IsHunterMeleeBarVisible()
     if ns.playerClass ~= "HUNTER" then
         return false
@@ -516,6 +525,8 @@ function ns.IsHunterMeleeBarVisible()
     return ns.IsHunterMeleeActive() or ns.hunterQueuedMeleeSpell ~= nil
 end
 
+---@param now number?
+---@return number?
 function ns.GetTimeUntilNextHunterRangedShot(now)
     if ns.playerClass ~= "HUNTER" then
         return nil
@@ -664,6 +675,7 @@ function ns.RefreshEnemyTarget()
     end
 end
 
+---@param force boolean?
 function ns.SyncAllTimerSpeeds(force)
     local now = ns.GetAlignedTime()
     if ns.timers.mh and ns.timers.mh.state == "swinging" then
@@ -680,6 +692,7 @@ function ns.SyncAllTimerSpeeds(force)
     end
 end
 
+---@param force boolean?
 function ns.SanityCheckTimers(force)
     ns.SyncAllTimerSpeeds(force == true)
 end
@@ -695,6 +708,7 @@ function ns.StartSanityTicker()
     end)
 end
 
+---@return nil
 function ns.StopSanityTicker()
     if ns.sanityTicker then
         ns.sanityTicker:Cancel()
@@ -702,6 +716,8 @@ function ns.StopSanityTicker()
     end
 end
 
+---@param isInitialLogin boolean?
+---@param isReloadingUi boolean?
 function ns.OnPlayerEnteringWorld(isInitialLogin, isReloadingUi)
     ns.isMoving = false
     ns.lastStoppedMovingAt = nil
@@ -779,6 +795,9 @@ end
 --  @param now (number|nil) Current timestamp; defaults to GetAlignedTime()
 --  @param force (boolean|nil) If true, skip the throttle check
 --  @return (nil)
+---@param slot string
+---@param now number?
+---@param force boolean?
 function ns.SyncMeleeTimerSpeed(slot, now, force)
     local t = ns.timers[slot]
     if not t or t.state ~= "swinging" then return end
@@ -810,6 +829,8 @@ function ns.SyncMeleeTimerSpeed(slot, now, force)
     end
 end
 
+---@param now number?
+---@param force boolean?
 function ns.SyncRangedTimerSpeed(now, force)
     local t = ns.timers.ranged
     if not t or t.state ~= "swinging" then return end
@@ -898,6 +919,10 @@ end
 --  @param startTime (number|nil) Optional swing-start timestamp
 --  @return (nil) Side-effect: updates ns.timers[slot]
 --  @see ns.ResetTimer, ns.RescaleTimer
+---@param slot string
+---@param _ nil
+---@param startTime number?
+---@param explicitDuration any? # secret durations are scrubbed via SafeNumber
 function ns.StartSwing(slot, _, startTime, explicitDuration)
     local t = ns.timers[slot]
     if not t then return end
@@ -993,6 +1018,8 @@ function ns.StartSwing(slot, _, startTime, explicitDuration)
     end
 end
 
+---@param startTime number?
+---@return boolean
 function ns.StartEnemySwing(startTime)
     if not ns.enemyTargetGUID then
         return false
@@ -1002,6 +1029,9 @@ function ns.StartEnemySwing(startTime)
     return ns.timers.enemy and ns.timers.enemy.state == "swinging"
 end
 
+---@param startTime any?
+---@param explicitDuration any? # secret durations are scrubbed via SafeNumber
+---@return boolean
 function ns.StartRangedSwing(startTime, explicitDuration)
     local t = ns.timers.ranged
     if not t then
@@ -1039,6 +1069,9 @@ local SWING_LANDING_SLOTS = { "mh", "oh", "ranged" }
 --  @param startTime (number) Swing start timestamp
 --  @param duration (number|nil) Native cycle duration in seconds
 --  @return (nil)
+---@param slot string
+---@param startTime number?
+---@param duration number?
 function ns.ScheduleSwingLanding(slot, startTime, duration)
     local t = ns.timers and ns.timers[slot]
     -- A slot that did not actually start (no off-hand weapon, phantom ranged
@@ -1056,6 +1089,7 @@ end
 --  and timer-based signals can never double-fire the same swing.
 --  @param slot (string) Timer slot ("mh", "oh", or "ranged")
 --  @return (nil)
+---@param slot string
 function ns.FireSwingLanding(slot)
     local t = ns.timers and ns.timers[slot]
     if t then
@@ -1077,6 +1111,7 @@ end
 --  land without its class callbacks running.
 --  @param now (number|nil) Current aligned time
 --  @return (nil)
+---@param now number?
 function ns.UpdatePendingSwingLandings(now)
     local timers = ns.timers
     if not timers then return end
@@ -1106,6 +1141,8 @@ local function FlushPriorPendingLanding(slot, now)
     end
 end
 
+---@param swingDuration any
+---@param swingType any
 function ns.HandlePlayerSwing(swingDuration, swingType)
     local duration = ns.SafeNumber(swingDuration)
     local sType = ns.SafeNumber(swingType)
@@ -1178,6 +1215,7 @@ function ns.HandleWeaponSlotChanged()
     end
 end
 
+---@param now number
 function ns.AdjustSwingTimesAfterPause(now)
     if not ns.pauseSwingTime then
         return
@@ -1460,6 +1498,9 @@ local function ShouldPauseSwingForSpell(spellToken, spellIdNumber)
         and ns.ForeverSlamPausesSwing(spellIdNumber) == true
 end
 
+---@param unit any
+---@param castGUIDOrSpellName any
+---@param spellId any
 function ns.HandleSpellcastStart(unit, castGUIDOrSpellName, spellId)
     -- Classic/BCC payloads provide castGUID + spellID; older paths may still pass
     -- spellName/rank, so resolve whichever spell token is actually present.
@@ -1506,6 +1547,7 @@ end
 -- Prefer the live cooldown query for the client's GCD probe spell, with a 1.5s
 -- fallback when the client has not populated the cooldown yet.
 local GCD_DURATION = 1.5
+---@return number
 function ns.GetGcdDuration()
     -- Prefer the duration measured from the client cooldown query; the constant
     -- is only the pre-query fallback. Returning the constant unconditionally let
@@ -1518,6 +1560,7 @@ end
 --  (and every other melee) is on the 1.5s spell GCD. Used for the swing-bar
 --  markers and the fallback window, so a rogue's marker is not 0.5s late.
 --  @return (number) GCD length in seconds
+---@return number
 function ns.GetPhysicalGcdDuration()
     local short = ns.playerClass == "ROGUE"
         or (ns.playerClass == "DRUID" and ns.IsDruidCatFormActive and ns.IsDruidCatFormActive())
@@ -1535,6 +1578,9 @@ function ns.PollGcd()
     RefreshGcdWindow(ns.GetAlignedTime(), false)
 end
 
+---@param unit any
+---@param castGUIDOrSpellName any
+---@param spellId any
 function ns.HandleSpellcastChannelStart(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()
@@ -1572,6 +1618,12 @@ local function EndPlayerCast(unit)
             and ns.IsHunterCastSpell(ns.hunterCastSpellId) and ns.hunterCastDuration and ns.hunterCastDuration > 0) then
         ClearHunterCastState(false)
     end
+    -- A cancelled cast (movement, /stopcasting) ends here without FAILED/INTERRUPTED.
+    -- Leaving pauseSwingTime set pins the melee display to the pause stamp until
+    -- combat ends, so always settle the pause from the stop path too.
+    if ns.pauseSwingTime then
+        ns.AdjustSwingTimesAfterPause(ns.GetAlignedTime())
+    end
     ns.preventSwingReset = false
     ns.RefreshUpdateLoop()
 end
@@ -1579,6 +1631,9 @@ end
 ns.HandleSpellcastStop = EndPlayerCast
 ns.HandleSpellcastChannelStop = EndPlayerCast
 
+---@param unit any
+---@param castGUIDOrSpellName any
+---@param spellId any
 function ns.HandleSpellcastDelayed(unit, castGUIDOrSpellName, spellId)
     ns.RefreshLatencyCache()
     if unit ~= "player" or ns.playerClass ~= "HUNTER" then
@@ -1603,6 +1658,9 @@ function ns.HandleSpellcastDelayed(unit, castGUIDOrSpellName, spellId)
     ns.RefreshUpdateLoop()
 end
 
+---@param unit any
+---@param castGUIDOrSpellName any
+---@param spellId any
 function ns.HandleSpellcastInterruptedOrFailed(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()
@@ -1668,6 +1726,8 @@ end
 --  @param slot (string) The timer slot ("mh" or "oh")
 --  @param eventTime (number|nil) Timestamp of the parry event
 --  @return (nil)
+---@param slot string
+---@param eventTime number?
 function ns.ApplyParryHaste(slot, eventTime)
     local t = ns.timers[slot]
     if not t or t.state ~= "swinging" then return end
@@ -1693,6 +1753,7 @@ function ns.ApplyParryHaste(slot, eventTime)
 end
 
 -- Reset a timer slot to idle.
+---@param slot string
 function ns.ResetTimer(slot)
     local t = ns.timers[slot]
     if not t then return end
@@ -1728,6 +1789,8 @@ end
 
 -- Rescale remaining time proportionally when weapon speed changes mid-swing.
 -- Called by event-driven sync helpers and their throttled fallback.
+---@param slot string
+---@param newSpeed number
 function ns.RescaleTimer(slot, newSpeed)
     local t = ns.timers[slot]
     if not t or t.state ~= "swinging" or t.duration <= 0 then return end
@@ -1801,6 +1864,10 @@ local UNIT_COMBAT_MAX_WINDOW = 0.35
 --  @param schoolMask (number|nil) optional combat school mask (1 or 0 for physical)
 --  @return (nil)
 --  @see ns.FireSwingLanding, ns.UpdatePendingSwingLandings
+---@param unitTarget string?
+---@param combatEvent string?
+---@param _flagText string?
+---@param schoolMask number?
 function ns.HandleUnitCombat(unitTarget, combatEvent, _flagText, schoolMask)
     local unit, tag, rawMask = ns.Scrub(unitTarget, combatEvent, schoolMask)
     if type(tag) ~= "string" then
@@ -2071,6 +2138,9 @@ end
 -- ============================================================
 -- Slam detection still uses the pause/extend path, while queued melee specials
 -- keep their tint until the combat-log hit restarts the MH swing.
+---@param unit any
+---@param castGUIDOrSpellName any
+---@param spellId any
 function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()

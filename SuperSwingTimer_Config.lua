@@ -19,33 +19,42 @@ local function SafeTrim(text)
 end
 
 -- ============================================================
--- Visual Theme (logo.jpeg Obsidian / Electric Cyan / Bronze)
+-- Visual Theme (logo.jpeg: black field, white/silver, signal red;
+-- lime-green only as a rare pass/state cue)
 -- ============================================================
 local LOGO_128_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_128.tga"
 local LOGO_64_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_64.tga"
 
-local DASHBOARD_WIDTH = 800
-local DASHBOARD_HEIGHT = 1100
-local HEADER_HEIGHT = 68
-local SIDEBAR_WIDTH = 196
+local DASHBOARD_WIDTH = 1080
+local DASHBOARD_HEIGHT = 760
+local HEADER_HEIGHT = 64
+local SIDEBAR_WIDTH = 216
+local CONTENT_PADDING_X = 20
+local CONTENT_PADDING_TOP = 12
+local ROW_GAP = 6
+local SECTION_GAP = 10
+local SCROLLBAR_GUTTER = 28
 
 local SST_THEME = {
-    bgOuter       = { 0.047, 0.051, 0.067, 0.98 }, -- #0C0D11 logo charcoal
-    bgSidebar     = { 0.063, 0.067, 0.082, 0.98 }, -- deep charcoal rail (logo neutral)
-    bgHeader      = { 0.090, 0.098, 0.118, 1.00 }, -- raised charcoal (logo neutral)
-    bgCard        = { 0.090, 0.098, 0.118, 0.96 }, -- raised charcoal flat card surface
-    bgCardHover   = { 0.149, 0.165, 0.188, 0.98 }, -- #262A30 hover card surface
-    bgInput       = { 0.055, 0.063, 0.075, 1.00 }, -- #0E1013 recessed input/well
-    borderSubtle  = { 0.227, 0.251, 0.278, 1.00 }, -- #3A4047 slate outline
-    borderBronze  = { 0.431, 0.431, 0.431, 0.95 }, -- #6E6E6E logo mid-grey bevel
-    accentLime    = { 0.808, 0.992, 0.012, 1.00 }, -- #CEFD02 logo signal lime
-    accentAzure   = { 0.000, 0.533, 1.000, 1.00 }, -- #0088FF deep azure
-    accentGreen   = { 0.808, 0.992, 0.012, 1.00 }, -- #CEFD02 logo lime (unlocked/pass)
-    accentRed     = { 0.996, 0.173, 0.000, 1.00 }, -- #FD2B00 logo signal red
-    accentGold    = { 1.000, 0.820, 0.200, 1.00 }, -- #FFD133 seal/notice gold
-    textPrimary   = { 0.953, 0.953, 0.933, 1.00 }, -- #F3F2EE logo off-white
-    textSecondary = { 0.686, 0.690, 0.678, 1.00 }, -- #AFAFAD logo silver
-    textMuted     = { 0.431, 0.431, 0.431, 1.00 }, -- #6E6E6E logo muted grey
+    bgOuter       = { 0.020, 0.020, 0.021, 0.99 }, -- #050505 logo black field
+    bgSidebar     = { 0.035, 0.035, 0.037, 0.99 }, -- #090909 sidebar black
+    bgHeader      = { 0.055, 0.055, 0.058, 1.00 }, -- #0E0E0F header charcoal
+    bgCard        = { 0.070, 0.070, 0.073, 0.98 }, -- #121212 card surface
+    bgCardHover   = { 0.120, 0.120, 0.124, 0.99 }, -- #1F1F20 hover surface
+    bgCardActive  = { 0.240, 0.038, 0.030, 0.98 }, -- #3D0A08 active red-tinted card
+    bgInput       = { 0.028, 0.028, 0.030, 1.00 }, -- #070707 recessed input
+    bgPillOn      = { 0.330, 0.050, 0.040, 1.00 }, -- #540D0A ON pill fill
+    borderSubtle  = { 0.260, 0.260, 0.265, 1.00 }, -- #424243 hairline outline
+    borderBronze  = { 0.500, 0.500, 0.502, 0.98 }, -- #808080 logo silver bevel
+    borderActive  = { 0.880, 0.125, 0.000, 1.00 }, -- #E02000 logo signal red
+    accentLime    = { 0.880, 0.125, 0.000, 1.00 }, -- #E02000 logo signal red (primary accent)
+    accentAzure   = { 0.880, 0.125, 0.000, 1.00 }, -- legacy key retained; maps to logo red
+    accentGreen   = { 0.640, 0.750, 0.000, 1.00 }, -- #A3BF00 rare pass/unlocked cue only
+    accentRed     = { 0.880, 0.125, 0.000, 1.00 }, -- #E02000 logo signal red
+    accentGold    = { 1.000, 0.820, 0.200, 1.00 }, -- #FFD133 notice gold (rare)
+    textPrimary   = { 0.960, 0.960, 0.960, 1.00 }, -- #F5F5F5 logo white
+    textSecondary = { 0.750, 0.750, 0.750, 1.00 }, -- #BFBFBF logo silver
+    textMuted     = { 0.520, 0.520, 0.520, 1.00 }, -- #858585 muted grey
 }
 
 local FLAT_BACKDROP = {
@@ -342,6 +351,131 @@ local function GetPlayerClassToken()
     return "WARRIOR"
 end
 
+-- Active-class identity icon for the dashboard header (SwedgeTimer
+-- dashboard.lua class_icon_texture parity): verified classicon_* textures
+-- shown beside the close button so each class reads instantly. Unknown
+-- tokens simply get no icon.
+local CLASS_ICON_TEXTURE = {
+    WARRIOR = "Interface\\Icons\\classicon_warrior",
+    PALADIN = "Interface\\Icons\\classicon_paladin",
+    HUNTER  = "Interface\\Icons\\classicon_hunter",
+    ROGUE   = "Interface\\Icons\\classicon_rogue",
+    SHAMAN  = "Interface\\Icons\\classicon_shaman",
+    DRUID   = "Interface\\Icons\\classicon_druid",
+    MAGE    = "Interface\\Icons\\classicon_mage",
+    PRIEST  = "Interface\\Icons\\classicon_priest",
+    WARLOCK = "Interface\\Icons\\classicon_warlock",
+}
+
+local function GetClassIconTexture(classToken)
+    if type(classToken) ~= "string" then
+        return nil
+    end
+    return CLASS_ICON_TEXTURE[string.upper(classToken)]
+end
+
+--- Strict dashboard-slot icon resolver for settings cards (SwedgeTimer
+--- dashboard.lua dashboard_slot_icon parity, dashboard-local copy): returns
+--- nil when a spell/item cannot be resolved on this client so the card
+--- paints its placeholder swatch instead of a wrong fallback icon. Every
+--- read is pcall'd and secret-checked via ns.IsSecretValue. Lives here in
+--- Config only — the HUD engine file is not touched.
+--- @param entry (table) {kind, spellId/spellIDs, altSpellIds, items, itemsByClass, invSlot}
+--- @return (string|number|nil)
+local function ResolveDashboardSlotIcon(entry)
+    if type(entry) ~= "table" then
+        return nil
+    end
+    local function isSecret(v)
+        return ns.IsSecretValue and ns.IsSecretValue(v) == true
+    end
+    if entry.kind == "item" then
+        if type(entry.invSlot) == "number" then
+            local texFn = rawget(_G, "GetInventoryItemTexture")
+            if type(texFn) == "function" then
+                local ok, tex = pcall(texFn, "player", entry.invSlot)
+                if ok and tex ~= nil and not isSecret(tex) then
+                    return tex
+                end
+            end
+            return entry.invSlot == 14 and 133448 or 133450
+        end
+        local itemsByClass = type(entry.itemsByClass) == "table" and entry.itemsByClass or nil
+        local classKey = type(ns.playerClass) == "string" and ns.playerClass or nil
+        local itemIds = entry.items or (itemsByClass and classKey and itemsByClass[classKey] or nil)
+        if type(itemIds) == "table" then
+            -- Per-client API diff + Blizzard UI source: the bare global
+            -- GetItemIcon(itemID) exists on NO client; C_Item.GetItemIconByID
+            -- is the documented callable on Era/TBC/Titanforge/Forever. The
+            -- legacy global is kept only as a last-resort fallback.
+            local cItem = rawget(_G, "C_Item")
+            local getIconByID = (type(cItem) == "table" and type(cItem.GetItemIconByID) == "function")
+                and cItem.GetItemIconByID or rawget(_G, "GetItemIcon")
+            local family
+            if ns.isForever == true then
+                family = "FOREVER"
+            elseif ns.isTBC then
+                family = "TBC"
+            end
+            local ladder = (family and type(itemIds[family]) == "table") and itemIds[family] or nil
+            local candidates = ladder or itemIds
+            for i = 1, #candidates do
+                local candidate = candidates[i]
+                if type(candidate) == "number" and type(getIconByID) == "function" then
+                    local ok, tex = pcall(getIconByID, candidate)
+                    if ok and tex ~= nil and not isSecret(tex) then
+                        return tex
+                    end
+                end
+            end
+        end
+        return nil
+    end
+    local function tryIcon(query)
+        if query == nil or query == "" then
+            return nil
+        end
+        local cSpell = rawget(_G, "C_Spell")
+        if type(cSpell) == "table" and type(cSpell.GetSpellTexture) == "function" then
+            local ok, tex = pcall(cSpell.GetSpellTexture, query)
+            if ok and tex ~= nil and not isSecret(tex) then
+                return tex
+            end
+        end
+        local gsi = rawget(_G, "GetSpellInfo")
+        if type(gsi) == "function" then
+            local ok, _, _, icon = pcall(gsi, query)
+            if ok and icon ~= nil and not isSecret(icon) then
+                return icon
+            end
+        end
+        return nil
+    end
+    local icon = tryIcon(entry.spellId or entry.spellID or entry.previewSpellId or entry.knownSpellId)
+    if icon == nil and type(entry.spellIDs) == "table" then
+        -- Backwards (highest rank first), matching
+        -- ResolveKnownEntrySpellID / the HUD paint path: previewSpellId
+        -- already carries that resolution for catalog entries, and this
+        -- fallback keeps raw entries (utility spells) consistent instead
+        -- of returning the lowest rank's icon.
+        for i = #entry.spellIDs, 1, -1 do
+            icon = tryIcon(entry.spellIDs[i])
+            if icon ~= nil then
+                break
+            end
+        end
+    end
+    if icon == nil and type(entry.altSpellIds) == "table" then
+        for altId in pairs(entry.altSpellIds) do
+            icon = tryIcon(altId)
+            if icon ~= nil then
+                break
+            end
+        end
+    end
+    return icon
+end
+
 local function CloseBlizzardSettingsFrames()
     local hideUI = rawget(_G, "HideUIPanel")
     for _, globalName in ipairs({ "SettingsPanel", "InterfaceOptionsFrame" }) do
@@ -501,7 +635,7 @@ local function RefreshPreviewButtonState()
     if not panel or not panel.previewHeaderBtn then return end
     local btn = panel.previewHeaderBtn
     if ns.barTestActive then
-        PaintFlatBox(btn, { 0.08, 0.32, 0.42, 0.95 }, SST_THEME.accentLime)
+        PaintFlatBox(btn, SST_THEME.bgCardActive, SST_THEME.accentLime)
         if btn.text then
             btn.text:SetText("Stop Preview")
             btn.text:SetTextColor(unpack(SST_THEME.textPrimary))
@@ -549,7 +683,7 @@ local function StartBarTestPreview(duration)
             local cur = ns.GetAlignedTime and ns.GetAlignedTime() or 0
             if ns.barTestEndTime and cur >= ns.barTestEndTime then
                 StopBarTestPreview()
-                print("|cffCEFD02Super Swing Timer:|r Bar preview ended.")
+                print("|cffE02000Super Swing Timer:|r Bar preview ended.")
                 return
             end
             AnimateTestBars()
@@ -703,7 +837,7 @@ local function PopulateTextureBrowser(frame)
         local isSel = (entry.path == currentVal)
         PaintFlatBox(
             btn,
-            isSel and { 0.06, 0.25, 0.34, 0.95 } or SST_THEME.bgCard,
+            isSel and SST_THEME.bgCardActive or SST_THEME.bgCard,
             isSel and SST_THEME.accentLime or SST_THEME.borderSubtle
         )
         btn.preview:SetTexture(entry.path)
@@ -721,7 +855,7 @@ local function PopulateTextureBrowser(frame)
         btn:SetScript("OnLeave", function(self)
             PaintFlatBox(
                 self,
-                isSel and { 0.06, 0.25, 0.34, 0.95 } or SST_THEME.bgCard,
+                isSel and SST_THEME.bgCardActive or SST_THEME.bgCard,
                 isSel and SST_THEME.accentLime or SST_THEME.borderSubtle
             )
         end)
@@ -822,7 +956,7 @@ local function CreateTextureBrowserFrame()
                 local active = (other.choice == f.selectedCategory)
                 PaintFlatBox(
                     other,
-                    active and { 0.06, 0.25, 0.34, 0.95 } or SST_THEME.bgCard,
+                    active and SST_THEME.bgCardActive or SST_THEME.bgCard,
                     active and SST_THEME.accentLime or SST_THEME.borderSubtle
                 )
                 other.lbl:SetTextColor(unpack(active and SST_THEME.accentLime or SST_THEME.textSecondary))
@@ -831,7 +965,7 @@ local function CreateTextureBrowserFrame()
         end)
         PaintFlatBox(
             cb,
-            choice.value == "All" and { 0.06, 0.25, 0.34, 0.95 } or SST_THEME.bgCard,
+            choice.value == "All" and SST_THEME.bgCardActive or SST_THEME.bgCard,
             choice.value == "All" and SST_THEME.accentLime or SST_THEME.borderSubtle
         )
         cLbl:SetTextColor(unpack(choice.value == "All" and SST_THEME.accentLime or SST_THEME.textSecondary))
@@ -1051,7 +1185,7 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
     local function Refresh()
         local on = getFn() == true
         if on then
-            PaintFlatBox(pill, { 0.04, 0.27, 0.36, 1 }, SST_THEME.accentLime)
+            PaintFlatBox(pill, SST_THEME.bgPillOn, SST_THEME.accentLime)
             stateTxt:SetText("ON")
             stateTxt:SetTextColor(unpack(SST_THEME.accentLime))
         else
@@ -1067,9 +1201,29 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
         Refresh()
     end
 
-    pill:SetScript("OnClick", Toggle)
+    -- A pill click fires the pill's OnClick AND can bubble to this row's
+    -- OnMouseUp (row is mouse-enabled), toggling twice = no-op. Route both
+    -- through ToggleOnce: the first call consumes the dispatch (flag set,
+    -- cleared next frame via C_Timer.After(0)), so the bubbled second call
+    -- in the SAME input dispatch is dropped while a deliberate human
+    -- re-click (next frame or later) always toggles. The timestamp backstop
+    -- only covers environments where After(0) never fires.
+    local toggleConsumed = false
+    local toggleConsumedAt = -1
+    local function ToggleOnce()
+        local now = (ns.GetAlignedTime and ns.GetAlignedTime()) or 0
+        if toggleConsumed and math.abs(now - toggleConsumedAt) < 0.05 then return end
+        toggleConsumed = true
+        toggleConsumedAt = now
+        Toggle()
+        local timers = rawget(_G, "C_Timer")
+        if type(timers) == "table" and type(timers.After) == "function" then
+            timers.After(0, function() toggleConsumed = false end)
+        end
+    end
+    pill:SetScript("OnClick", ToggleOnce)
     row:SetScript("OnMouseUp", function(_, btn)
-        if btn == "LeftButton" then Toggle() end
+        if btn == "LeftButton" then ToggleOnce() end
     end)
     row:SetScript("OnEnter", function(self)
         PaintFlatBox(self, SST_THEME.bgCardHover, SST_THEME.accentLime)
@@ -1085,7 +1239,165 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
     return row
 end
 
-local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, getFn, applyFn, tooltipText)
+--- Ability toggle card (SwedgeTimer dashboard.lua create_ability_toggle_card
+--- parity): CreatePillToggleCard's contract with the leading text replaced
+--- by the ability's own 24px icon (zoom-cropped like every HUD icon). The
+--- icon resolver runs on every Refresh, so late spell resolution and
+--- trinket swaps land without a rebuild. Real icons are tinted with
+--- SetVertexColor(1,1,1,1) only — SetColorTexture would REPLACE the texture
+--- with a white square (the SwedgeTimer blank-icon bug); unresolved slots
+--- paint the WHITE8X8 placeholder swatch instead.
+--- @param parent Frame
+--- @param label string
+--- @param description string
+--- @param getFn function
+--- @param setFn function
+--- @param tooltipText string
+--- @param iconResolver function|nil Returns texture path/FileDataID or nil
+--- @return Frame row
+local function CreateAbilityToggleCard(parent, label, description, getFn, setFn, tooltipText, iconResolver)
+    local hasDesc = type(description) == "string" and description ~= ""
+    local rowHeight = hasDesc and 50 or 38
+    local row = CreateOptionalBackdropFrame("Frame", nil, parent)
+    row:SetHeight(rowHeight)
+    row.layoutHeight = rowHeight
+    row:EnableMouse(true)
+    PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
+
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(24, 24)
+    icon:SetPoint("TOPLEFT", row, "TOPLEFT", 10, hasDesc and -13 or -7)
+    if type(icon.SetTexCoord) == "function" then
+        icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    end
+    row.icon = icon
+
+    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    if hasDesc then
+        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 44, -9)
+    else
+        lbl:SetPoint("LEFT", row, "LEFT", 44, 0)
+    end
+    lbl:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+    lbl:SetJustifyH("LEFT")
+    ApplyFont(lbl, 12)
+    lbl:SetTextColor(unpack(SST_THEME.textPrimary))
+    lbl:SetText(label)
+    row.text = lbl
+
+    if hasDesc then
+        local desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        desc:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
+        desc:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+        desc:SetJustifyH("LEFT")
+        ApplyFont(desc, 10)
+        desc:SetTextColor(unpack(SST_THEME.textMuted))
+        desc:SetText(description)
+        row.descText = desc
+    end
+
+    local pill = CreateOptionalBackdropFrame("Button", nil, row)
+    pill:SetSize(60, 22)
+    pill:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+
+    local stateTxt = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stateTxt:SetPoint("CENTER")
+    ApplyFont(stateTxt, 10, "OUTLINE")
+    pill.stateText = stateTxt
+
+    local function Refresh()
+        local on = getFn() == true
+        if on then
+            PaintFlatBox(pill, SST_THEME.bgPillOn, SST_THEME.accentLime)
+            stateTxt:SetText("ON")
+            stateTxt:SetTextColor(unpack(SST_THEME.accentLime))
+            PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderBronze)
+        else
+            PaintFlatBox(pill, SST_THEME.bgInput, SST_THEME.borderSubtle)
+            stateTxt:SetText("OFF")
+            stateTxt:SetTextColor(unpack(SST_THEME.textMuted))
+            PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
+        end
+        local tex = type(iconResolver) == "function" and iconResolver() or nil
+        if tex ~= nil then
+            icon:SetTexture(tex)
+            if type(icon.SetVertexColor) == "function" then
+                icon:SetVertexColor(1, 1, 1, 1)
+            end
+        else
+            icon:SetTexture("Interface\\Buttons\\WHITE8X8")
+            if type(icon.SetVertexColor) == "function" then
+                icon:SetVertexColor(0.38, 0.41, 0.48, 1)
+            end
+        end
+    end
+
+    local function Toggle()
+        local nextState = getFn() ~= true
+        setFn(nextState)
+        Refresh()
+    end
+
+    -- Same pill-bubble dedupe as CreatePillToggleCard: a pill click fires
+    -- the pill OnClick and can bubble to the row OnMouseUp in the same
+    -- dispatch; ToggleOnce consumes that dispatch (flag cleared next frame).
+    local toggleConsumed = false
+    local toggleConsumedAt = -1
+    local function ToggleOnce()
+        local now = (ns.GetAlignedTime and ns.GetAlignedTime()) or 0
+        if toggleConsumed and math.abs(now - toggleConsumedAt) < 0.05 then return end
+        toggleConsumed = true
+        toggleConsumedAt = now
+        Toggle()
+        local timers = rawget(_G, "C_Timer")
+        if type(timers) == "table" and type(timers.After) == "function" then
+            timers.After(0, function() toggleConsumed = false end)
+        end
+    end
+    pill:SetScript("OnClick", ToggleOnce)
+    row:SetScript("OnMouseUp", function(_, btn)
+        if btn == "LeftButton" then ToggleOnce() end
+    end)
+    row:SetScript("OnEnter", function(self)
+        PaintFlatBox(self, SST_THEME.bgCardHover, SST_THEME.accentLime)
+    end)
+    row:SetScript("OnLeave", function(self)
+        Refresh()
+    end)
+    AddControlTooltip(row, label, tooltipText or description)
+
+    row.pill = pill
+    row.refresh = Refresh
+    Refresh()
+    return row
+end
+
+--- Resolve a slider's reset-default (the value right-click reset and the
+--- modified dot compare against) BY KEY, never by value matching:
+---   1. an explicit numeric defaultVal wins;
+---   2. otherwise the DB_DEFAULTS entry named by dbKey (the saved key the
+---      getter/setter pair reads and writes);
+---   3. otherwise nil (no dot, no reset) rather than a wrong "default".
+--- Value-matching over all defaults only succeeds when the user is already
+--- at the default — exactly when the dot/reset are not needed — and collides
+--- whenever two keys share a default value.
+local function ResolveSliderDefaultValue(explicitDefault, dbKey, minVal, maxVal, step)
+    local function clampToRange(v)
+        return NormalizeSliderValue(v, minVal, maxVal, step)
+    end
+    if type(explicitDefault) == "number" then
+        return clampToRange(explicitDefault)
+    end
+    if type(dbKey) == "string" and ns.DB_DEFAULTS then
+        local defaultValue = ns.DB_DEFAULTS[dbKey]
+        if type(defaultValue) == "number" then
+            return clampToRange(defaultValue)
+        end
+    end
+    return nil
+end
+
+local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, getFn, applyFn, tooltipText, defaultVal, dbKey)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
     row.layoutHeight = 64
@@ -1133,12 +1445,43 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         slider:SetFrameLevel((ns.SafeNumber(row:GetFrameLevel()) or 0) + 2)
     end
     PaintFlatBox(track, SST_THEME.bgInput, SST_THEME.borderSubtle)
+    -- Track is visual only: mouse must reach the slider so its drag and
+    -- wheel and reset handlers keep working (see slider handlers below).
+    if track.EnableMouse then track:EnableMouse(false) end
+    if track.SetMouseClickEnabled then track:SetMouseClickEnabled(false) end
+    if track.SetMouseMotionEnabled then track:SetMouseMotionEnabled(false) end
 
-    local fillTex = track:CreateTexture(nil, "ARTWORK")
-    fillTex:SetPoint("TOPLEFT", track, "TOPLEFT", 1, -1)
-    fillTex:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT", 1, 1)
-    fillTex:SetWidth(1)
-    fillTex:SetColorTexture(unpack(SST_THEME.accentLime))
+    -- Progress fill as a real StatusBar widget (SwedgeTimer dashboard.lua
+    -- create_slider_card parity): the client drives the fill width from
+    -- min/max/value, replacing the old manual track-width fraction texture.
+    local fillBar = CreateFrame("StatusBar", nil, track)
+    fillBar:SetPoint("TOPLEFT", track, "TOPLEFT", 1, -1)
+    fillBar:SetPoint("BOTTOMRIGHT", track, "BOTTOMRIGHT", -1, 1)
+    if type(fillBar.SetMinMaxValues) == "function" then
+        fillBar:SetMinMaxValues(minVal, maxVal)
+    end
+    if type(fillBar.SetStatusBarTexture) == "function" then
+        fillBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    end
+    if type(fillBar.SetStatusBarColor) == "function" then
+        fillBar:SetStatusBarColor(SST_THEME.accentLime[1], SST_THEME.accentLime[2], SST_THEME.accentLime[3], 0.85)
+    end
+    if fillBar.EnableMouse then fillBar:EnableMouse(false) end
+    if fillBar.SetMouseClickEnabled then fillBar:SetMouseClickEnabled(false) end
+    if fillBar.SetMouseMotionEnabled then fillBar:SetMouseMotionEnabled(false) end
+    row.fillBar = fillBar
+
+    -- Modified-from-default dot (SwedgeTimer slider parity): lights up while
+    -- the value differs from the resolved DB default, and right-clicking the
+    -- track resets to it.
+    local resetDot = row:CreateTexture(nil, "ARTWORK")
+    resetDot:SetTexture("Interface\\Buttons\\WHITE8X8")
+    resetDot:SetSize(6, 6)
+    resetDot:SetPoint("TOPRIGHT", row, "TOPRIGHT", -82, -10)
+    resetDot:SetVertexColor(unpack(SST_THEME.accentLime))
+    resetDot:Hide()
+    row._resetDot = resetDot
+    row._defaultVal = ResolveSliderDefaultValue(defaultVal, dbKey, minVal, maxVal, step)
 
     local boxWrap = CreateOptionalBackdropFrame("Frame", nil, row)
     boxWrap:SetSize(60, 22)
@@ -1160,11 +1503,23 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         if valueBox and not valueBox:HasFocus() then
             valueBox:SetText(txt)
         end
-        local span = maxVal - minVal
-        local frac = span > 0 and math.max(0, math.min(1, (n - minVal) / span)) or 0
-        local tw = (track.GetWidth and track:GetWidth()) or 260
-        if tw <= 2 then tw = 260 end
-        fillTex:SetWidth(math.max(1, (tw - 2) * frac))
+        if type(fillBar.SetValue) == "function" then
+            fillBar:SetValue(n)
+        end
+        if resetDot then
+            -- Compare the step-rounded value against the step-rounded default
+            -- with a tolerance well inside one step, so floating-point drift
+            -- (0.01-step sliders) cannot light the dot while at rest.
+            local normDefault = type(row._defaultVal) == "number"
+                and NormalizeSliderValue(row._defaultVal, minVal, maxVal, step) or nil
+            local shown = NormalizeSliderValue(n, minVal, maxVal, step) or n
+            local tol = (type(step) == "number" and step > 0) and (step * 0.01) or 0.000001
+            if normDefault ~= nil and math.abs(shown - normDefault) > tol then
+                resetDot:Show()
+            else
+                resetDot:Hide()
+            end
+        end
     end
 
     local function CommitValue(value)
@@ -1176,6 +1531,7 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     end
 
     local defaultOnValueChanged = function(_, value)
+        if slider._syncing then return end
         CommitValue(value)
     end
 
@@ -1189,10 +1545,16 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         end
         return v
     end
+    local function setSliderValueGuarded(parsed)
+        slider._syncing = true
+        local ok, err = pcall(slider.SetValue, slider, parsed)
+        slider._syncing = false
+        if not ok then error(err, 0) end
+    end
     row.SetValue = function(self, value)
         local parsed = NormalizeSliderValue(value, minVal, maxVal, step) or minVal
         self._currentVal = parsed
-        self.sliderWidget:SetValue(parsed)
+        setSliderValueGuarded(parsed)
         SyncDisplay(parsed)
     end
     row.SetScript = function(self, scriptType, handler)
@@ -1203,6 +1565,51 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     end
 
     slider:SetScript("OnValueChanged", defaultOnValueChanged)
+
+    -- Mouse-wheel stepping over the track (Shift = 5 steps) and right-click
+    -- reset to the resolved DB default (SwedgeTimer slider parity). Handlers go
+    -- through row:SetValue + CommitValue so the typed-entry/drag path and the
+    -- wheel/reset path share exactly one commit route.
+    if type(slider.EnableMouseWheel) == "function" then
+        slider:EnableMouseWheel(true)
+    end
+    local prevOnMouseWheel = slider:GetScript("OnMouseWheel")
+    slider:SetScript("OnMouseWheel", function(self, delta, ...)
+        -- Chain without double-stepping: WoW scripts have no "consumed"
+        -- signal, so if a previous handler exists it owns the wheel event
+        -- and our stepping must not also apply. (OptionsSliderTemplate
+        -- ships no wheel handler, so prev is normally nil here.)
+        if type(prevOnMouseWheel) == "function" then
+            prevOnMouseWheel(self, delta, ...)
+            return
+        end
+        if type(delta) ~= "number" or delta == 0 then return end
+        local shiftFn = rawget(_G, "IsShiftKeyDown")
+        local mult = (type(shiftFn) == "function" and shiftFn() == true) and 5 or 1
+        local cur = row:GetValue()
+        local stepped = cur + ((delta > 0) and step or -step) * mult
+        local parsed = NormalizeSliderValue(stepped, minVal, maxVal, step)
+        if parsed ~= nil then
+            row:SetValue(parsed)
+            CommitValue(parsed)
+        end
+    end)
+    -- Right-click resets the slider to its resolved DB default. Track and
+    -- fill are mouse-disabled above, so presses on them reach the slider
+    -- handler here instead of being captured by a child hit region.
+    local function HandleRightClickReset(button)
+        if button == "RightButton" and type(row._defaultVal) == "number" then
+            row:SetValue(row._defaultVal)
+            CommitValue(row._defaultVal)
+            return true
+        end
+        return false
+    end
+    local prevOnMouseUp = slider:GetScript("OnMouseUp")
+    slider:SetScript("OnMouseUp", function(self, button, ...)
+        if type(prevOnMouseUp) == "function" then prevOnMouseUp(self, button, ...) end
+        HandleRightClickReset(button)
+    end)
 
     valueBox:SetScript("OnEnterPressed", function(self)
         local parsed = NormalizeSliderValue(self:GetText(), minVal, maxVal, step)
@@ -1224,11 +1631,8 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         if v == nil then v = minVal end
         local parsed = NormalizeSliderValue(v, minVal, maxVal, step) or minVal
         row._currentVal = parsed
-        local prevOnChanged = slider:GetScript("OnValueChanged")
-        slider:SetScript("OnValueChanged", nil)
-        slider:SetValue(parsed)
+        setSliderValueGuarded(parsed)
         SyncDisplay(parsed)
-        slider:SetScript("OnValueChanged", prevOnChanged or defaultOnValueChanged)
     end
 
     AddControlTooltip(row, label, tooltipText)
@@ -1449,6 +1853,10 @@ end
 -- ============================================================
 -- Legacy Test-Pinned Factory Shims
 -- ============================================================
+---@param parent table
+---@param label string?
+---@param yOffset number?
+---@return table
 function ns._CreateSectionHeader(parent, label, yOffset)
     local row = CreateSectionBanner(parent, label, nil)
     row:ClearAllPoints()
@@ -1459,6 +1867,13 @@ function ns._CreateSectionHeader(parent, label, yOffset)
     return row
 end
 
+---@param parent table
+---@param label string?
+---@param buttonText string?
+---@param yOffset number?
+---@param onClick fun()?
+---@param tooltipText string?
+---@return table
 function ns._CreateActionRow(parent, label, buttonText, yOffset, onClick, tooltipText)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, yOffset or 0)
@@ -1489,8 +1904,9 @@ function ns._CreateActionRow(parent, label, buttonText, yOffset, onClick, toolti
 end
 
 -- ============================================================
--- Responsive 800w x 1100h Sizing & Public Helpers
+-- Responsive 1080w x 760h Sizing & Public Helpers
 -- ============================================================
+---@param targetFrame table?
 function ns.ApplyConfigPanelResponsiveSize(targetFrame)
     local f = targetFrame or panel
     if not f or not f.SetSize then return end
@@ -1518,6 +1934,9 @@ function ns.RefreshConfigLockControls()
     if panel.lockBarsQuickRow and panel.lockBarsQuickRow.refresh then
         panel.lockBarsQuickRow.refresh()
     end
+    for _, row in ipairs(panel.hudGroupLockRows or {}) do
+        if row.refresh then row.refresh() end
+    end
     local unlocked = not (ns.AreBarsLocked and ns.AreBarsLocked())
     if panel.moveHeaderBtn and panel.moveHeaderText then
         if unlocked then
@@ -1543,6 +1962,11 @@ end
 
 function ns.ResetConfigDefaults()
     if not ns.DB_DEFAULTS then return end
+    -- End any live move-mode session first so its group-lock restoration
+    -- cannot overwrite the default lock values written below.
+    if ns.isMoveModeActive and ns.StopMoveMode then
+        ns.StopMoveMode()
+    end
     local db = EnsureDB()
     local preservedVersion = ns.DB_CURRENT_VERSION or db.version
     for key, defaultVal in pairs(ns.DB_DEFAULTS) do
@@ -1565,7 +1989,7 @@ function ns.ResetConfigDefaults()
     if ns.blizzardCanvasFrame and ns.blizzardCanvasFrame.OnRefresh then
         ns.blizzardCanvasFrame.OnRefresh()
     end
-    print("|cffCEFD02Super Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"):gsub("^v", "") .. " defaults.")
+    print("|cffE02000Super Swing Timer:|r All settings reset to v" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"):gsub("^v", "") .. " defaults.")
 end
 
 -- ============================================================
@@ -1593,7 +2017,7 @@ local function CreateBlizzardOptionsCanvas()
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
     local verText = ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?"
-    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. verText .. "|r")
+    title:SetText("SUPER SWING TIMER  |cffE02000" .. verText .. "|r")
 
     local sub = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
@@ -1621,12 +2045,12 @@ local function CreateBlizzardOptionsCanvas()
     slashDesc:SetJustifyH("LEFT")
     ApplyFont(slashDesc, 11)
     slashDesc:SetTextColor(unpack(SST_THEME.textSecondary))
-    slashDesc:SetText("Type /sst in chat anytime to open the 800x1100 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
+    slashDesc:SetText("Type /sst in chat anytime to open the 1080x760 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
 
     local openBtn = CreateOptionalBackdropFrame("Button", nil, f)
     openBtn:SetSize(270, 36)
     openBtn:SetPoint("TOPLEFT", slashCard, "BOTTOMLEFT", 0, -16)
-    PaintFlatBox(openBtn, { 0.04, 0.28, 0.40, 0.98 }, SST_THEME.accentLime)
+    PaintFlatBox(openBtn, SST_THEME.bgCardActive, SST_THEME.accentLime)
     local openTxt = openBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     openTxt:SetPoint("CENTER")
     ApplyFont(openTxt, 13, "OUTLINE")
@@ -1640,8 +2064,8 @@ local function CreateBlizzardOptionsCanvas()
             ns.ToggleConfig()
         end
     end)
-    openBtn:SetScript("OnEnter", function(self) PaintFlatBox(self, { 0.06, 0.38, 0.54, 1 }, SST_THEME.textPrimary) end)
-    openBtn:SetScript("OnLeave", function(self) PaintFlatBox(self, { 0.04, 0.28, 0.40, 0.98 }, SST_THEME.accentLime) end)
+    openBtn:SetScript("OnEnter", function(self) PaintFlatBox(self, SST_THEME.bgCardHover, SST_THEME.textPrimary) end)
+    openBtn:SetScript("OnLeave", function(self) PaintFlatBox(self, SST_THEME.bgCardActive, SST_THEME.accentLime) end)
     f.openDashboardBtn = openBtn
 
     local diagBtn = CreateOptionalBackdropFrame("Button", nil, f)
@@ -1753,7 +2177,7 @@ local function CreateBlizzardOptionsCanvas()
 
     if ns.HasNativeSwingTimer and ns.HasNativeSwingTimer() then
         prevCb = AddQuickCheck(
-            "|cffCEFD02Hide Blizzard Default Swing Bars (WoW Forever)|r",
+            "|cffE02000Hide Blizzard Default Swing Bars (WoW Forever)|r",
             function() return GetDBVal("hideBlizzardSwingBars") ~= false end,
             function(val)
                 SetDBVal("hideBlizzardSwingBars", val)
@@ -1846,13 +2270,17 @@ local function BuildGeneralTab(addRow, content)
         function() return GetDBVal("cooldownHudLocked") ~= false end,
         function(val)
             SetDBVal("cooldownHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("main", val)
+            end
             if ns.SetCooldownHUDMoveOverlay and ns.isMoveModeActive then
-                ns.SetCooldownHUDMoveOverlay(true)
+                ns.SetCooldownHUDMoveOverlay(ns.IsHudGroupLocked("main") ~= true)
             end
             if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
         end,
         "Main cooldown HUD group lock, independent of the utility and class-utility groups."
     )
+    panel.hudGroupLockRows = { mainHudLockRow }
     addRow("general", mainHudLockRow, "main cooldown group lock move drag")
 
     local utilityLockRow = CreatePillToggleCard(
@@ -1862,10 +2290,14 @@ local function BuildGeneralTab(addRow, content)
         function() return GetDBVal("utilityHudLocked") ~= false end,
         function(val)
             SetDBVal("utilityHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("utility", val)
+            end
             if ns.UpdateCooldownHUD then ns.UpdateCooldownHUD(true) end
         end,
         "Utility cooldown group lock, independent of the main bars."
     )
+    table.insert(panel.hudGroupLockRows, utilityLockRow)
     addRow("general", utilityLockRow, "utility cooldown group lock move drag")
 
     if ns.isForever == true then
@@ -1886,10 +2318,15 @@ local function BuildGeneralTab(addRow, content)
             function() return GetDBVal("classUtilityHudLocked") ~= false end,
             function(val)
                 SetDBVal("classUtilityHudLocked", val)
+                if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                    ns.RecordMoveModeGroupLockChoice("classUtility", val)
+                end
                 if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
+                if ns.SyncUtilityGroupMoveState then ns.SyncUtilityGroupMoveState() end
             end,
             "Class utility icon row lock, independent of the main bars."
         )
+        table.insert(panel.hudGroupLockRows, classUtilityLockRow)
         addRow("general", classUtilityLockRow, "class utility group lock move drag")
     end
     addRow("general", lockRow, "lock bars unlock move drag")
@@ -1946,7 +2383,7 @@ local function BuildGeneralTab(addRow, content)
         SST_THEME.accentLime,
         function()
             if ns.RestoreAllBarPositions then ns.RestoreAllBarPositions() end
-            print("|cffCEFD02Super Swing Timer:|r Restored default bar positions.")
+            print("|cffE02000Super Swing Timer:|r Restored default bar positions.")
         end
     ), "restore default bar positions center anchor")
 
@@ -1996,7 +2433,7 @@ local function BuildGeneralTab(addRow, content)
         content, "Swing Flash Duration (s)", 0.03, 0.6, 0.01,
         function() return GetDBVal("swingFlashDuration") or 0.15 end,
         function(val) SetDBVal("swingFlashDuration", val) end
-    ), "swing flash duration seconds", true)
+    , nil, nil, "swingFlashDuration"), "swing flash duration seconds", true)
 
     addRow("general", CreatePillToggleCard(
         content, "Show GCD Expiry Markers", "Gold ticks on the swing bars at the point the current GCD expires.",
@@ -2041,7 +2478,7 @@ local function BuildSizingTab(addRow, content)
             if ns.ApplyGlobalScale then ns.ApplyGlobalScale() end
         end,
         "Proportionally scales every Super Swing Timer bar, spark, marker, and icon row."
-    ), "global scale multiplier")
+    , nil, "globalScale"), "global scale multiplier")
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Swing Bar Width (px)", 100, 400, 10,
@@ -2050,16 +2487,16 @@ local function BuildSizingTab(addRow, content)
             SetDBVal("barWidth", v)
             if ns.ApplyBarSize then ns.ApplyBarSize(v, GetDBVal("barHeight") or 15) end
         end
-    ), "bar width")
+    , nil, nil, "barWidth"), "bar width")
 
     addRow("sizing", CreateDashboardSliderCard(
-        content, "Swing Bar Height (px)", 10, 40, 2,
+        content, "Swing Bar Height (px)", 10, 40, 1,
         function() return GetDBVal("barHeight") or 15 end,
         function(v)
             SetDBVal("barHeight", v)
             if ns.ApplyBarSize then ns.ApplyBarSize(GetDBVal("barWidth") or 240, v) end
         end
-    ), "bar height")
+    , nil, nil, "barHeight"), "bar height")
 
     local powerSlider = CreateDashboardSliderCard(
         content, "Power / Resource Bar Height (px)", 6, 30, 1,
@@ -2070,19 +2507,19 @@ local function BuildSizingTab(addRow, content)
             if ns.ApplyGlobalScale then ns.ApplyGlobalScale() end
         end,
         "Height of the shared Rage, Energy, or Mana bar below the swing timers."
-    )
+    , nil, "powerBarHeight")
     panel.powerBarHeightSlider = powerSlider
     addRow("sizing", powerSlider, "power bar height rage mana energy")
 
     addRow("sizing", CreateDashboardSliderCard(
-        content, "Hunter Cast Bar Height (px)", 4, 30, 2,
+        content, "Hunter Cast Bar Height (px)", 4, 30, 1,
         function() return GetDBVal("hunterCastBarHeight") or 15 end,
         function(v)
             SetDBVal("hunterCastBarHeight", v)
             ns.HUNTER_CAST_BAR_HEIGHT = v
             if ns.ApplyGlobalScale then ns.ApplyGlobalScale() end
         end
-    ), "hunter cast bar height aimed steady")
+    , nil, nil, "hunterCastBarHeight"), "hunter cast bar height aimed steady")
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Bar Border Size (px)", 0, 6, 1,
@@ -2090,36 +2527,36 @@ local function BuildSizingTab(addRow, content)
         function(v)
             if ns.ApplyBarBorderSize then ns.ApplyBarBorderSize(v) else SetDBVal("barBorderSize", v) end
         end
-    ), "bar border size thickness")
+    , nil, nil, "barBorderSize"), "bar border size thickness")
 
     addRow("sizing", CreateSectionBanner(content, "CLASS MODULE SIZING", "Fine-tune helper bars, energy/range ticks, and buff/debuff icon rows."), "class size icons helpers")
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Hunter Range Helper Width (px)", 2, 20, 1,
-        function() return GetDBVal("hunterRangeHelperWidth") or 6 end,
+        function() return GetDBVal("hunterRangeHelperWidth") or 7 end,
         function(v)
             SetDBVal("hunterRangeHelperWidth", v)
             if ns.UpdateHunterRangeHelperVisual then ns.UpdateHunterRangeHelperVisual() end
         end
-    ), "hunter range helper width", true)
+    , nil, nil, "hunterRangeHelperWidth"), "hunter range helper width", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Hunter Rapid Fire Bar Height (px)", 2, 20, 1,
         function() return GetDBVal("hunterRapidFireBarHeight") or 4 end,
         function(v)
             SetDBVal("hunterRapidFireBarHeight", v)
-            if ns.UpdateHunterRapidFire then ns.UpdateHunterRapidFire(0, true) end
+            if ns.UpdateHunterRapidFire then ns.UpdateHunterRapidFire(0, true, nil) end
         end
-    ), "hunter rapid fire bar height", true)
+    , nil, nil, "hunterRapidFireBarHeight"), "hunter rapid fire bar height", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Warrior Shield Block Bar Height (px)", 2, 20, 1,
         function() return GetDBVal("warriorShieldBlockBarHeight") or 4 end,
         function(v)
             SetDBVal("warriorShieldBlockBarHeight", v)
-            if ns.UpdateWarriorShieldBlockBar then ns.UpdateWarriorShieldBlockBar(0, true) end
+            if ns.UpdateWarriorShieldBlockBar then ns.UpdateWarriorShieldBlockBar(0, true, nil) end
         end
-    ), "warrior shield block bar height", true)
+    , nil, nil, "warriorShieldBlockBarHeight"), "warrior shield block bar height", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Rogue Slice & Dice Bar Height (px)", 2, 20, 1,
@@ -2128,7 +2565,7 @@ local function BuildSizingTab(addRow, content)
             SetDBVal("rogueSliceAndDiceBarHeight", v)
             if ns.ApplyGlobalScale then ns.ApplyGlobalScale() end
         end
-    ), "rogue slice and dice snd height", true)
+    , nil, nil, "rogueSliceAndDiceBarHeight"), "rogue slice and dice snd height", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Rogue Adrenaline Rush Bar Height (px)", 2, 20, 1,
@@ -2137,7 +2574,7 @@ local function BuildSizingTab(addRow, content)
             SetDBVal("rogueAdrenalineRushBarHeight", v)
             if ns.ApplyGlobalScale then ns.ApplyGlobalScale() end
         end
-    ), "rogue adrenaline rush bar height", true)
+    , nil, nil, "rogueAdrenalineRushBarHeight"), "rogue adrenaline rush bar height", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Rogue Energy Tick Bar Width (px)", 2, 20, 1,
@@ -2146,7 +2583,7 @@ local function BuildSizingTab(addRow, content)
             SetDBVal("rogueEnergyTickBarWidth", v)
             if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end
         end
-    ), "rogue energy tick width", true)
+    , nil, nil, "rogueEnergyTickBarWidth"), "rogue energy tick width", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Druid Energy Tick Bar Width (px)", 2, 20, 1,
@@ -2155,37 +2592,30 @@ local function BuildSizingTab(addRow, content)
             SetDBVal("druidEnergyTickBarWidth", v)
             if ns.UpdateDruidEnergyTickVisual then ns.UpdateDruidEnergyTickVisual() end
         end
-    ), "druid energy tick width", true)
+    , nil, nil, "druidEnergyTickBarWidth"), "druid energy tick width", true)
 
     addRow("sizing", CreateDashboardSliderCard(
         content, "Shaman Lightning Tracker Gap (px)", 0, 24, 1,
-        function() return GetDBVal("shamanLightningTrackerGap") or 2 end,
+        function() return GetDBVal("shamanLightningTrackerGap") or 6 end,
         function(v)
             SetDBVal("shamanLightningTrackerGap", v)
             if ns.UpdateLightningShieldVisual then ns.UpdateLightningShieldVisual() end
         end
-    ), "shaman lightning tracker gap", true)
+    , nil, nil, "shamanLightningTrackerGap"), "shaman lightning tracker gap", true)
 
     for classToken, key in pairs(BUFF_SIZE_KEYS) do
         local label = (CLASS_LABELS[classToken] or classToken) .. " Buff Icon Size (px)"
         addRow("sizing", CreateDashboardSliderCard(
             content, label, 12, 48, 2,
-            function() return GetDBVal(key) or 26 end,
+            function() return GetDBVal(key) or 30 end,
             function(v)
                 SetDBVal(key, v)
                 RefreshClassBuffIcons(classToken)
-            end
+            end,
+            nil, nil, key
         ), "buff icon size " .. classToken:lower())
     end
 
-    addRow("sizing", CreateDashboardSliderCard(
-        content, "Forever Target Debuff Icon Size (px)", 12, 48, 2,
-        function() return GetDBVal("foreverDebuffIconSize") or 24 end,
-        function(v)
-            SetDBVal("foreverDebuffIconSize", v)
-            if ns.UpdateForeverAuraIcons then ns.UpdateForeverAuraIcons(0) end
-        end
-    ), "forever target debuff icon size")
 end
 
 local function BuildVisualsTab(addRow, content)
@@ -2241,9 +2671,9 @@ local function BuildVisualsTab(addRow, content)
 
     panel.backgroundAlphaSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Bar Background Alpha", 0.0, 1.0, 0.05,
-        function() return ns.GetBarBackgroundAlpha and ns.GetBarBackgroundAlpha() or GetDBVal("barBackgroundAlpha") or 0.7 end,
+        function() return ns.GetBarBackgroundAlpha and ns.GetBarBackgroundAlpha() or GetDBVal("barBackgroundAlpha") or 0.4 end,
         function(v) if ns.ApplyBarBackgroundAlpha then ns.ApplyBarBackgroundAlpha(v) else SetDBVal("barBackgroundAlpha", v) end end
-    ), "bar background opacity alpha")
+    , nil, nil, "barBackgroundAlpha"), "bar background opacity alpha")
 
     panel.barBorderColorRow = addRow("visuals", CreateDashboardColorCard(
         content, "Bar Border Color", "barBorderColor", {
@@ -2292,29 +2722,29 @@ local function BuildVisualsTab(addRow, content)
         content, "Spark Alpha", 0.0, 1.0, 0.05,
         function() return ns.GetSparkAlpha and ns.GetSparkAlpha() or 1.0 end,
         function(v) if ns.ApplySparkAlpha then ns.ApplySparkAlpha(v) else SetDBVal("sparkAlpha", v) end end
-    ), "spark alpha opacity", true)
+    , nil, nil, "sparkAlpha"), "spark alpha opacity", true)
 
     panel.sparkWidthSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Spark Width (px)", 2, 60, 1,
-        function() return GetDBVal("sparkWidth") or 16 end,
+        function() return GetDBVal("sparkWidth") or 4 end,
         function(v)
             SetDBVal("sparkWidth", v)
             if ns.ApplySparkSettings then
-                ns.ApplySparkSettings(ns.GetSparkTexture(), v, ns.GetSparkHeight(), ns.GetSparkTextureLayer(), ns.GetSparkAlpha())
+                ns.ApplySparkSettings(ns.GetSparkTexture(), v, ns.GetSparkHeight(), ns.GetSparkTextureLayer(), ns.GetSparkAlpha(), nil)
             end
         end
-    ), "spark width")
+    , nil, nil, "sparkWidth"), "spark width")
 
     panel.sparkHeightSlider = addRow("visuals", CreateDashboardSliderCard(
-        content, "Spark Height (px)", 2, 90, 1,
-        function() return GetDBVal("sparkHeight") or 36 end,
+        content, "Spark Height (px; = bar height for full-height)", 2, 90, 1,
+        function() return GetDBVal("sparkHeight") or 15 end,
         function(v)
             SetDBVal("sparkHeight", v)
             if ns.ApplySparkSettings then
-                ns.ApplySparkSettings(ns.GetSparkTexture(), ns.GetSparkWidth(), v, ns.GetSparkTextureLayer(), ns.GetSparkAlpha())
+                ns.ApplySparkSettings(ns.GetSparkTexture(), ns.GetSparkWidth(), v, ns.GetSparkTextureLayer(), ns.GetSparkAlpha(), nil)
             end
         end
-    ), "spark height")
+    , nil, nil, "sparkHeight"), "spark height")
 
     addRow("visuals", CreateSectionBanner(content, "WEAVE SPARK & TRIANGLE MARKERS", "Advanced spellweave / clip-window spark & indicator geometry."), "weave spark triangle markers", true)
 
@@ -2341,31 +2771,31 @@ local function BuildVisualsTab(addRow, content)
 
     panel.weaveSparkWidthSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Weave Spark Width (px)", 2, 60, 1,
-        function() return GetDBVal("weaveSparkWidth") or 10 end,
+        function() return GetDBVal("weaveSparkWidth") or 4 end,
         function(v)
             SetDBVal("weaveSparkWidth", v)
             if ns.ApplyWeaveSparkSettings then
                 ns.ApplyWeaveSparkSettings(ns.GetWeaveSparkTexture(), v, ns.GetWeaveSparkHeight(), ns.GetWeaveSparkLayer(), ns.GetWeaveSparkAlpha())
             end
         end
-    ), "weave spark width", true)
+    , nil, nil, "weaveSparkWidth"), "weave spark width", true)
 
     panel.weaveSparkHeightSlider = addRow("visuals", CreateDashboardSliderCard(
-        content, "Weave Spark Height (px)", 2, 100, 1,
-        function() return GetDBVal("weaveSparkHeight") or 30 end,
+        content, "Weave Spark Height (px; = bar height for full-height)", 2, 100, 1,
+        function() return GetDBVal("weaveSparkHeight") or 15 end,
         function(v)
             SetDBVal("weaveSparkHeight", v)
             if ns.ApplyWeaveSparkSettings then
                 ns.ApplyWeaveSparkSettings(ns.GetWeaveSparkTexture(), ns.GetWeaveSparkWidth(), v, ns.GetWeaveSparkLayer(), ns.GetWeaveSparkAlpha())
             end
         end
-    ), "weave spark height", true)
+    , nil, nil, "weaveSparkHeight"), "weave spark height", true)
 
     panel.weaveSparkAlphaSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Weave Spark Alpha", 0.0, 1.0, 0.05,
-        function() return GetDBVal("weaveSparkAlpha") or 1.0 end,
+        function() return GetDBVal("weaveSparkAlpha") or 0.95 end,
         function(v) if ns.ApplyWeaveSparkAlpha then ns.ApplyWeaveSparkAlpha(v) else SetDBVal("weaveSparkAlpha", v) end end
-    ), "weave spark alpha", true)
+    , nil, nil, "weaveSparkAlpha"), "weave spark alpha", true)
 
     local wtTopRow = CreateDashboardTextureCard(
         content, "Weave Triangle Top Texture",
@@ -2428,7 +2858,7 @@ local function BuildVisualsTab(addRow, content)
 
     panel.weaveTriangleSizeSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Weave Triangle Size (px)", 6, 24, 1,
-        function() return GetDBVal("weaveTriangleSize") or 12 end,
+        function() return GetDBVal("weaveTriangleSize") or 6 end,
         function(v)
             SetDBVal("weaveTriangleSize", v)
             if ns.ApplyWeaveTriangleSettings then
@@ -2438,11 +2868,11 @@ local function BuildVisualsTab(addRow, content)
                 )
             end
         end
-    ), "weave triangle size", true)
+    , nil, nil, "weaveTriangleSize"), "weave triangle size", true)
 
     panel.weaveTriangleGapSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Weave Triangle Gap (px)", 0, 6, 1,
-        function() return GetDBVal("weaveTriangleGap") or 2 end,
+        function() return GetDBVal("weaveTriangleGap") or 1 end,
         function(v)
             SetDBVal("weaveTriangleGap", v)
             if ns.ApplyWeaveTriangleSettings then
@@ -2452,7 +2882,7 @@ local function BuildVisualsTab(addRow, content)
                 )
             end
         end
-    ), "weave triangle gap", true)
+    , nil, nil, "weaveTriangleGap"), "weave triangle gap", true)
 
     panel.weaveTriangleAlphaSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Weave Triangle Alpha", 0.0, 1.0, 0.05,
@@ -2466,7 +2896,7 @@ local function BuildVisualsTab(addRow, content)
                 )
             end
         end
-    ), "weave triangle alpha", true)
+    , nil, nil, "weaveTriangleAlpha"), "weave triangle alpha", true)
 end
 
 local function BuildColorsTab(addRow, content)
@@ -2501,7 +2931,8 @@ local function BuildColorsTab(addRow, content)
     AddColor("Warrior Shield Block Bar Color", "shieldBlockBar", false)
     AddColor("Rogue Sinister / Main Queue", "rogueSinister", false)
     AddColor("Rogue Energy Tick Marker", "rogueEnergyTick", false)
-    AddColor("Rogue Energy Bar Fill", "rogueEnergyTotal", false)
+    -- No "Rogue Energy Bar Fill" row: ns.rogueEnergyTotalBar is never created,
+    -- so the swatch edited a colour nothing paints.
     AddColor("Rogue Combo Points Color", "rogueComboPoints", false)
     AddColor("Druid Combo Points Color", "druidComboPoints", false)
     AddColor("Rogue Slice & Dice Bar Color", "rogueSliceAndDice", false)
@@ -2577,17 +3008,17 @@ local function BuildClassModulesTab(addRow, content)
         content, "Twist Fixed Padding (ms)", 0, 400, 10,
         function() return GetDBVal("paladinTwistFixedPaddingMs") or 0 end,
         function(v) SetDBVal("paladinTwistFixedPaddingMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    ), "paladin seal twist fixed padding ms", true)
+    , nil, nil, "paladinTwistFixedPaddingMs"), "paladin seal twist fixed padding ms", true)
     addRow("class", CreateDashboardSliderCard(
         content, "Twist Lag Multiplier (Impossible Calc)", 0.5, 2.5, 0.1,
         function() return GetDBVal("paladinTwistLagMultiplier") or 1.4 end,
         function(v) SetDBVal("paladinTwistLagMultiplier", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    ), "paladin seal twist lag multiplier", true)
+    , nil, nil, "paladinTwistLagMultiplier"), "paladin seal twist lag multiplier", true)
     addRow("class", CreateDashboardSliderCard(
         content, "Twist Lag Offset (ms)", -200, 200, 10,
         function() return GetDBVal("paladinTwistLagOffsetMs") or 0 end,
         function(v) SetDBVal("paladinTwistLagOffsetMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    ), "paladin seal twist lag offset ms", true)
+    , nil, nil, "paladinTwistLagOffsetMs"), "paladin seal twist lag offset ms", true)
     addRow("class", CreatePillToggleCard(
         content, "Show Paladin Judgement Target Debuff Bar", "Track active Judgement of Wisdom / Light / Crusader duration on target.",
         function() return GetDBVal("showPaladinJudgementBar") ~= false end,
@@ -2850,7 +3281,8 @@ local function BuildClassModulesTab(addRow, content)
             for _, entry in ipairs(classSpells) do
                 local spellId = entry.spellId
                 local spellLabel = entry.name or entry.label or tostring(spellId)
-                addRow("class", CreatePillToggleCard(
+                local entryRef = entry
+                addRow("class", CreateAbilityToggleCard(
                     content,
                     "Show Utility Icon: " .. spellLabel,
                     "Show this spell's icon on the class-utility row.",
@@ -2867,6 +3299,10 @@ local function BuildClassModulesTab(addRow, content)
                             db.utilityIconsHidden[spellId] = true
                         end
                         if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end
+                    end,
+                    "Show " .. spellLabel .. " on the class-utility row.",
+                    function()
+                        return ResolveDashboardSlotIcon(entryRef)
                     end
                 ), "utility icon show " .. spellLabel:lower() .. " per spell", true)
             end
@@ -2875,8 +3311,8 @@ local function BuildClassModulesTab(addRow, content)
     addRow("class", CreateDashboardSliderCard(
         content, "Utility Icon Size", 16, 40, 1,
         function() return GetDBVal("utilityIconSize") or 25 end,
-        function(v) SetDBVal("utilityIconSize", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end end
-    ), "utility icon size", true)
+        function(v) SetDBVal("utilityIconSize", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, nil) end end
+    , nil, nil, "utilityIconSize"), "utility icon size", true)
     if ns.isForever == true then
         addRow("class", CreateNoticeBox(
             content,
@@ -2888,21 +3324,21 @@ local function BuildClassModulesTab(addRow, content)
         addRow("class", CreateDashboardSliderCard(
             content, "Class Utility Icon Spacing (px)", 0, 16, 1,
             function() return GetDBVal("utilityIconSpacing") or 3 end,
-            function(v) SetDBVal("utilityIconSpacing", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end end
-        ), "class utility icon spacing gap", true)
+            function(v) SetDBVal("utilityIconSpacing", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true, nil) end end
+        , nil, nil, "utilityIconSpacing"), "class utility icon spacing gap", true)
     end
     addRow("class", CreateDashboardSliderCard(
         content, "Proc Alert Scale", 0.5, 2.5, 0.05,
         function() return GetDBVal("procAlertScale") or 1 end,
         function(v) SetDBVal("procAlertScale", v); if ns.ApplyProcAlertScale then ns.ApplyProcAlertScale() end end
-    ), "proc alert scale size", true)
+    , nil, nil, "procAlertScale"), "proc alert scale size", true)
     addRow("class", CreatePillToggleCard(
         content, "Show Weapon Enchant Icons", "Rogue poisons / Shaman imbues beside the Main Hand bar: icon when enchanted, red ! when a weapon has none.",
         function() return GetDBVal("showEnchantIcons") ~= false end,
         function(v) SetDBVal("showEnchantIcons", v); if ns.UpdateWeaponEnchantIcons then ns.UpdateWeaponEnchantIcons() end end
     ), "weapon enchant icons poisons imbues")
     addRow("class", CreatePillToggleCard(
-        content, "Show Centre Proc Alerts", "Icon-only centre-screen callouts: Overpower, Riposte, Counterattack, Mongoose Bite, Lock and Load, Art of War, plus missing poison/imbue and pet reminders.",
+        content, "Show Centre Proc Alerts", "Icon-only centre-screen callouts: Overpower, Riposte, Counterattack, Mongoose Bite, Lock and Load, Art of War, plus missing poison/imbue and pet reminders. These proc abilities also appear in the Buff/Proc icon row, not the Cooldowns HUD.",
         function() return GetDBVal("showProcAlerts") ~= false end,
         function(v) SetDBVal("showProcAlerts", v) end
     ), "centre proc alerts overpower riposte")
@@ -3067,16 +3503,16 @@ local function BuildForeverTab(addRow, content)
             SetDBVal("foreverAuraIconSpacing", v)
             if ns.UpdateForeverAuraIcons then ns.UpdateForeverAuraIcons(0) end
         end
-    ), "forever aura icon spacing gap buffs debuffs utility")
+    , nil, nil, "foreverAuraIconSpacing"), "forever aura icon spacing gap buffs debuffs utility")
 
     addRow("forever", CreateDashboardSliderCard(
         content, "Forever Target Debuff Icon Size (px)", 12, 48, 2,
-        function() return GetDBVal("foreverDebuffIconSize") or 24 end,
+        function() return GetDBVal("foreverDebuffIconSize") or 30 end,
         function(v)
             SetDBVal("foreverDebuffIconSize", v)
             if ns.UpdateForeverAuraIcons then ns.UpdateForeverAuraIcons(0) end
         end
-    ), "forever debuff icon size slider")
+    , nil, nil, "foreverDebuffIconSize"), "forever debuff icon size slider")
 
     addRow("forever", CreatePillToggleCard(
         content, "Master Glow Effects Toggle",
@@ -3193,7 +3629,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudIconSize", v)
             RefreshCooldownHudNow(false)
         end
-    ), "cooldown icon size px")
+    , nil, nil, "cooldownHudIconSize"), "cooldown icon size px")
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Match Icon Size To Bar Width",
@@ -3225,7 +3661,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudBorderSize", v)
             RefreshCooldownHudNow(false)
         end
-    ), "cooldown icon border size thickness")
+    , nil, nil, "cooldownHudBorderSize"), "cooldown icon border size thickness")
 
     addRow("cooldowns", CreateDashboardSliderCard(
         content, "Horizontal Icon Spacing (px)", 0, 20, 1,
@@ -3237,7 +3673,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudIconSpacing", v)
             RefreshCooldownHudNow(false)
         end
-    ), "cooldown icon spacing gap horizontal")
+    , nil, nil, "cooldownHudIconSpacing"), "cooldown icon spacing gap horizontal")
 
     addRow("cooldowns", CreateDashboardSliderCard(
         content, "Y-Gap Below Power Bar (px)", 0, 40, 1,
@@ -3249,7 +3685,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudGap", v)
             if ns.UpdateCooldownHUDAnchor then ns.UpdateCooldownHUDAnchor(true) end
         end
-    ), "cooldown vertical y gap below power bar")
+    , nil, nil, "cooldownHudGap"), "cooldown vertical y gap below power bar")
 
     addRow("cooldowns", CreateDashboardSliderCard(
         content, "Max Icons Per Row (Before Balanced Wrap)", 2, 12, 1,
@@ -3258,7 +3694,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudMaxPerRow", v)
             RefreshCooldownHudNow(false)
         end
-    ), "cooldown max icons per row wrap")
+    , nil, nil, "cooldownHudMaxPerRow"), "cooldown max icons per row wrap")
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Split Utility Icons Right", "Render Defensive + Utility cooldowns in their own group right of the offensive row (off by default).",
@@ -3280,7 +3716,7 @@ local function BuildCooldownsTab(addRow, content)
         content, "Countdown Font Scale", 0.7, 1.6, 0.05,
         function() return GetDBVal("cooldownHudFontScale") or 1 end,
         function(v) SetDBVal("cooldownHudFontScale", v); RefreshCooldownHudNow(true) end
-    ), "cooldown countdown font scale size", true)
+    , nil, nil, "cooldownHudFontScale"), "cooldown countdown font scale size", true)
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Tint Unaffordable Icons Blue", "Icons whose spell you cannot afford right now tint blue (insufficient power).",
@@ -3301,7 +3737,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudOocAlpha", v)
             RefreshCooldownHudNow(false)
         end
-    ), "cooldown out of combat alpha opacity")
+    , nil, nil, "cooldownHudOocAlpha"), "cooldown out of combat alpha opacity")
 
     addRow("cooldowns", CreateSectionBanner(content, "INVERTED SWIPE & 5s COMING-READY GLOW", "Starts dark on cooldown and lights up clockwise; glows gold in final ready window."), "cooldowns inverted swipe dark 5s ready glow numbers charges")
 
@@ -3322,7 +3758,7 @@ local function BuildCooldownsTab(addRow, content)
             SetDBVal("cooldownHudGlowSeconds", v)
             RefreshCooldownHudNow(true)
         end
-    ), "cooldowns glow threshold seconds")
+    , nil, nil, "cooldownHudGlowSeconds"), "cooldowns glow threshold seconds")
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Show Countdown Numbers",
@@ -3393,9 +3829,10 @@ local function BuildCooldownsTab(addRow, content)
 
     local catalog = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(GetPlayerClassToken()) or {}
     for _, item in ipairs(catalog) do
-        local statusTag = item.isKnown and "|cffCEFD02[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
+        local statusTag = item.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
         local catTag = tostring(item.category or "offensive"):gsub("^%l", string.upper)
-        local spellRow = CreatePillToggleCard(
+        local itemRef = item
+        local spellRow = CreateAbilityToggleCard(
             content,
             string.format("%s  %s", item.name, statusTag),
             string.format("Category: %s  •  Toggle off to suppress this cooldown even when known.", catTag),
@@ -3412,6 +3849,10 @@ local function BuildCooldownsTab(addRow, content)
                     db.cooldownHudDisabledSpells[item.key] = true
                 end
                 RefreshCooldownHudNow(true)
+            end,
+            string.format("%s — Category: %s. Toggle off to suppress this cooldown even when known.", item.name, catTag),
+            function()
+                return ResolveDashboardSlotIcon(itemRef)
             end
         )
         local origSpellRefresh = spellRow.refresh
@@ -3423,7 +3864,7 @@ local function BuildCooldownsTab(addRow, content)
             if type(liveList) == "table" and spellRow.text and spellRow.text.SetText then
                 for _, entry in ipairs(liveList) do
                     if entry.key == itemKey then
-                        local liveTag = entry.isKnown and "|cffCEFD02[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
+                        local liveTag = entry.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
                         spellRow.text:SetText(string.format("%s  %s", entry.name or itemName, liveTag))
                         break
                     end
@@ -3464,7 +3905,7 @@ local function BuildResetTab(addRow, content)
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 18, -14)
     ApplyFont(title, 18, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cffE02000" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
 
     local client = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     client:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -3495,7 +3936,7 @@ local function BuildResetTab(addRow, content)
         SST_THEME.accentLime,
         function()
             if ns.RestoreAllBarPositions then ns.RestoreAllBarPositions() end
-            print("|cffCEFD02Super Swing Timer:|r Restored default bar positions.")
+            print("|cffE02000Super Swing Timer:|r Restored default bar positions.")
         end
     ), "restore default bar positions")
 
@@ -3711,7 +4152,7 @@ local function BuildDiagnosticsPane(container)
 end
 
 -- ============================================================
--- Dashboard Panel Construction (800w x 1100h Sidebar Studio)
+-- Dashboard Panel Construction (1080w x 760h Sidebar Studio)
 -- ============================================================
 local TAB_DEFS = {
     { id = "general",     label = "Overview & Bars",   dividerAfter = false },
@@ -3738,7 +4179,7 @@ local function BuildConfigPanel()
     panel:RegisterForDrag("LeftButton")
     panel:SetScript("OnDragStart", function(self) if self.StartMoving then self:StartMoving() end end)
     panel:SetScript("OnDragStop", function(self) if self.StopMovingOrSizing then self:StopMovingOrSizing() end end)
-    PaintFlatBox(panel, SST_THEME.bgOuter, SST_THEME.borderBronze)
+    PaintFlatBox(panel, SST_THEME.bgOuter, SST_THEME.borderActive)
     ns.ApplyConfigPanelResponsiveSize(panel)
     panel:Hide()
 
@@ -3756,9 +4197,12 @@ local function BuildConfigPanel()
 
     local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -8)
+    -- RIGHT bound is added after the header buttons exist (below) so the
+    -- title/subtitle wrap/clip instead of running under Preview/Move at
+    -- minimum responsive scale.
     ApplyFont(title, 16, "OUTLINE")
     title:SetTextColor(unpack(SST_THEME.textPrimary))
-    title:SetText("SUPER SWING TIMER  |cffCEFD02" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
+    title:SetText("SUPER SWING TIMER  |cffE02000" .. (ns.GetDisplayVersion and ns.GetDisplayVersion() or "v?") .. "|r")
 
     local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
@@ -3785,9 +4229,27 @@ local function BuildConfigPanel()
         closeTxt:SetTextColor(unpack(SST_THEME.textSecondary))
     end)
 
+    -- Active-class identity icon beside the close button (SwedgeTimer
+    -- dashboard header parity); unknown classes simply omit it. The
+    -- Preview button anchors to the class icon when present (otherwise
+    -- to the close button) so the two never overlap.
+    local headerClassTex = GetClassIconTexture(GetPlayerClassToken())
+    local headerRightAnchor = closeBtn
+    if headerClassTex ~= nil then
+        local classIcon = header:CreateTexture(nil, "ARTWORK")
+        classIcon:SetSize(24, 24)
+        classIcon:SetPoint("RIGHT", closeBtn, "LEFT", -10, 0)
+        if type(classIcon.SetTexCoord) == "function" then
+            classIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
+        classIcon:SetTexture(headerClassTex)
+        panel.classIcon = classIcon
+        headerRightAnchor = classIcon
+    end
+
     local previewBtn = CreateOptionalBackdropFrame("Button", nil, header)
     previewBtn:SetSize(96, 28)
-    previewBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
+    previewBtn:SetPoint("RIGHT", headerRightAnchor, "LEFT", -8, 0)
     PaintFlatBox(previewBtn, SST_THEME.bgCard, SST_THEME.borderSubtle)
     local previewTxt = previewBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     previewTxt:SetPoint("CENTER")
@@ -3825,6 +4287,17 @@ local function BuildConfigPanel()
     end)
     panel.moveHeaderBtn = moveBtn
     panel.moveHeaderText = moveTxt
+    -- Clear the earlier TOPLEFT-only anchors so each string is bounded by a
+    -- fresh LEFT/RIGHT pair (TOPLEFT keeps the pinch to the logo; TOPRIGHT
+    -- clips before the buttons) instead of accumulating a second anchor.
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -8)
+    title:SetPoint("TOPRIGHT", moveBtn, "LEFT", -12, -8)
+    title:SetJustifyH("LEFT")
+    sub:ClearAllPoints()
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    sub:SetPoint("TOPRIGHT", moveBtn, "LEFT", -12, -4)
+    sub:SetJustifyH("LEFT")
     panel.moveHeaderBg = moveBg
     panel.moveHeaderBorder = moveBorder
 
@@ -3871,13 +4344,13 @@ local function BuildConfigPanel()
     PaintFlatBox(viewport, SST_THEME.bgOuter, SST_THEME.borderSubtle)
 
     local scrollFrame = CreateFrame("ScrollFrame", "SuperSwingTimerConfigScrollFrame", viewport, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", viewport, "TOPLEFT", 4, -8)
-    scrollFrame:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", -28, 8)
+    scrollFrame:SetPoint("TOPLEFT", viewport, "TOPLEFT", CONTENT_PADDING_X - 8, -CONTENT_PADDING_TOP)
+    scrollFrame:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", -SCROLLBAR_GUTTER, CONTENT_PADDING_TOP)
     EnableScrollFrameMouseWheel(scrollFrame, 42)
     panel.scrollFrame = scrollFrame
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(DASHBOARD_WIDTH - SIDEBAR_WIDTH - 46, 900)
+    content:SetSize(DASHBOARD_WIDTH - SIDEBAR_WIDTH - CONTENT_PADDING_X * 2 - SCROLLBAR_GUTTER, 900)
     scrollFrame:SetScrollChild(content)
     panel.scrollChild = content
 
@@ -3921,7 +4394,7 @@ local function BuildConfigPanel()
 
     -- 5. Sidebar Navigation Buttons + Match Badges
     panel.quickTabButtons = {}
-    local tabY = -54
+    local tabY = -58
     local function ReflowDashboard()
         local activeTab = panel.activeTabId or "general"
         local query = SafeTrim(searchBox:GetText() or ""):lower()
@@ -3971,7 +4444,7 @@ local function BuildConfigPanel()
         diagPane:Hide()
         scrollFrame:Show()
 
-        local yCursor = -8
+        local yCursor = -CONTENT_PADDING_TOP
         local shownCount = 0
         for _, r in ipairs(allRows) do
             local visible = (r._tabId == activeTab)
@@ -3984,11 +4457,11 @@ local function BuildConfigPanel()
 
             if visible then
                 r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", content, "TOPLEFT", 12, yCursor)
-                r:SetPoint("TOPRIGHT", content, "TOPRIGHT", -12, yCursor)
+                r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, yCursor)
+                r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, yCursor)
                 r:Show()
                 local rh = r.layoutHeight or (r.GetHeight and r:GetHeight()) or 40
-                yCursor = yCursor - rh - 8
+                yCursor = yCursor - rh - (r.isHeader and SECTION_GAP or ROW_GAP)
                 shownCount = shownCount + 1
             else
                 r:Hide()
@@ -3997,15 +4470,15 @@ local function BuildConfigPanel()
 
         if hasQuery and shownCount == 0 then
             emptyNotice:ClearAllPoints()
-            emptyNotice:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -8)
-            emptyNotice:SetPoint("TOPRIGHT", content, "TOPRIGHT", -12, -8)
+            emptyNotice:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -CONTENT_PADDING_TOP)
+            emptyNotice:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -CONTENT_PADDING_TOP)
             emptyNotice:Show()
             yCursor = -90
         else
             emptyNotice:Hide()
         end
 
-        content:SetHeight(math.max(math.abs(yCursor) + 20, 400))
+        content:SetHeight(math.max(math.abs(yCursor) + CONTENT_PADDING_TOP + 8, 400))
     end
     panel.ReflowConfigSections = ReflowDashboard
 
@@ -4048,8 +4521,8 @@ local function BuildConfigPanel()
         tb.refresh = function()
             local isAct = (panel.activeTabId == def.id)
             if isAct then
-                PaintFlatBox(tb, { 0.05, 0.20, 0.28, 0.95 }, SST_THEME.accentLime)
-                lbl:SetTextColor(unpack(SST_THEME.accentLime))
+                PaintFlatBox(tb, SST_THEME.bgCardActive, SST_THEME.accentLime)
+                lbl:SetTextColor(unpack(SST_THEME.textPrimary))
                 activeStripe:Show()
             else
                 PaintFlatBox(tb, SST_THEME.bgSidebar, SST_THEME.bgSidebar)
@@ -4141,6 +4614,7 @@ function ns.InitConfig()
     end
 end
 
+---@param tabId string?
 function ns.ShowDashboard(tabId)
     if not panel then
         ns.InitConfig()
