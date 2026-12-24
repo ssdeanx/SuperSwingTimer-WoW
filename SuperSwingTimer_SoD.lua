@@ -255,6 +255,10 @@ ns.SOD_TRACKED_SPELLS = {
 -- ============================================================
 -- 5. Safe Aura Data Fetcher with Player Caster Filter
 -- ============================================================
+---@param unit string
+---@param targetSpellId (integer|string|integer[]|string[])?
+---@param filter string?
+---@return table?
 function ns.GetSoDAuraData(unit, targetSpellId, filter)
     if not targetSpellId then return nil end
 

@@ -114,7 +114,7 @@ _G.WOW_PROJECT_MISTS_CLASSIC = 19
 _G.WOW_PROJECT_ID = _G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
-        if field == "Version" then return "v0.4.4" end
+        if field == "Version" then return "v0.4.5" end
         if field == "Title" then return "Super Swing Timer" end
         return nil
     end,
@@ -515,30 +515,44 @@ setmetatable(WoWUnitMock, {
 --  The `__call` metamethod above implements the same factory, so both spellings
 --  register a group. Without this method every registration raised
 --  "attempt to call method 'New' (a nil value)" and the run discovered 0 tests.
+---@param name string
+---@param event string?
+---@return table
 function WoWUnitMock:New(name, event)
     return WoWUnitMock(name, event)
 end
 
+---@param cond any
+---@param msg string?
 function WoWUnitMock.IsTrue(cond, msg)
     countAssertion()
     assert(cond, msg or "Expected true, got " .. tostring(cond))
 end
 
+---@param cond any
+---@param msg string?
 function WoWUnitMock.IsFalse(cond, msg)
     countAssertion()
     assert(not cond, msg or "Expected false, got " .. tostring(cond))
 end
 
+---@param val any
+---@param msg string?
 function WoWUnitMock.Exists(val, msg)
     countAssertion()
     assert(val ~= nil, msg or "Expected non-nil value")
 end
 
+---@param a any
+---@param b any
+---@param msg string?
 function WoWUnitMock.AreEqual(a, b, msg)
     countAssertion()
     assert(a == b, (msg and (msg .. ": ") or "") .. string.format("expected '%s', got '%s'", tostring(b), tostring(a)))
 end
 
+---@param key string
+---@param mockFn any
 function WoWUnitMock.Replace(key, mockFn)
     if WoWUnitMock._replaces[key] == nil then
         WoWUnitMock._replaces[key] = _G[key] or false
@@ -547,6 +561,10 @@ function WoWUnitMock.Replace(key, mockFn)
 end
 
 function WoWUnitMock.ClearReplaces()
+    -- The shared player-aura snapshot is cached on the mock clock, which often
+    -- does not advance between tests. Without this, a test that swaps
+    -- UnitAura/UnitBuff would see the previous test's auras.
+    if ns and ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
     for k, v in pairs(WoWUnitMock._replaces) do
         if v == false then
             _G[k] = nil

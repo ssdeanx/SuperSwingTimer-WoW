@@ -13,6 +13,35 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-12-24:** re-read against v0.4.5 + diagnostics/type pass
+(uncommitted on top of HEAD `e670ce4`, v0.4.4). HU-007 is still open with
+no operator verdict. Since the 2026-12-23 sync: the enterprise diagnostics
+rebuild landed (single-snapshot reporting, trace ring with pre-error
+context, `/sst diag trace`, profiler rates/skipped rows + precise-clock
+timer cross-check, re-entrancy-guarded capture, lazy handler re-chain),
+two review rounds were fixed (cast-fraction client units, trap-cache
+uncached-on-error, same-dispatch toggle dedupe, trace pcall decoupling,
+snapshot single-stamp, spark scale agreement on all four application
+sites, duplicate Forever slider removed), and the `wowlua_ls` type pass
+took coverage 63.8% to 69.0% with `missing-*-annotation` at 0. Suite is
+341/341, analyzer 0 errors / 5 baseline warnings. The in-game CPU drop on
+WoW Forever still needs `/sst diag profile` on a Hunter before and after;
+dashboard, spark appearance, and pill clicks likewise remain operator
+in-game checks. No new hands-up raised.
+
+**sync 2026-12-23:** re-read against v0.4.5 code (uncommitted on top of
+HEAD `e670ce4`, v0.4.4). HU-007 is still open with no operator verdict.
+The v0.4.5 player-aura snapshot work (one shared helpful-aura scan per
+render pass, the remaining ten direct scans migrated, trap spellbook
+probes cached) raised no new hands-up, but its review did find real
+defects that were fixed with the suite at 324/324: stale snapshot state
+leaking between tests that swap aura mocks (now invalidated in the
+harness `ClearReplaces`), a Lightning Shield charge count re-read at a
+possibly stale snapshot index (now taken from the matched slot), and a
+source-pin test window that could pass vacuously. One open item is not a
+desk disagreement but an unverified claim: the in-game CPU drop on WoW
+Forever still needs `/sst diag profile` on a Hunter before and after.
+
 **sync 2026-12-21:** re-read against v0.4.4 code (uncommitted on top of
 HEAD `5216303`, v0.4.2). HU-007 is still open with no operator verdict.
 The v0.4.3 move-mode/group-lock review findings were all addressed in

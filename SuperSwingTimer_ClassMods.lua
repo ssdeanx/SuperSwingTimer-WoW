@@ -257,7 +257,10 @@ local function QuerySpellCooldown(spellToken)
     end
 
     local isEnabled = enabled == nil or enabled == 1 or enabled == true
-    if not isEnabled or type(startTime) ~= "number" or type(duration) ~= "number" or duration <= 0 then
+    if not isEnabled or type(startTime) ~= "number" or type(duration) ~= "number" then
+        return nil, nil
+    end
+    if duration <= 0 then
         return nil, nil
     end
 
@@ -314,13 +317,18 @@ local function BuildTargetAuraSnapshot()
     return list
 end
 
+local function IsTargetAuraDataSecret()
+    return ns.isForever == true and ns.IsAuraDataSecret ~= nil and ns.IsAuraDataSecret() == true
+end
+
 local function GetTargetAuraSnapshot(force)
-    if ns.isForever and ns.IsAuraDataSecret and ns.IsAuraDataSecret() then
+    if IsTargetAuraDataSecret() then
         return EMPTY_AURA_SNAPSHOT
     end
     local now = GetCurrentTime()
+    local snapshotAge = now - targetAuraSnapshotAt
     if force ~= true and targetAuraSnapshot ~= nil and targetAuraSnapshotAt >= 0
-        and (now - targetAuraSnapshotAt) < TARGET_AURA_SNAPSHOT_TTL then
+        and snapshotAge >= 0 and snapshotAge < TARGET_AURA_SNAPSHOT_TTL then
         return targetAuraSnapshot
     end
     local ok, snap = pcall(BuildTargetAuraSnapshot)
@@ -354,7 +362,13 @@ local function IterateTargetAuras(force)
             return idx, snap[idx]
         end
     end
-    -- Snapshot build failed: fall back to the original direct scan.
+    -- Snapshot build failed: fall back to the original direct scan, but
+    -- never in secret mode. Secrecy can flip after GetTargetAuraSnapshot's
+    -- check, and raw target reads raise on WoW Forever; answer empty there,
+    -- mirroring the player-snapshot consumers' fallback gates.
+    if IsTargetAuraDataSecret() then
+        return function() return nil end
+    end
     local idx = 0
     return function()
         idx = idx + 1
@@ -370,6 +384,146 @@ local function IterateTargetAuras(force)
     end
 end
 ns.IterateTargetAuras = IterateTargetAuras
+
+-- Shared player-aura snapshot: every tracked-icon getter below re-scanned all
+-- 40 helpful auras once PER TRACKED SPELL. One snapshot per 0.05s window now
+-- serves them all; UNIT_AURA(player) invalidates it eagerly. A failed build
+-- (pcall) falls back to direct per-caller scans, so behavior never changes.
+local PLAYER_AURA_SNAPSHOT_TTL = 0.05
+local playerAuraCount = nil
+local playerAuraSnapshotAt = -1
+-- Preallocated so a rebuild allocates no tables in the hot path.
+local playerAuraScratch = {}
+
+local function BuildPlayerAuraSnapshot()
+    local count = 0
+    for index = 1, 40 do
+        local name, duration, expirationTime, spellId, stackCount, icon =
+            GetHelpfulAuraData("player", index)
+        if not name then break end
+        count = count + 1
+        local slot = playerAuraScratch[count]
+        if slot == nil then
+            slot = {}
+            playerAuraScratch[count] = slot
+        end
+        slot.name = name
+        slot.duration = duration
+        slot.expirationTime = expirationTime
+        slot.spellId = spellId
+        slot.count = stackCount
+        slot.icon = icon
+    end
+    return count
+end
+
+--- Iterate the player's helpful auras once per 0.05s window (shared snapshot).
+--  Yields (index, { name, duration, expirationTime, spellId, count, icon })
+--  like the direct scan it replaces. Returns nil while aura data is secret
+--  on WoW Forever: consumers gate their direct-scan fallbacks on the same
+--  secret check (IsPlayerAuraDataSecret) and answer no-match without
+--  touching the aura APIs, instead of treating an empty iteration as
+--  authoritative or erroring into the raw calls.
+--  A failed snapshot build returns nil so the caller falls back to its own
+--  direct scan.
+--  A backwards clock jump (age < 0 with a valid stamp) counts as expired:
+--  rebuild ONCE at the new timebase and re-stamp, rather than serving a
+--  possibly stale snapshot forever while the clock is behind.
+---@param force boolean?
+---@return (fun(): (integer, table)?)?
+function ns.IteratePlayerAuras(force)
+    if ns.isForever and ns.IsAuraDataSecret and ns.IsAuraDataSecret() then
+        return nil
+    end
+    local now = GetCurrentTime()
+    local snapshotAge = now - playerAuraSnapshotAt
+    if force == true or playerAuraCount == nil or playerAuraSnapshotAt < 0
+        or snapshotAge < 0 or snapshotAge >= PLAYER_AURA_SNAPSHOT_TTL then
+        local ok, count = pcall(BuildPlayerAuraSnapshot)
+        if not ok or type(count) ~= "number" then
+            playerAuraCount = nil
+            playerAuraSnapshotAt = -1
+            return nil
+        end
+        playerAuraCount = count
+        playerAuraSnapshotAt = now
+    end
+    -- Each call gets its own cursor: a shared one would let one loop consume
+    -- the snapshot for every later loop in the same window.
+    local cursor = 0
+    local count = playerAuraCount or 0
+    return function()
+        cursor = cursor + 1
+        if cursor > count then return nil end
+        return cursor, playerAuraScratch[cursor]
+    end
+end
+
+--- Drop the shared player-aura snapshot (call on UNIT_AURA for the player).
+function ns.InvalidatePlayerAuraSnapshot()
+    playerAuraCount = nil
+    playerAuraSnapshotAt = -1
+end
+
+--- Match one tracked spell against the shared player-aura snapshot.
+--  Same precedence as the per-caller scans it replaces: exact spellId, then
+--  any altSpellIds entry, then the localized name.
+--  The fourth return tells a caller whether the spell matched at all, so a
+--  matched-but-untimed aura still stops the fallback chain exactly like the
+--  original inline scan did.
+--  @param info (table) tracked spell entry (spellId, name, altSpellIds)
+--  @param allowUntimed (boolean|nil) return the untimed sentinel on a hit
+--  @return (number|nil) remaining, (number|nil) total, (number|nil) stacks,
+--          (boolean) matched
+local function IsPlayerAuraDataSecret()
+    return ns.isForever == true and ns.IsAuraDataSecret ~= nil and ns.IsAuraDataSecret() == true
+end
+
+local function GetTrackedSpellRemaining(info, allowUntimed)
+    local iter = ns.IteratePlayerAuras(false)
+    if iter then
+        for _, aura in iter do
+            local auraSpellId = aura.spellId
+            if auraSpellId == info.spellId
+                or (info.altSpellIds and auraSpellId ~= nil and info.altSpellIds[auraSpellId])
+                or aura.name == info.name then
+                local expirationTime = aura.expirationTime
+                if type(expirationTime) == "number" and expirationTime > 0 then
+                    return math.max(expirationTime - GetCurrentTime(), 0),
+                        math.max(aura.duration or 1, 1), aura.count or 0, true
+                end
+                if allowUntimed then
+                    return 99999, 99999, aura.count or 0, true
+                end
+                return nil, nil, nil, true
+            end
+        end
+        return nil, nil, nil, false
+    end
+    -- Snapshot build failed (or aura data is secret): in secret mode the
+    -- direct scan must not run at all — its first read raises on Forever —
+    -- so answer no-match. Otherwise fall back to the original direct scan.
+    if IsPlayerAuraDataSecret() then
+        return nil, nil, nil, false
+    end
+    for index = 1, 40 do
+        local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
+        if not auraName then break end
+        if auraSpellId == info.spellId
+            or (info.altSpellIds and auraSpellId ~= nil and info.altSpellIds[auraSpellId])
+            or auraName == info.name then
+            if type(expirationTime) == "number" and expirationTime > 0 then
+                return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0, true
+            end
+            if allowUntimed then
+                return 99999, 99999, count or 0, true
+            end
+            return nil, nil, nil, true
+        end
+    end
+    return nil, nil, nil, false
+end
+ns.GetTrackedSpellRemaining = GetTrackedSpellRemaining
 
 local buffScratchIcons = {}
 local buffScratchSeen = {}
@@ -431,6 +585,10 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
         return
     end
     ctx.timer = 0
+    -- The shared player-aura snapshot (ns.IteratePlayerAuras) is rebuilt at
+    -- most once per PLAYER_AURA_SNAPSHOT_TTL window and invalidated eagerly
+    -- on UNIT_AURA(player), so every tracked spell in every row matches
+    -- against the same scan.
 
     local setIconGlow = ns.Glow and ns.Glow.SetIcon
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
@@ -959,14 +1117,16 @@ local PALADIN_TWIST_MAX_WINDOW = 0.8
 --- byte-identical to the shipped v0.3.9 bar until it can be tested on a
 --- real classic_era client. classic_anniversary/Titanforge/Forever were
 --- always 3s.
---- @return (number) ICD window seconds
+---@return number # ICD window seconds
 function ns.GetWindfuryIcdSeconds()
     return 3.0
 end
 
 --- Placed-trap vertical-bar fraction: remaining/duration clamped 0..1.
 --- Unreadable inputs read nil (bar hidden, never fabricated).
---- @return (number|nil) fraction
+---@param remaining any
+---@param duration any
+---@return number?
 function ns.TrapDurationFraction(remaining, duration)
     local rem = ns.SafeNumber(remaining)
     local dur = ns.SafeNumber(duration)
@@ -980,7 +1140,10 @@ end
 --- Extra horizontal width the trap-icon zone reserves ahead of the
 --- utility row (0 when no trap slot is visible): visible slots at the
 --- utility icon size/gap plus one 8px air gap from the utility row.
---- @return (number) extra pixels
+---@param visibleCount any
+---@param iconSize any
+---@param gap any
+---@return number
 function ns.TrapUtilityExtraWidth(visibleCount, iconSize, gap)
     local n = ns.SafeNumber(visibleCount)
     local size = ns.SafeNumber(iconSize)
@@ -994,8 +1157,8 @@ end
 --- Pure placed-trap lifetime parser: reads the ground-existence window
 --- out of a trap spell DESCRIPTION ("Trap will exist for 1 min"). The
 --- numeral is locale-stable; units matched as min/sec prefixes.
---  @param description (string|nil) spell description text
---  @return (number|nil) seconds, or nil when unparseable
+---@param description any
+---@return number?
 function ns.ParseTrapPlacedDuration(description)
     if type(description) ~= "string" then return nil end
     local mins = string.match(description, "(%d+)%s*min")
@@ -1019,8 +1182,8 @@ local trapPlacedDurationCache = {}
 --- are static per client). Unreadable descriptions (secret/absent API)
 --- read nil -> caller falls back to the web-verified constant table
 --- (60s ground lifetime on all three clients' spell data).
---  @param spellId (number|nil) trap spell ID
---  @return (number|nil) seconds
+---@param spellId number?
+---@return number?
 function ns.GetTrapPlacedDuration(spellId)
     if type(spellId) ~= "number" then return nil end
     local cached = trapPlacedDurationCache[spellId]
@@ -1055,7 +1218,12 @@ end
 --- 1.5s of the placed window is the trap running out; one seen out of
 --- combat is the trap being taken away (leash range) - also expired;
 --- anything else in combat is the trap springing.
---- @return (string) "wait" | "keep" | "expired" | "sprung"
+---@param expiresAt number?
+---@param goneAt number?
+---@param now number?
+---@param inCombat boolean?
+---@param lastSentAt number?
+---@return "wait"|"keep"|"expired"|"sprung"
 function ns.TrapCooldownVerdict(expiresAt, goneAt, now, inCombat, lastSentAt)
     if type(goneAt) ~= "number" or type(now) ~= "number" then return "wait" end
     if (now - goneAt) < 0.4 then return "wait" end
@@ -1084,14 +1252,14 @@ end
 --      (ticks still land, nothing is observable);
 --    * a predicted tick that passes with no proving gain drops the anchor.
 --  `state` carries { prev, prevAt, anchor, unknown } across calls.
---  @param st (table) predictor state
---  @param now (number) current time
---  @param energy (number|nil) current energy (nil when unreadable)
---  @param maxEnergy (number|nil) energy cap
---  @param period (number) tick period (2s classic)
---  @param tickGain (number) energy gained per tick
---  @param knownGrants (table|nil) set of recognised non-tick gain deltas
---  @return (number|nil) seconds until the next tick, or nil when unprovable
+---@param st table
+---@param now number
+---@param energy number?
+---@param maxEnergy number?
+---@param period number
+---@param tickGain number
+---@param knownGrants table<integer, boolean>?
+---@return number?
 function ns.PredictEnergyTickIn(st, now, energy, maxEnergy, period, tickGain, knownGrants)
     local tolerance = 0.25
     if type(period) ~= "number" or period <= 0 then period = 2 end
@@ -1181,7 +1349,8 @@ end
 --- on WoW Forever GetComboPoints is secret while power is restricted
 --- (UnitDocumentation: SecretWhenUnitPowerRestricted), and Lua must never
 --- floor/compare it; callers feed the raw value to widget ranges instead.
---- @return (number|nil) readable count, or nil for the secret path
+---@param raw any
+---@return number?
 function ns.GetComboPointCount(raw)
     local n = ns.SafeNumber(raw)
     if n == nil then return nil end
@@ -1193,13 +1362,16 @@ end
 
 --- Pure cast-bar fraction from raw UnitCastingInfo times (either client
 --- shape). WoW Forever returns millisecond timestamps; Classic returns
---- GetTime() seconds — a span over 1000 is therefore milliseconds. All
---- inputs SafeNumber-gated by the caller shape; unreadable or inverted
---- ranges read nil (bar hidden, never a fabricated fraction).
----  @param startTime (number|nil) cast start (ms on Forever, seconds on Classic)
----  @param endTime (number|nil) cast end, same units as startTime
----  @param nowSec (number|nil) current GetTime() seconds
----  @return (number|nil) fraction 0..1, or nil when unanswerable
+--- WoW Forever returns millisecond timestamps; Classic returns GetTime()
+--- seconds. The unit follows the client (ns.isForever), never magnitude
+--- guessing: bounds far ahead of the seconds clock from a domain skew must
+--- stay seconds (fraction clamps) rather than collapse by 1000x. All inputs
+--- SafeNumber-gated by the caller shape; unreadable or inverted ranges read
+--- nil (bar hidden, never a fabricated fraction).
+---@param startTime number?
+---@param endTime number?
+---@param nowSec number?
+---@return number?
 function ns.NormalizeCastFraction(startTime, endTime, nowSec)
     if type(startTime) ~= "number" or type(endTime) ~= "number" or type(nowSec) ~= "number" then
         return nil
@@ -1212,11 +1384,15 @@ function ns.NormalizeCastFraction(startTime, endTime, nowSec)
     end
     local span = endTime - startTime
     if span <= 0 then return nil end
-    local startMs, endMs = startTime, endTime
-    if span <= 1000 then
-        startMs, endMs = startTime * 1000, endTime * 1000
+    -- Units follow the client: WoW Forever cast times are milliseconds,
+    -- Classic is GetTime() seconds. (The old span/magnitude heuristics each
+    -- misread one shape: span<=1000 ate sub-second Forever casts, magnitude
+    -- guessing ate seconds casts whose bounds skew >60s from the clock.)
+    local startSec, endSec = startTime, endTime
+    if ns.isForever == true then
+        startSec, endSec = startTime / 1000, endTime / 1000
     end
-    local frac = ((nowSec * 1000) - startMs) / (endMs - startMs)
+    local frac = (nowSec - startSec) / (endSec - startSec)
     if frac < 0 then return 0 end
     if frac > 1 then return 1 end
     return frac
@@ -1224,7 +1400,8 @@ end
 
 --- Pure enchant presence classification from one read: true enchanted,
 --- false missing, anything else (nil/secret/wrong type) unknown.
---- @return (string) "enchanted" | "missing" | "unknown"
+---@param hasEnchant any
+---@return "enchanted"|"missing"|"unknown"
 function ns.ClassifyEnchantRead(hasEnchant)
     -- Boolean tests on secret booleans error in tainted code (Secret
     -- Values wiki): a secret read is unknown before any comparison.
@@ -1235,11 +1412,11 @@ function ns.ClassifyEnchantRead(hasEnchant)
 end
 
 --- Compute the Paladin seal twist window duration in seconds.
---  @param mode (string|nil) "None" | "Fixed" | "Dynamic"
---  @param lagMs (number|nil) world latency in ms (for Dynamic mode)
---  @param fixedMs (number|nil) user padding in ms (for Fixed mode)
---  @param isSoD (boolean|nil) Season of Discovery uses a tighter 0.2s baseline
---  @return (number) window duration in seconds
+---@param mode string?
+---@param lagMs number?
+---@param fixedMs number?
+---@param isSoD boolean?
+---@return number
 function ns.GetPaladinTwistWindowSeconds(mode, lagMs, fixedMs, isSoD)
     local base = isSoD == true and PALADIN_TWIST_SOD_WINDOW or PALADIN_TWIST_BASE_WINDOW
     local padding = 0
@@ -1261,6 +1438,14 @@ end
 
 --- Return true when a running GCD + calibrated latency cannot clear before the
 --  current swing lands (while still outside the twist window).
+---@param enabled boolean?
+---@param remainingSeconds number?
+---@param gcdRemainingSeconds number?
+---@param lagMs number?
+---@param lagMultiplier number?
+---@param lagOffsetMs number?
+---@param windowSeconds number?
+---@return boolean
 function ns.IsPaladinTwistImpossible(enabled, remainingSeconds, gcdRemainingSeconds, lagMs, lagMultiplier, lagOffsetMs, windowSeconds)
     if not enabled then return false end
     if type(remainingSeconds) ~= "number" or remainingSeconds ~= remainingSeconds then return false end
@@ -1278,6 +1463,10 @@ end
 
 --- Compute the GCD-clear reseal marker fraction on the current swing [0, 1],
 --  or nil when no GCD is running or the GCD clears outside this swing.
+---@param swingDuration any
+---@param swingRemaining any
+---@param gcdRemaining any
+---@return number?
 function ns.GetPaladinResealMarkerFraction(swingDuration, swingRemaining, gcdRemaining)
     if type(swingDuration) ~= "number" or swingDuration ~= swingDuration or swingDuration <= 0 then
         return nil
@@ -1301,28 +1490,57 @@ local function SetupRetPaladin()
     local sealScanFamily, sealScanSpellId, sealScanName, sealScanCount = nil, nil, nil, 0
     local function ScanPaladinSeals()
         local now = GetCurrentTime()
-        if sealScanCacheAt >= 0 and (now - sealScanCacheAt) < 0.05 then
+        -- Secret re-check: a cache built just before secrecy flipped must
+        -- not serve stale seals for the rest of its 0.05s window.
+        local sealScanAge = now - sealScanCacheAt
+        if sealScanCacheAt >= 0 and sealScanAge >= 0 and sealScanAge < 0.05
+            and not IsPlayerAuraDataSecret() then
             return sealScanFamily, sealScanSpellId, sealScanName, sealScanCount
         end
         sealScanFamily, sealScanSpellId, sealScanName, sealScanCount = nil, nil, nil, 0
-        if ns.UnitBuff then
+        -- No ns.UnitBuff availability gate here: the shared snapshot path
+        -- (IteratePlayerAuras) does not depend on the UnitBuff wrapper, and
+        -- on Forever the wrapper may be absent while the snapshot still
+        -- carries the native seal auras. Only the direct-scan fallback needs
+        -- the raw reader, and it has its own secret/no-reader guard below.
+        do
             local seen = {}
-            for index = 1, 40 do
-                local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
-                if not auraName then
-                    break
-                end
-                local familyKey = ns.GetPaladinSealFamilyByAuraName and ns.GetPaladinSealFamilyByAuraName(auraName) or nil
-                if not familyKey and ns.GetPaladinSealFamilyBySpellId then
-                    familyKey = ns.GetPaladinSealFamilyBySpellId(auraSpellId)
-                end
-                if familyKey then
-                    if sealScanFamily == nil then
-                        sealScanFamily, sealScanSpellId, sealScanName = familyKey, auraSpellId, auraName
+            local iter = ns.IteratePlayerAuras(false)
+            if iter then
+                for _, aura in iter do
+                    local auraName, auraSpellId = aura.name, aura.spellId
+                    local familyKey = ns.GetPaladinSealFamilyByAuraName and ns.GetPaladinSealFamilyByAuraName(auraName) or nil
+                    if not familyKey and ns.GetPaladinSealFamilyBySpellId then
+                        familyKey = ns.GetPaladinSealFamilyBySpellId(auraSpellId)
                     end
-                    if not seen[familyKey] then
-                        seen[familyKey] = true
-                        sealScanCount = sealScanCount + 1
+                    if familyKey then
+                        if sealScanFamily == nil then
+                            sealScanFamily, sealScanSpellId, sealScanName = familyKey, auraSpellId, auraName
+                        end
+                        if not seen[familyKey] then
+                            seen[familyKey] = true
+                            sealScanCount = sealScanCount + 1
+                        end
+                    end
+                end
+            elseif ns.UnitBuff and not IsPlayerAuraDataSecret() then
+                for index = 1, 40 do
+                    local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
+                    if not auraName then
+                        break
+                    end
+                    local familyKey = ns.GetPaladinSealFamilyByAuraName and ns.GetPaladinSealFamilyByAuraName(auraName) or nil
+                    if not familyKey and ns.GetPaladinSealFamilyBySpellId then
+                        familyKey = ns.GetPaladinSealFamilyBySpellId(auraSpellId)
+                    end
+                    if familyKey then
+                        if sealScanFamily == nil then
+                            sealScanFamily, sealScanSpellId, sealScanName = familyKey, auraSpellId, auraName
+                        end
+                        if not seen[familyKey] then
+                            seen[familyKey] = true
+                            sealScanCount = sealScanCount + 1
+                        end
                     end
                 end
             end
@@ -1726,6 +1944,7 @@ local function SetupRetPaladin()
         if not ns.mhBar then return end
 
         local barParent = GetOverlayParent(ns.mhBar)
+        if not barParent then return end
 
         -- Twist zone: red right-end fill matching Rogue Sinister Strike pattern.
         -- Created on parent overlay frame, set to OVERLAY draw layer for reliable top-of-bar rendering.
@@ -1853,19 +2072,11 @@ local function SetupRetPaladin()
     local PALADIN_BUFF_ICON_GAP = 3
 
     local function GetPaladinSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                if info.allowUntimed == true then
-                    return 99999, 99999, count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, info.allowUntimed == true)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras (debuffs like Judgement)
         if info.kind == "cd" then
@@ -2440,19 +2651,10 @@ end
 -- engine requires remaining > 0, so Retribution Aura shows only on the
 -- Forever native container where the client handles permanence.
 local function GetUtilitySpellRemaining(info)
-    for index = 1, 40 do
-        local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-        if not auraName then break end
-        if auraSpellId == info.spellId
-            or (info.altSpellIds and auraSpellId ~= nil and info.altSpellIds[auraSpellId])
-            or auraName == info.name then
-            if type(expirationTime) == "number" and expirationTime > 0 then
-                return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-            end
-            return 99999, 99999, count or 0
-        end
-    end
-    return nil, nil, nil
+    -- Utility icons treat any match as untimed-visible (99999 sentinel), the
+    -- same behavior the inline scan had.
+    local remaining, total, stacks = GetTrackedSpellRemaining(info, true)
+    return remaining, total, stacks
 end
 
 local function CreateUtilityIcons(spells, icons, sizeKey)
@@ -2588,7 +2790,7 @@ end
 ns.SyncUtilityGroupMoveState = SyncUtilityGroupMoveState
 
 --- Current class-utility drag handle, or nil when never built.
---  @return (frame|nil) the CLASS UTILITY overlay
+---@return table?
 function ns.GetUtilityGroupOverlay()
     return utilityGroupOverlay
 end
@@ -3294,6 +3496,19 @@ local function IsSpellOverlayActive(spellId)
 end
 
 local function HasPlayerBuff(spellId, spellName)
+    local iter = ns.IteratePlayerAuras(false)
+    if iter then
+        for _, aura in iter do
+            if (spellId ~= nil and aura.spellId == spellId)
+                or (spellName ~= nil and aura.name == spellName) then
+                return true
+            end
+        end
+        return false
+    end
+    if IsPlayerAuraDataSecret() then
+        return false
+    end
     for index = 1, 40 do
         local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
         if not auraName then break end
@@ -3683,6 +3898,18 @@ local function SetupWarrior()
     local nextWarriorProtectionScanAt = 0
 
     local function GetShieldBlockAuraData()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if aura.spellId == ns.SHIELD_BLOCK_ID or aura.name == ns.SHIELD_BLOCK_NAME then
+                    return aura.duration, aura.expirationTime, aura.spellId, aura.name
+                end
+            end
+            return nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil
+        end
         for index = 1, 40 do
             local auraName, duration, expirationTime, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -4024,6 +4251,18 @@ local function SetupWarrior()
     local protBuffTimer = 0
 
     local function GetPlayerBuffData(spellId, spellName)
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if aura.spellId == spellId or aura.name == spellName then
+                    return aura.duration, aura.expirationTime
+                end
+            end
+            return nil, nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil, nil
+        end
         for index = 1, 40 do
             local auraName, duration, expirationTime, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then break end
@@ -5002,16 +5241,11 @@ local function SetupWarrior()
     local WARRIOR_BUFF_ICON_GAP = 3
 
     local function GetWarriorSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId ~= nil and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, false)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras (debuffs)
         if info.kind == "cd" then
@@ -5424,6 +5658,7 @@ local function SetupEnhShaman()
         end
 
         local barParent = GetOverlayParent(ns.mhBar)
+        if not barParent then return end
         local weaveOverlayFrame = CreateFrame("Frame", nil, barParent)
         weaveOverlayFrame:SetAllPoints(barParent)
         weaveOverlayFrame:SetFrameStrata(barParent:GetFrameStrata())
@@ -5583,6 +5818,22 @@ local function SetupEnhShaman()
     local wfIcdBar = nil
     local wfLastSwingTime = 0
     local function PlayerHasWindfuryBuff()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if WINDFURY_BUFF_NAME_LOOKUP[aura.name] then
+                    return true
+                end
+
+                if type(aura.spellId) == "number" and WINDFURY_BUFF_SPELL_IDS[aura.spellId] then
+                    return true
+                end
+            end
+            return false
+        end
+        if IsPlayerAuraDataSecret() then
+            return false
+        end
         for index = 1, 40 do
             local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -5877,25 +6128,72 @@ local function SetupEnhShaman()
 
     local WATER_SHIELD_OVERRIDE_COLOR = { r = 0.50, g = 0.80, b = 1.0, a = 0.90 }
 
+    -- Stack count as the shield scan reports it: a positive number or nil.
+    -- The count comes from the same aura tuple as the name match, never from
+    -- a separate read at a possibly stale index.
+    local function NormalizeShieldCount(count)
+        if type(count) == "number" and count > 0 then
+            return count
+        end
+        return nil
+    end
+
     local function IsLightningShieldActive()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for index, aura in iter do
+                local auraName, auraSpellId = aura.name, aura.spellId
+                local auraCount = NormalizeShieldCount(aura.count)
+
+                if type(auraSpellId) == "number" and ns.SHAMAN_LIGHTNING_SHIELD_IDS
+                    and ns.SHAMAN_LIGHTNING_SHIELD_IDS[auraSpellId] then
+                    return auraName, auraSpellId, true, index, auraCount
+                end
+                if type(auraSpellId) == "number" and ns.SHAMAN_WATER_SHIELD_IDS and ns.SHAMAN_WATER_SHIELD_IDS[auraSpellId] then
+                    return auraName, auraSpellId, false, index, auraCount
+                end
+                if ns.SHAMAN_LIGHTNING_SHIELD_NAMES and ns.SHAMAN_LIGHTNING_SHIELD_NAMES[auraName] then
+                    return auraName, auraSpellId, true, index, auraCount
+                end
+                if ns.SHAMAN_WATER_SHIELD_NAMES and ns.SHAMAN_WATER_SHIELD_NAMES[auraName] then
+                    return auraName, auraSpellId, false, index, auraCount
+                end
+                -- Last-resort case-insensitive match on the English literals. Only
+                -- reached once the spell-ID and exact-name tables have both failed,
+                -- so the :lower() allocation is no longer paid for every one of the
+                -- 40 aura slots on the common (shield present) path.
+                local normalizedAuraName = type(auraName) == "string" and auraName:lower() or nil
+                if normalizedAuraName == "lightning shield" then
+                    return auraName, auraSpellId, true, index, auraCount
+                end
+                if normalizedAuraName == "water shield" or normalizedAuraName == "mana shield" then
+                    return auraName, auraSpellId, false, index, auraCount
+                end
+            end
+            return nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil
+        end
         for index = 1, 40 do
-            local auraName, _, _, auraSpellId = GetHelpfulAuraData("player", index)
+            local auraName, _, _, auraSpellId, count = GetHelpfulAuraData("player", index)
             if not auraName then
                 break
             end
+            local auraCount = NormalizeShieldCount(count)
 
             if type(auraSpellId) == "number" and ns.SHAMAN_LIGHTNING_SHIELD_IDS
                 and ns.SHAMAN_LIGHTNING_SHIELD_IDS[auraSpellId] then
-                return auraName, auraSpellId, true, index
+                return auraName, auraSpellId, true, index, auraCount
             end
             if type(auraSpellId) == "number" and ns.SHAMAN_WATER_SHIELD_IDS and ns.SHAMAN_WATER_SHIELD_IDS[auraSpellId] then
-                return auraName, auraSpellId, false, index
+                return auraName, auraSpellId, false, index, auraCount
             end
             if ns.SHAMAN_LIGHTNING_SHIELD_NAMES and ns.SHAMAN_LIGHTNING_SHIELD_NAMES[auraName] then
-                return auraName, auraSpellId, true, index
+                return auraName, auraSpellId, true, index, auraCount
             end
             if ns.SHAMAN_WATER_SHIELD_NAMES and ns.SHAMAN_WATER_SHIELD_NAMES[auraName] then
-                return auraName, auraSpellId, false, index
+                return auraName, auraSpellId, false, index, auraCount
             end
             -- Last-resort case-insensitive match on the English literals. Only
             -- reached once the spell-ID and exact-name tables have both failed,
@@ -5903,41 +6201,26 @@ local function SetupEnhShaman()
             -- 40 aura slots on the common (shield present) path.
             local normalizedAuraName = type(auraName) == "string" and auraName:lower() or nil
             if normalizedAuraName == "lightning shield" then
-                return auraName, auraSpellId, true, index
+                return auraName, auraSpellId, true, index, auraCount
             end
             if normalizedAuraName == "water shield" or normalizedAuraName == "mana shield" then
-                return auraName, auraSpellId, false, index
+                return auraName, auraSpellId, false, index, auraCount
             end
         end
         return nil
-    end
-
-    local function GetShieldChargeCount(auraIndex)
-        if not auraIndex then
-            return nil
-        end
-        -- ns.UnitBuff returns the stack count at position 4; the raw UnitBuff
-        -- global returned it at position 3. Both spell this out so a future
-        -- reader cannot mix the two contracts up again.
-        local _, _, _, count = ns.UnitBuff("player", auraIndex)
-        if type(count) ~= "number" or count <= 0 then
-            return nil
-        end
-        return count
     end
 
     local lsScanAt = -1
     local lsScanName, lsScanLightning, lsScanIndex, lsScanCount = nil, nil, nil, nil
     local function GetLightningShieldScan(force)
         local now = GetCurrentTime()
-        if force ~= true and lsScanAt >= 0 and (now - lsScanAt) < 0.05 then
+        local lsScanAge = now - lsScanAt
+        if force ~= true and lsScanAt >= 0 and lsScanAge >= 0 and lsScanAge < 0.05 then
             return lsScanName, lsScanLightning, lsScanIndex, lsScanCount
         end
-        local shieldName, _, isLightning, auraIndex = IsLightningShieldActive()
-        local count = nil
-        if shieldName and auraIndex then
-            count = GetShieldChargeCount(auraIndex)
-        end
+        -- The charge count comes from the same scan that found the aura, so it
+        -- can never be read from a different aura at a stale index.
+        local shieldName, _, isLightning, auraIndex, count = IsLightningShieldActive()
         lsScanName, lsScanLightning, lsScanIndex, lsScanCount = shieldName, isLightning, auraIndex, count
         lsScanAt = now
         return shieldName, isLightning, auraIndex, count
@@ -6070,16 +6353,11 @@ local function SetupEnhShaman()
     local SHAMAN_BUFF_ICON_GAP = 3
 
     local function GetShamanSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, false)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras (debuffs like Stormstrike)
         if info.kind == "cd" then
@@ -7147,16 +7425,11 @@ local function SetupDruid()
     local DRUID_BUFF_ICON_GAP = 3
 
     local function GetDruidSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, false)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras
         if info.kind == "cd" then
@@ -7897,6 +8170,18 @@ local function SetupHunter()
     end
 
     local function GetRapidFireAuraData()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if aura.spellId == RAPID_FIRE_SPELL_ID or aura.name == RAPID_FIRE_NAME then
+                    return aura.name, aura.duration, aura.expirationTime, aura.spellId
+                end
+            end
+            return nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil
+        end
         for index = 1, 40 do
             local auraName, duration, expirationTime, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -8022,6 +8307,18 @@ local function SetupHunter()
     HUNTER_ASPECT_NAMES["Aspect of the Beast"] = true
 
     local function GetCurrentAspectData()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if HUNTER_ASPECT_NAMES[aura.name] or (type(aura.spellId) == "number" and HUNTER_ASPECT_SPELL_IDS[aura.spellId]) then
+                    return aura.name, aura.spellId or aura.name, aura.icon
+                end
+            end
+            return nil, nil, nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil, nil, nil
+        end
         for index = 1, 40 do
             local auraName, _, _, auraSpellId, _, auraIcon = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -8277,16 +8574,11 @@ local function SetupHunter()
     local HUNTER_BUFF_ICON_GAP = 3
 
     local function GetHunterSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, false)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras (debuffs like Hunter's Mark, Serpent Sting)
         if info.kind == "cd" then
@@ -9511,14 +9803,49 @@ local function SetupHunter()
         return false
     end
 
+    -- Spellbook probes cost up to four pcall'd API calls per candidate ID and
+    -- ran for both slots 20 times a second. A short cache keeps the answer
+    -- fresh enough for a rank learned mid-fight while cutting that ~20x.
+    local TRAP_KNOWN_CACHE_TTL = 1.0
+    local trapKnownCache = {}
     local function IsTrapSlotKnown(slot)
-        local ids = (slot == "fire") and FIRE_TRAP_KNOWN_IDS or FROST_TRAP_KNOWN_IDS
-        for i = 1, #ids do
-            if IsTrapSpellKnown(ids[i]) then
-                return true
+        local now = GetCurrentTime()
+        local cached = trapKnownCache[slot]
+        if cached ~= nil then
+            local age = now - cached.at
+            -- A negative age means the aligned clock rebased backwards; treat
+            -- it as expired so a stale answer is not served until the clock
+            -- catches up plus the full TTL.
+            if age >= 0 and age < TRAP_KNOWN_CACHE_TTL then
+                return cached.known
             end
         end
-        return false
+        local ids = (slot == "fire") and FIRE_TRAP_KNOWN_IDS or FROST_TRAP_KNOWN_IDS
+        local known = false
+        local probeOk = true
+        for i = 1, #ids do
+            local okProbe, probed = pcall(IsTrapSpellKnown, ids[i])
+            if not okProbe then
+                -- A throwing probe must not pin a false negative for the full
+                -- TTL: return the partial answer uncached so the next tick
+                -- re-probes instead of hiding a known trap icon for 1s.
+                probeOk = false
+                break
+            end
+            if probed then
+                known = true
+                break
+            end
+        end
+        if probeOk then
+            trapKnownCache[slot] = { at = now, known = known }
+        end
+        return known
+    end
+    -- Learning a new trap rank must show the icon immediately, not after TTL.
+    function ns.InvalidateTrapKnownCache()
+        trapKnownCache.fire = nil
+        trapKnownCache.frost = nil
     end
 
     local function UpdateSingleTrapIcon(slot, entry, now, previewActive)
@@ -9932,7 +10259,10 @@ local function SetupHunter()
             UpdateHunterFreezingTrapBar(false)
             UpdateHunterFrostTrapBar(false)
             UpdateHunterTrapIcons(false)
-            -- Restack all visible debuff bars above the anchor bar dynamically
+            -- Restack all visible debuff bars above the anchor bar dynamically.
+            -- Deliberately every frame: slots are rewritten unconditionally so a
+            -- bar enabled mid-session is picked up on the next frame (pinned by
+            -- ClassHook_RewritesEveryRestackSlot_EveryFrame_NeverLatches).
             hunterRestackBars[1] = serpentStingBar
             hunterRestackBars[2] = wingClipBar
             hunterRestackBars[3] = concussionShotBar
@@ -10431,6 +10761,18 @@ local COMBO_POINT_MAX = 5
             return nil
         end
 
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if aura.spellId == SLICE_AND_DICE_SPELL_ID or aura.name == SLICE_AND_DICE_NAME then
+                    return aura.duration, aura.expirationTime, aura.spellId, aura.name
+                end
+            end
+            return nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil
+        end
         for index = 1, 40 do
             local auraName, duration, expirationTime, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -11123,6 +11465,7 @@ local COMBO_POINT_MAX = 5
 
         if not ns.rogueSinisterAssistZone then
             local barParent = GetOverlayParent(ns.mhBar)
+            if not barParent then return end
             local cue = barParent:CreateTexture(nil, "ARTWORK")
             cue:SetColorTexture(1, 0, 0, 0.35)
             cue:SetPoint("TOPRIGHT", barParent, "TOPRIGHT", 0, 0)
@@ -11301,6 +11644,18 @@ local COMBO_POINT_MAX = 5
     local ADRENALINE_RUSH_REFRESH_INTERVAL = 0.1
 
     local function GetAdrenalineRushAuraData()
+        local iter = ns.IteratePlayerAuras(false)
+        if iter then
+            for _, aura in iter do
+                if aura.spellId == ADRENALINE_RUSH_SPELL_ID or aura.name == ADRENALINE_RUSH_NAME then
+                    return aura.name, aura.duration, aura.expirationTime, aura.spellId
+                end
+            end
+            return nil
+        end
+        if IsPlayerAuraDataSecret() then
+            return nil
+        end
         for index = 1, 40 do
             local auraName, duration, expirationTime, auraSpellId = GetHelpfulAuraData("player", index)
             if not auraName then
@@ -11434,19 +11789,11 @@ local COMBO_POINT_MAX = 5
     local ROGUE_BUFF_ICON_GAP = 3
 
     local function GetRogueSpellRemaining(info)
-        -- Step 1: Scan helpful auras on the player (buffs)
-        for index = 1, 40 do
-            local auraName, duration, expirationTime, auraSpellId, count = GetHelpfulAuraData("player", index)
-            if not auraName then break end
-            if auraSpellId == info.spellId or (info.altSpellIds and auraSpellId and info.altSpellIds[auraSpellId]) or auraName == info.name then
-                if type(expirationTime) == "number" and expirationTime > 0 then
-                    return math.max(expirationTime - GetCurrentTime(), 0), math.max(duration or 1, 1), count or 0
-                end
-                if info.allowUntimed == true then
-                    return 99999, 99999, count or 0
-                end
-                return nil, nil, nil
-            end
+        -- Step 1: Match against the shared player-aura snapshot (one scan per
+        -- tick serves every tracked spell instead of one scan per spell).
+        local remaining, total, stacks, matched = GetTrackedSpellRemaining(info, info.allowUntimed == true)
+        if matched then
+            return remaining, total, stacks
         end
         -- Step 2: For CD-type, scan target harmful auras (debuffs like Rupture)
         if info.kind == "cd" then
@@ -11632,7 +11979,8 @@ end
 --- with a positive costPercent reads as a percent cost; otherwise the
 --- first entry with a positive readable flat cost wins. Unreadable lists
 --- select nothing (ghost hidden) - never a fabricated segment.
---- @return (table|nil) { mode = "flat"|"percent", cost = number } or nil
+---@param costs any # unreadable lists select nothing (never fabricated)
+---@return {mode: "flat"|"percent", cost: number}?
 function ns.SelectSpellCost(costs)
     if type(costs) ~= "table" then return nil end
     for i = 1, #costs do
@@ -11928,7 +12276,7 @@ local function UpdatePlayerPowerBar()
             if powerType == 1 or powerType == 3 then
                 bar.label:SetText(tostring(curPower))
             elseif maxPower ~= nil then
-                bar.label:SetText(curPower .. "/" .. maxPower)
+                bar.label:SetText(tostring(curPower) .. "/" .. tostring(maxPower))
             else
                 bar.label:SetText(tostring(curPower))
             end

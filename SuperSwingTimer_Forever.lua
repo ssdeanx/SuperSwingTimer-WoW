@@ -71,6 +71,7 @@ ns.hasAuraContainer = HasAuraContainerSupport()
 --  @return (boolean) true when aura data must be treated as secret
 local auraSecretCacheAt = -1
 local auraSecretCacheValue = false
+---@return boolean
 function ns.IsAuraDataSecret()
     local now = 0
     if ns.GetAlignedTime then
@@ -108,6 +109,8 @@ end
 --  restrictions are active, so the classic scan path is safe for that spell.
 --  @param spellID (number) spell identifier
 --  @return (number|nil) secrecy level, or nil when the client cannot answer
+---@param spellID integer
+---@return integer?
 function ns.GetSpellAuraSecrecy(spellID)
     if type(spellID) ~= "number" then
         return nil
@@ -132,6 +135,8 @@ end
 --  restriction is active; AlwaysSecret never passes.
 --  @param spellID (number) spell identifier
 --  @return (boolean) true when a plain UnitAura scan is safe for this spell
+---@param spellID integer
+---@return boolean
 function ns.IsSpellAuraReadable(spellID)
     local secrecy = ns.GetSpellAuraSecrecy(spellID)
     if secrecy == nil then
@@ -156,6 +161,8 @@ end
 --  This is the Forever path; it uses C_UnitAuras directly.
 --  @param spellID (number) aura spell ID
 --  @return (table|nil) { spellID, stacks, duration, expirationTime }
+---@param spellID integer
+---@return {spellID: integer, stacks: number, duration: number, expirationTime: number}?
 function ns.GetForeverPlayerAura(spellID)
     if not IsForeverClient() or type(spellID) ~= "number" then
         return nil
@@ -193,6 +200,7 @@ end
 
 --- Maelstrom Weapon on Forever: 408505 is the aura, 408498 the talent record.
 --  @return (table|nil) normalized aura data with stacks clamped to 1..5
+---@return {spellID: integer, stacks: number, duration: number, expirationTime: number}?
 function ns.GetForeverMaelstromData()
     if not ns.isForever then
         return nil
@@ -229,7 +237,7 @@ local FOREVER_MAELSTROM_CONSUME_WINDOW = 1.0
 --- Read the live Maelstrom Weapon stacks on Forever.
 --  Returns nil when the aura is absent or unreadable. An unreadable read
 --  clears the cached value so the weave math can never use stale stacks.
---  @return (number|nil) stacks in 1..5
+---@return number? # stacks in 1..5
 function ns.GetForeverMaelstromStacks()
     local data = ns.GetForeverMaelstromData()
     if data and ns.foreverMaelstromConsumedAt then
@@ -267,8 +275,8 @@ end
 
 --- Cast-time multiplier from Maelstrom Weapon for one weave spell.
 --  Only Lightning Bolt is reduced; Chain Lightning and the heals return 1.0.
---  @param abbrev (string|nil) weave spell abbreviation
---  @return (number) multiplier in [0, 1]
+---@param abbrev string?
+---@return number # multiplier in [0, 1]
 function ns.ForeverMaelstromMultiplier(abbrev)
     if not ns.isForever or abbrev ~= "LB" then
         return 1.0
@@ -297,8 +305,8 @@ end
 --  Improved Slam (12862) explicitly removes Slam's swing delay; without the
 --  talent the cast still pushes the next swing. Non-Forever clients are never
 --  affected because the helper returns false when ns.isForever is false.
---  @param spellId (number|nil) cast spell ID
---  @return (boolean) true when the swing should pause for this cast
+---@param spellId number?
+---@return boolean # true when the swing should pause for this cast
 function ns.ForeverSlamPausesSwing(spellId)
     if not ns.isForever or tonumber(spellId) ~= 1240193 then
         return false
@@ -837,8 +845,8 @@ for class, ids in pairs(ns.FOREVER_EXTRA_DEBUFFS) do
 end
 
 --- Build the includeSpellIDs map the native container expects.
---  @param list (table) array of numeric spell IDs
---  @return (table) map of spellID -> true
+---@param list integer[]?
+---@return table<integer, boolean>
 function ns.BuildAuraSpellIDMap(list)
     local map = {}
     for _, spellID in ipairs(list or {}) do
@@ -1439,6 +1447,7 @@ function ns.RefreshForeverAuraGlows()
     UpdateForeverGlowEntries()
 end
 
+---@return integer
 function ns.GetForeverAuraGlowCount()
     return #foreverGlowEntries
 end
@@ -1446,6 +1455,7 @@ end
 --- Report glow overlay failures: rim builds that threw, then update passes that
 --  threw. /sst diag uses this to tell "the glow is disabled" apart from "the
 --  rim never got built on this client".
+---@return integer rimFailures, integer updateFailures
 function ns.GetForeverAuraGlowFailures()
     return glowArtFailures, glowUpdateFailures
 end
@@ -1454,6 +1464,7 @@ ns.FOREVER_GLOW_TEXTURE = FOREVER_GLOW_TEXTURE
 
 --- Read the expiring-glow window so the settings label and the headless suite
 --  report the value the curve actually uses.
+---@return number
 function ns.GetForeverAuraGlowSeconds()
     return FOREVER_AURA_GLOW_SECONDS
 end
@@ -1866,11 +1877,15 @@ end
 --  The configured value is the WIDTH; the height follows the 30x25 default
 --  aspect so the buff and debuff rows always match. Tiny configured values
 --  clamp so the icons stay readable.
---  @param iconWidth (number|nil) configured icon width
---  @return (number) icon width, (number) icon height
+---@param iconWidth number?
+---@return number width, number height
 function ns.GetForeverIconDimensions(iconWidth)
     local width = iconWidth
-    if type(width) ~= "number" or width <= 0 then
+    if type(width) ~= "number" then
+        width = ICON_DEFAULT_WIDTH
+    end
+    ---@cast width number
+    if width <= 0 then
         width = ICON_DEFAULT_WIDTH
     end
     local height = width * ICON_HEIGHT_PER_WIDTH
@@ -1886,13 +1901,18 @@ function ns.GetForeverIconDimensions(iconWidth)
 end
 
 --- Buff proc icon width and height.
---  @param baseSize (number|nil) configured icon width
---  @return (number) icon width, (number) icon height
+---@param baseSize number?
+---@return number width, number height
 function ns.GetForeverBuffIconDimensions(baseSize)
     local base = baseSize
-    if type(base) ~= "number" or base <= 0 then
+    if type(base) ~= "number" then
         base = GetBuffSize()
     end
+    ---@cast base number
+    if base <= 0 then
+        base = GetBuffSize()
+    end
+    ---@cast base number?
     return ns.GetForeverIconDimensions(base)
 end
 
@@ -1909,8 +1929,8 @@ end
 --  Tracks the primary swing bar height, clamped to the stance icon range,
 --  plus one icon step (LEFT_STANCE_SIZE_BONUS) so the active state is easy to
 --  read next to the bar.
---  @param bar (Frame|nil) anchor bar
---  @return (number) square icon size in pixels
+---@param bar any? # anchor bar (defensively probed: only GetHeight is read, under pcall)
+---@return number # square icon size in pixels
 function ns.GetForeverStanceIconSize(bar)
     local barH = (bar and bar.GetHeight and ns.SafeNumber(bar:GetHeight())) or 18
     if type(barH) ~= "number" or barH <= 0 then barH = 18 end
@@ -2399,9 +2419,9 @@ ns.UpdateLeftStanceIcon = UpdateLeftStanceIcon
 --  secret number"), so the secrecy probe must always run first. A secret height
 --  therefore means "populated" and the buff row anchors to the container
 --  instead of computing a pixel offset.
---  @param probeOk (boolean) whether GetHeight answered
---  @param height (number|nil) raw GetHeight result, possibly secret
---  @return (boolean) true when the debuff row reserves space
+---@param probeOk boolean
+---@param height any # raw GetHeight result, possibly secret
+---@return boolean # true when the debuff row reserves space
 function ns.IsForeverDebuffRowPopulated(probeOk, height)
     if not probeOk then
         return false
@@ -2536,6 +2556,7 @@ end
 
 --- Create the native groups once the bars and class are known.
 --  Safe to call repeatedly; only the first successful call creates frames.
+---@return boolean
 function ns.InitForeverAuraIcons()
     local state = ns.foreverAura
     if ns.foreverNativeAuraIcons and state.initComplete then
@@ -2778,7 +2799,7 @@ end
 --- Per-frame maintenance for the native groups and left stance slot.
 --  Accumulates elapsed time to throttle periodic maintenance passes.
 --  Pass 0 or nil to force an immediate un-throttled update.
---  @param elapsed (number|nil) seconds since the previous frame
+---@param elapsed number?
 function ns.UpdateForeverAuraIcons(elapsed)
     local state = ns.foreverAura
     if not ns.foreverNativeAuraIcons then
@@ -3043,7 +3064,7 @@ local function GetDebuffRowProbe()
 end
 
 --- Snapshot of the Forever aura subsystem for /sst diag.
---  @return (table) plain diagnostic values
+---@return table # plain diagnostic values
 function ns.GetForeverAuraDiagnostics()
     local state = ns.foreverAura
     local buffCount = nil

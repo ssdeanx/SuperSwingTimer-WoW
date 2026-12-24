@@ -621,18 +621,28 @@ local function BuildClassCatalog(classToken)
     return out
 end
 
+---@param classToken string?
+---@return table[]
 function ns.GetCooldownHUDCatalogForClass(classToken)
     local catalog = BuildClassCatalog(classToken)
     local list = {}
     for _, entry in ipairs(catalog) do
         local knownId = ResolveKnownEntrySpellID(entry)
+        -- Preview id mirrors the HUD paint resolution: known spell wins;
+        -- otherwise the highest rank (last id) through its override,
+        -- matching ResolveKnownEntrySpellID's backwards iteration instead
+        -- of blindly taking spellIDs[1] (lowest rank, possible wrong icon).
+        local previewId = knownId
+        if previewId == nil and type(entry.spellIDs) == "table" and #entry.spellIDs > 0 then
+            previewId = ResolveOverrideSpellID(entry.spellIDs[#entry.spellIDs])
+        end
         list[#list + 1] = {
             key = entry.key,
             name = (knownId and ResolveSpellName(knownId)) or entry.name,
             category = entry.category or "offensive",
             kind = entry.kind,
             knownSpellId = knownId,
-            previewSpellId = knownId or (entry.spellIDs and entry.spellIDs[1]),
+            previewSpellId = previewId,
             isKnown = knownId ~= nil,
         }
     end
@@ -974,6 +984,7 @@ end
 -- ============================================================
 -- Anchor & Balanced Symmetric Centering Layout
 -- ============================================================
+---@param force boolean?
 function ns.UpdateCooldownHUDAnchor(force)
     local f = hudFrame
     if not f then return end
@@ -1412,6 +1423,8 @@ end
 --- readable } entries in ladder order.
 --- @return (string|nil) "carried" | "cooldown" | "unknown" | nil
 --- @return (number|nil) index of the winning read
+---@param reads table?
+---@return ("carried"|"unknown"|nil?), integer?
 function ns.ClassifyConsumableStates(reads)
     if type(reads) ~= "table" then return nil, nil end
     local firstCooldownIdx = nil
@@ -1443,8 +1456,9 @@ end
 
 --- Pure split-mode partition: indices of buttons whose category belongs
 --- to the utility group (defensive/utility) when split is on.
---- @return table main indices
---- @return table utility indices
+---@param categories string[]?
+---@param splitOn boolean?
+---@return integer[] mainIdx, integer[] utilIdx
 function ns.PartitionCooldownButtons(categories, splitOn)
     local mainIdx, utilIdx = {}, {}
     if type(categories) ~= "table" then return mainIdx, utilIdx end
@@ -2308,6 +2322,7 @@ local function SetHUDTickerEnabled(enabled)
     end
 end
 
+---@param show boolean?
 function ns.SetCooldownHUDMoveOverlay(show)
     local f = EnsureHUDContainer()
     local db = GetDB()
@@ -2381,6 +2396,9 @@ local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
     end
 end
 
+---@param force boolean?
+---@param fromTicker boolean?
+---@param tickerDirty boolean?
 function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     local isDirty = (force == true) or (fromTicker ~= true) or (tickerDirty == true) or cooldownRefreshDirty
     cooldownRefreshDirty = false
@@ -2604,6 +2622,7 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     SetHUDTickerEnabled(keepTicking == true)
 end
 
+---@param event string?
 function ns.OnCooldownHUDEvent(event)
     local now = GetCurrentTime()
     if event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "PLAYER_TALENT_UPDATE"
@@ -2651,6 +2670,7 @@ function ns.InitCooldownHUD()
     ns.UpdateCooldownHUD(true)
 end
 
+---@return table
 function ns.GetCooldownHUDState()
     return {
         initialized = hudFrame ~= nil,

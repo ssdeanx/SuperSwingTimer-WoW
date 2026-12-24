@@ -48,9 +48,10 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-12-21, v0.4.4): `lua5.1 run_tests.lua` →
-  **321/321**; `wowlua_ls check .` → **0 errors** (only the 5
-  `unused-function` warnings this tree treats as non-signals, see below);
+- Gates (verified 2026-12-24, v0.4.5 + diag/type pass): `lua5.1 run_tests.lua` →
+  **341/341**; `wowlua_ls check .` → **0 errors**, 5 baseline
+  `unused-function` warnings (non-signals, see below), type coverage
+  **69.0%** (was 63.8%; hints 611→212, `missing-*-annotation` at 0);
   `git diff --check` → clean. Use `wowlua_ls` for every Lua syntax/lint
   check, never `luac` or `luajit`. The system `lua` on this machine is
   5.5, which lacks the global `unpack` and fails 12 config tests: always
@@ -166,11 +167,32 @@ repo, so workshop files are never addon code:
 
 **Release state (current) and history quirk**
 
-- **v0.4.2 is the last committed release** at HEAD `5216303` (2026-12-18,
-  "optimize CPU performance, fix target aura short-circuits, and update
-  version to v0.4.2"). DB schema `75`; version surfaces aligned across
-  TOC, Constants fallback, harness mock, and test assertion.
-- **v0.4.3 and v0.4.4 are uncommitted on top of it.** v0.4.3 (2026-12-20)
+- **v0.4.4 is the last committed release** at HEAD `e670ce4` (2026-12-21,
+  "feat: v0.4.4 class/hud fixes"). DB schema `75`; version surfaces
+  aligned across TOC, Constants fallback, harness mock, and test assertion.
+- **v0.4.5 is uncommitted on top of it** (2026-12-23, diag/type pass
+  2026-12-24): the shared player-aura snapshot (one helpful-aura scan per
+  TTL window serving every tracked-icon getter, plus the ten remaining
+  direct scans migrated with secret-gated fallbacks and Lightning Shield's
+  charge count taken from the matched slot), the one-second trap spellbook
+  probe cache, the 1080x760 logo-palette dashboard rebuild (slider-by-key
+  reset defaults, StatusBar fills, wheel/right-click reset, ability icons,
+  header class icon), the enterprise diagnostics rebuild (single-snapshot
+  reporting, trace ring with pre-error context, `/sst diag trace`, honest
+  profiler rates + precise-clock timer cross-check, re-entrancy-guarded
+  capture, lazy handler re-chain), the review-fix set (cast-fraction
+  client-probed units, trap-cache uncached-on-error, same-dispatch toggle
+  dedupe, trace pcall decoupling, spark scale agreement on all four
+  application sites, duplicate Forever slider removed, seven slider
+  fallback corrections), and the `wowlua_ls` type pass (coverage
+  63.8% to 69.0%, 412 missing annotations resolved, zero suppressions).
+  Suite 321 → 341. DB schema `v76` (spark/weave-spark texture to
+  `WHITE8X8`, unset width seeds to 4, unset height seeds to bar height).
+  Version bumped in TOC, Constants fallback, harness mock, and test
+  assertion. The in-game CPU drop on Forever is still unverified.
+- **History, before v0.4.4 was committed:** v0.4.2 was the last committed
+  release at `5216303`, and v0.4.3 and v0.4.4 were uncommitted on top of it.
+  v0.4.3 (2026-12-20)
   unified move mode (one unlock frees the swing bars and all three cooldown
   groups, with `MoveMode_UnlocksAllHudGroups`). v0.4.4 (2026-12-21) is the
   deep-audit fix set: proc abilities (Counterattack, Mongoose Bite,
@@ -193,7 +215,7 @@ repo, so workshop files are never addon code:
 - In-game verification is `/sst diag` (plus `/sst diag cooldownHud`,
   `/sst diag auraGroup`); the operator no longer uses WoWUnit in-game.
   `SuperSwingTimer_Tests.lua` is not in the production TOC and is only
-  the input to the headless suite (`lua5.1 run_tests.lua`, 321 tests).
+  the input to the headless suite (`lua5.1 run_tests.lua`, 341 tests).
 - No CI. The operator zips and uploads manually.
 - The operator verifies in-game before releasing; code reading alone
   never establishes runtime/API behavior.
@@ -214,12 +236,13 @@ repo, so workshop files are never addon code:
   (229/229 tests, analyzer 0/0 in 16 files, syntax clean; the analyzer
   was `luacheck` then, since retired in favour of `wowlua_ls`).
 - New surface: `SuperSwingTimer_CooldownHUD.lua` (1546 lines), 800×1100
-  nine-tab dashboard, diagnostics console with error-handler re-chaining,
+  nine-tab dashboard (since resized to 1080×760 with a 216px sidebar and
+  64px header in v0.4.5), diagnostics console with error-handler re-chaining,
   gated CLEU scrubbing, wider `CanAccess*` guards, DB migrations v68–v70.
 - No new shipped-code defect. Latent vendored `offset` defect
   (`Lib/LibClassicSwingTimerAPI/...:638` and `:647`) is unreachable and already
   in Mnemon; repository `MEMORY.md` was stale in that audit (it now reads
-  v0.4.4/DB75/16 files/321 tests, kept in sync with this map). Open item
+  v0.4.5/DB76/16 files/341 tests, kept in sync with this map). Open item
   needing in-game proof: CooldownHUD `:2091` treats an unknown
   `knownRealCd` as on-cooldown — see the bench report.
 - Full report: `bench/findings-sst-v0.3.7-2026-11-16.md`. Mnemon anchor:

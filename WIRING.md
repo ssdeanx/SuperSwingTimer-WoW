@@ -1,6 +1,6 @@
 # Super Swing Timer — Wiring Diagram
 
-> Reference document extracted from AGENTS.md. Contains full cross-file wiring of all 7 source files: initialization order, event dispatch, ns.* namespace surface, shared state, call chain examples, OnUpdate pipeline, and dependency graph.
+> Reference document extracted from AGENTS.md. Contains full cross-file wiring of all 15 first-party source files: initialization order, event dispatch, ns.* namespace surface, shared state, call chain examples, OnUpdate pipeline, and dependency graph. Diag loads first (see section 1).
 
 ---
 
@@ -87,21 +87,30 @@ flowchart TD
 ## 1. Initialization order
 
 ```
+TOC load order (SuperSwingTimer.toc):
+  Diag → LibStub/LibCustomGlow → Constants → Glow → State → Weaving → Hooks → UI
+      → ClassMods → CooldownHUD → Config → main → SoD → Forever
+  (Diag is deliberately first and load-independent: /sst diag must work even
+   if a later file fails. It touches ns.* only lazily, inside pcall.)
+
 ADDON_LOADED → OnAddonLoaded()
-  ├── Migration pipeline (MigrateDB up to v49)
-  ├── ns.playerClass = select(2, UnitClass("player"))
-  ├── ns.classConfig = CLASS_CONFIG[ns.playerClass]
-  ├── Apply settings to ns namespace from DB
+  ├── Migration pipeline (MigrateDB up to v76)
+  ├── Apply DB dimensions to runtime constants (ns.BAR_WIDTH etc.)
+  ├── ns.playerClass = SafeString(UnitClass) with UnitClassBase fallback
+  ├── ns.classConfig = CLASS_CONFIG[class] (nil-guarded) or melee/ranged defaults
+  ├── ns.InitWeaving()            → SuperSwingTimer_Weaving.lua
   ├── ns.InitClassMods()          → SuperSwingTimer_ClassMods.lua
   │     └── SetupHunter() / SetupWarrior() / SetupShaman() / SetupRogue() / SetupPaladin() / SetupDruid()
-  │         → Each registers ns.* class-specific functions into global ns table
-  ├── ns.InitWeaving()            → SuperSwingTimer_Weaving.lua (SHAMAN only)
+  │         → Each registers hooks via RegisterNamedOnUpdateHook (Hooks.lua) and ns.* helpers
   ├── ns.InitBars()               → SuperSwingTimer_UI.lua
   │     └── CreateEnemyBar(), CreateRangedBar(), CreateMHBar(), CreateOHBar(), CreateHunterCastBar(), AttachDrag(), RestorePosition()
+  ├── ApplyGlobalScale / ApplyBarColors / background / border
+  ├── ns.InitCooldownHUD()         → SuperSwingTimer_CooldownHUD.lua
   ├── ns.InitConfig()             → SuperSwingTimer_Config.lua
+  ├── ApplyBlizzardSwingTimerVisibility()
   ├── PLAYER_ENTERING_WORLD → OnPlayerEnteringWorld()
   │     └── ns.RefreshEnemyTarget(), hunter auto-repeat sync, class energy init
-  └── RegisterEvents()            → main event loop
+  └── RegisterEvents()            → main event loop (SuperSwingTimer.lua)
 ```
 
 ## 2. Event wiring
@@ -224,36 +233,48 @@ Every event is registered in `SuperSwingTimer.lua` and dispatched to handler fun
 | `ns.preventSwingReset`/`ns.pauseSwingTime` | State.lua | State.lua (StartSwing) | Slam pause |
 | `ns.SuperSwingTimerDB` | SuperSwingTimer.lua | All files via Get* | Persisted settings |
 
-## 5. OnUpdate rendering pipeline (SuperSwingTimer_UI.lua:2529)
+## 5. OnUpdate rendering pipeline (SuperSwingTimer_UI.lua `RunHookGuarded` + `ns.OnUpdate`)
+
+`ns.OnUpdate` is a dispatcher: it runs `ns.OnUpdateHooks` in registration
+order (CoreRenderHook first), each isolated via `RunHookGuarded` (throw ->
+reported once via Diag, quarantined after 25 throws). While
+`/sst diag profile` is active each hook is timed inside the guard; samples
+whose `debugprofile` interval diverges from the precise clock are recorded
+as skipped (foreign timer touch), quarantined hooks record skipped, and
+`TickProfile` stops the window.
 
 ```
 ns.OnUpdate(elapsed)
-  ├── 1. UpdateRangedBar(elapsed)       → fill + green/red zone + spark
-  ├── 2. UpdateHunterCastBar()          → cast bar beneath ranged
-  ├── 3. UpdateMeleeBar("enemy", bar)   → enemy bar fill
-  ├── 4. UpdateMeleeBar("mh", bar)      → MH fill + spark + queue tints + cues
-  ├── 5. UpdateMeleeBar("oh", bar)      → OH fill + spark
-  ├── 6. UpdateGcdTicker(elapsed)       → GCD indicator
-  ├── 7. UpdateSwingFlash(elapsed) + RenderSwingFlash()
-  ├── 8. Class updates (nil-guarded):
-  │     → UpdateWarriorQueueTint / UpdateDruidQueueTint / UpdateHunterQueueTint
-  │     → UpdateHunterRangeHelperVisual
-  ├── 9. UpdateHunterRapidFire(elapsed)
-  ├── 10. UpdateRogueAdrenalineRush(elapsed)
-  └── 11. UpdateShamanWindfuryIcd()
+  +-- CoreRenderHook (hook #1): UpdateRangedBar, UpdateHunterCastBar,
+  |     UpdateMeleeBar(enemy/mh/oh), UpdateGcdTicker, swing flash + fades
+  +-- Class hooks (nil-guarded, registered by ClassMods Setup*):
+  |     -> paladin-seal / paladin-judgement / paladin-power, warrior, druid-form/dots,
+  |        hunter, rogue, shaman, utility, power-fallback, forever-maintain
+  `-- Diag.TickProfile() when profiling
 ```
+
+Player-aura reads during the frame go through the shared snapshot
+(`ns.IteratePlayerAuras`, 0.05s TTL, `UNIT_AURA(player)` invalidation) --
+see `SuperSwingTimer_ClassMods.lua`.
 
 ## 6. Dependency graph
 
 ```
-SuperSwingTimer.lua (orchestrator — depends on everything)
-  ├──→ SuperSwingTimer_Constants.lua    (standalone — no deps)
-  ├──→ SuperSwingTimer_State.lua        (depends on Constants)
-  ├──→ SuperSwingTimer_Weaving.lua      (depends on Constants, State)
-  ├──→ SuperSwingTimer_UI.lua           (depends on Constants, State)
-  ├──→ SuperSwingTimer_ClassMods.lua    (depends on Constants, State, UI)
-  └──→ SuperSwingTimer_Config.lua       (depends on Constants, UI)
+SuperSwingTimer.lua (orchestrator -- depends on everything)
+  +--> SuperSwingTimer_Diag.lua         (loads FIRST; no load-time deps, lazy pcall access only)
+  +--> SuperSwingTimer_Constants.lua    (standalone -- no deps)
+  +--> SuperSwingTimer_Glow.lua           (LibCustomGlow adapter; lazy Diag hookup)
+  +--> SuperSwingTimer_State.lua        (depends on Constants)
+  +--> SuperSwingTimer_Weaving.lua      (depends on Constants, State)
+  +--> SuperSwingTimer_Hooks.lua        (OnUpdate hook registry; depends on ns only)
+  +--> SuperSwingTimer_UI.lua           (depends on Constants, State, Hooks, Diag profiler)
+  +--> SuperSwingTimer_ClassMods.lua    (depends on Constants, State, UI, Hooks)
+  +--> SuperSwingTimer_CooldownHUD.lua  (depends on Constants, State)
+  +--> SuperSwingTimer_Config.lua       (depends on Constants, UI, Diag summary)
+  +--> SuperSwingTimer_SoD.lua          (isolated; additive Era tables)
+  `-- SuperSwingTimer_Forever.lua      (loaded last; wraps legacy updaters)
 ```
+
 
 ## 7. WoW Forever aura module (SuperSwingTimer_Forever.lua)
 
@@ -272,9 +293,10 @@ groups run unchanged.
   no AuraData field is read by addon code.
 - `ns.UpdateForeverAuraIcons(elapsed)` — throttled (0.25 s) show/hide, icon-size
   and anchor maintenance; never reads aura data.
-- On Forever the six `ns.Update*BuffIcons` functions are wrapped: they no-op
-  while `ns.foreverAuraPending` or `ns.foreverNativeAuraIcons` is set, and run
-  normally if container setup fails permanently.
+- On Forever the legacy icon updaters are wrapped (`WrapLegacyIconUpdaters`):
+  they stand down only while `ns.foreverNativeAuraIcons` is set AND aura data
+  is actually secret; with readable aura data the classic groups keep
+  rendering (preserving cooldown-only icons the native lists omit).
 - `ns.debuffStackIconOffset` (written by ClassMods `RestackDebuffBars`) is the
   shared anchor offset for both the classic and native icon rows.
 

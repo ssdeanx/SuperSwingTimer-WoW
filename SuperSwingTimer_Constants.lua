@@ -64,6 +64,7 @@ ns.GetAlignedTime = GetAlignedTime
 --  drifting behind the release (it previously hardcoded v0.2.5 while the
 --  TOC shipped v0.2.7).
 --  @return (string) Version string including the leading "v"
+---@return string # display version, never empty
 function ns.GetDisplayVersion()
     local cAddOns = rawget(_G, "C_AddOns")
     if cAddOns and type(cAddOns.GetAddOnMetadata) == "function" then
@@ -81,7 +82,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.4"
+    return "v0.4.5"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -89,7 +90,7 @@ end
 --  something else. Require the Forever interface range or project id to
 --  corroborate it (the same rule SwedgeTimer's compat detection applies), so a
 --  stray global can never flip the whole addon into Forever mode.
---  @return (boolean) true if C_SwingTimer and Enum.PlayerSwingType are available
+---@return boolean # true if C_SwingTimer and Enum.PlayerSwingType are available
 function ns.HasNativeSwingTimer()
     local cSwing = rawget(_G, "C_SwingTimer")
     local enumTbl = rawget(_G, "Enum")
@@ -120,6 +121,7 @@ end
 --  Populates ns.isClassicEra, ns.isSoD, ns.isTBC, ns.isTitanforge,
 --  ns.isWotLK, ns.isForever, and ns.clientFamily.
 --  @return (string) Detected client family ("CLASSIC_ERA", "TBC", "TITANFORGE", "FOREVER")
+---@return string # detected client family token (CLASSIC_ERA/TBC/TITANFORGE/FOREVER)
 function ns.DetectClientFlavor()
     ns.isClassicEra = false
     ns.isSoD = false
@@ -186,13 +188,13 @@ ns.DetectClientFlavor()
 --- Return true when running on the WoW Forever client.
 --  Checks both the detected flavor flag and runtime C_SwingTimer presence
 --  so tests that stub ns.isForever or C_SwingTimer work consistently.
---  @return (boolean)
+---@return boolean
 function ns.IsForeverClient()
     return ns.isForever == true or ns.HasNativeSwingTimer()
 end
 
 --- Return true when running on Classic Era, SoD, TBC Anniversary, or Titanforge.
---  @return (boolean)
+---@return boolean
 function ns.IsStandardClassic()
     return not ns.IsForeverClient()
 end
@@ -203,7 +205,7 @@ end
 --  61304 ("Global Cooldown") is Blizzard's dummy on Mainline-derived clients
 --  (WoW Forever). Querying the wrong one silently returns nothing and every
 --  GCD consumer falls back to a constant.
---  @return (number) spell id to query
+---@return number # GCD probe spell id for the current client
 function ns.GetGcdProbeSpellID()
     if ns.IsForeverClient() then
         return 61304
@@ -243,7 +245,7 @@ local function ProbeStringConcat(value)
 end
 
 --- Return true when the caller context currently has permission to read secrets.
---  @return (boolean)
+---@return boolean
 function ns.CanAccessSecrets()
     local fn = rawget(_G, "canaccesssecrets")
     if type(fn) == "function" then
@@ -265,9 +267,10 @@ function ns.CanAccessSecrets()
 end
 
 --- Return true when a specific value can be safely read and operated on.
---  On Classic Era, SoD, TBC Anniversary, and Titanforge this is always true.
---  @param value (any)
---  @return (boolean)
+--- On Classic Era, SoD, TBC Anniversary, and Titanforge this is always true.
+---@secret-guard value accessible
+---@param value any
+---@return boolean
 function ns.CanAccessValue(value)
     if value == nil or not ShouldCheckSecrets() then
         return true
@@ -290,8 +293,9 @@ function ns.CanAccessValue(value)
 end
 
 --- Return true when a table can be safely indexed and iterated.
---  @param tbl (any)
---  @return (boolean)
+---@secret-guard tbl accessible
+---@param tbl any
+---@return boolean
 function ns.CanAccessTable(tbl)
     if type(tbl) ~= "table" then
         return false
@@ -313,8 +317,9 @@ function ns.CanAccessTable(tbl)
 end
 
 --- Return true when all supplied values can be safely accessed.
---  @param ... (any)
---  @return (boolean)
+---@secret-guard ... accessible
+---@param ... any
+---@return boolean
 function ns.CanAccessAllValues(...)
     local count = select("#", ...)
     if count == 0 or not ShouldCheckSecrets() then
@@ -343,11 +348,12 @@ function ns.CanAccessAllValues(...)
 end
 
 --- Return true when a value is a restricted/secret value on modern clients.
---  Fast-paths to false on Classic Era, SoD, TBC Anniversary, and Titanforge.
---  On WoW Forever, uses canaccesstable/canaccessvalue/issecretvalue first and
---  verifies behaviourally inside pcall (without storing secret keys).
---  @param value (any) Value to inspect
---  @return (boolean) true if the value must not be used in addon logic
+--- Fast-paths to false on Classic Era, SoD, TBC Anniversary, and Titanforge.
+--- On WoW Forever, uses canaccesstable/canaccessvalue/issecretvalue first and
+--- verifies behaviourally inside pcall (without storing secret keys).
+---@secret-guard value is-secret
+---@param value any # value to inspect
+---@return boolean # true if the value must not be used in addon logic
 function ns.IsSecretValue(value)
     if value == nil or not ShouldCheckSecrets() then
         return false
@@ -393,6 +399,9 @@ local function ToPlainNumber(value)
     return math.max(number, number)
 end
 
+---@param value any
+---@param fallback number?
+---@return number?
 function ns.SafeNumber(value, fallback)
     if value == nil then
         return fallback
@@ -433,10 +442,9 @@ function ns.SafeNumber(value, fallback)
     return num
 end
 
---- Return a plain string, or fallback when the value is secret or not a string.
---  @param value (any) Value to inspect
---  @param fallback (string|nil) Value returned when secret or non-string
---  @return (string|nil) Plain string or fallback
+---@param value any
+---@param fallback string?
+---@return string?
 function ns.SafeString(value, fallback)
     if type(value) ~= "string" then
         return fallback
@@ -450,10 +458,8 @@ function ns.SafeString(value, fallback)
     return value
 end
 
---- Strip secret values out of an event payload (`scrubsecretvalues`).
---  Fast-paths directly on Classic Era, SoD, TBC Anniversary, and Titanforge.
---  @param ... (any) Payload values
---  @return (any) Same values with secrets replaced by nil
+---@param ... any
+---@return any ...
 function ns.Scrub(...)
     if not ShouldCheckSecrets() then
         return ...
@@ -491,7 +497,7 @@ end
 --  feature (extra attacks, parry haste, enemy swing bar) on Forever.
 --  Classic Era, TBC Anniversary, and Titanforge expose the same query and
 --  report false, so their behaviour is unchanged.
---  @return (boolean) true only when the client reports the combat log restricted
+---@return boolean # true only when the client reports the combat log restricted
 function ns.IsRestrictedCombatLog()
     local cCombatLog = rawget(_G, "C_CombatLog")
     if type(cCombatLog) == "table" and type(cCombatLog.IsCombatLogRestricted) == "function" then
@@ -532,6 +538,7 @@ function ns.EnsureSwingRangeTracking()
     end
 end
 
+---@param hideBlizzard boolean?
 function ns.ApplyBlizzardSwingTimerVisibility(hideBlizzard)
     if not (ns.HasNativeSwingTimer and ns.HasNativeSwingTimer()) then
         return
@@ -571,17 +578,13 @@ function ns.ApplyBlizzardSwingTimerVisibility(hideBlizzard)
 end
 
 --- Authoritative GetSpellInfo wrapper for Classic/TBC Anniversary (1.15+).
---  Tries the legacy GetSpellInfo() first, then falls back to
---  C_Spell.GetSpellInfo() for modern clients. Both Classic Era and
---  TBC Anniversary are supported.
---  @param spellIdentifier (number|string) Spell ID or localized spell name
---  @return (string|nil) Localized spell name, or nil if not found
---  @usage local name = ns.GetSpellInfo(75)  -- "Auto Shot"
 local spellInfoCache = {}
 local spellTextureCache = {}
 
+---@param spellIdentifier number|string # spell ID or localized spell name
+---@return (string? name, any rank, (number|string)? icon, number? castTime, number? minRange, number? maxRange, number? spellID)
 function ns.GetSpellInfo(spellIdentifier)
-    if not spellIdentifier then return nil end
+    if not spellIdentifier then return nil, nil, nil, nil, nil, nil, nil end
     local g = rawget(_G, "GetSpellInfo")
     local cSpell = rawget(_G, "C_Spell")
     local cFn = cSpell and cSpell.GetSpellInfo or nil
@@ -608,15 +611,12 @@ function ns.GetSpellInfo(spellIdentifier)
             return info.name, nil, info.iconID, info.castTime, info.minRange, info.maxRange, info.spellID
         end
     end
-    return nil
+    return nil, nil, nil, nil, nil, nil, nil
 end
 
 --- Authoritative GetSpellTexture wrapper for Classic Era / TBC Anniversary.
---  Queries C_Spell.GetSpellTexture() first on modern clients, then legacy
---  GetSpellTexture(), then extracts icon from ns.GetSpellInfo().
---  @param spellIdentifier (number|string) Spell ID or localized spell name
---  @return (number|string|nil) FileID or texture path
---  @usage local tex = ns.GetSpellTexture(21183)
+---@param spellIdentifier number|string # spell ID or localized spell name
+---@return (string|number)? # FileID or texture path
 function ns.GetSpellTexture(spellIdentifier)
     if not spellIdentifier then return nil end
     local cSpell = rawget(_G, "C_Spell")
@@ -649,33 +649,25 @@ function ns.GetSpellTexture(spellIdentifier)
     return nil
 end
 
---- Pixel-grid rounding helper.
---  Prevents 1px border shimmer and blurry subpixel anti-aliasing on high-DPI
---  or scaled UI displays by snapping coordinates to the nearest physical device pixel.
---  @param value (number) Point offset, width, or height in virtual UI coordinates
---  @param customScale (number|nil) Optional custom effective scale override (defaults to UIParent:GetEffectiveScale())
---  @return (number) Coordinate snapped to physical pixel boundary
---  @usage local snappedY = ns.PixelSnap(yOffset)
+--- Pixel-grid rounding helper (prevents subpixel shimmer).
+---@param value any
+---@param customScale number?
+---@return any
 function ns.PixelSnap(value, customScale)
     if type(value) ~= "number" then return value end
     local effScale = customScale
-    if type(effScale) ~= "number" or effScale <= 0 then
+    if type(customScale) ~= "number" or customScale == nil or customScale <= 0 then
         local uip = rawget(_G, "UIParent")
         effScale = (uip and uip.GetEffectiveScale and uip:GetEffectiveScale()) or 1.0
         if type(effScale) ~= "number" or effScale <= 0 then effScale = 1.0 end
     end
+    ---@cast effScale number
     return math.floor(value * effScale + 0.5) / effScale
 end
 
---- Classic/TBC-safe UnitCastingInfo wrapper.
---  Classic clients reliably expose the localized spell name while
---  modern-only spellID returns are optional, so callers should prefer
---  the returned token and only trust spellID when numeric.
---  Falls back to UnitChannelInfo() when no cast is in progress.
---  @param unit (string) Unit token, e.g. "player"
---  @return (string|nil) spellIdOrName, name, startTimeMs, endTimeMs, castId, spellId
---  @usage local token, name = ns.GetUnitCastingSpellInfo("player")
---  @see ns.GetSpellInfo
+--- Classic/TBC-safe UnitCastingInfo wrapper (falls back to UnitChannelInfo).
+---@param unit string
+---@return ((string|number) token, string name, number? startMs, number? endMs, any castId, number? spellId) | (nil, nil, nil, nil, nil, nil)
 function ns.GetUnitCastingSpellInfo(unit)
     if type(UnitCastingInfo) ~= "function" or not unit then
         return nil, nil, nil, nil, nil, nil
@@ -721,6 +713,18 @@ end
 --          (boolean|nil) isStealable, (number|nil) shouldConsolidate,
 --          (number|nil) spellID
 --  @usage local name, _, _, _, _, dur, expT, caster, _, _, sId = ns.UnitAura("target", 1, "HARMFUL")
+---@param r1 any
+---@param r2 any
+---@param r3 any
+---@param r4 any
+---@param r5 any
+---@param r6 any
+---@param r7 any
+---@param r8 any
+---@param r9 any
+---@param r10 any
+---@param r11 any
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
     if not r1 then return nil end
 
@@ -741,6 +745,10 @@ local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
     end
 end
 
+---@param unit string
+---@param index integer
+---@param filter string?
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 local function UnitAuraClassic(unit, index, filter)
     local cUnitAuras = rawget(_G, "C_UnitAuras")
     if cUnitAuras and cUnitAuras.GetAuraDataByIndex then
@@ -759,6 +767,10 @@ local function UnitAuraClassic(unit, index, filter)
     return NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
 end
 
+---@param unit string
+---@param index integer
+---@param filter string?
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 local function UnitAuraForever(unit, index, filter)
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.ShouldUnitAuraIndexBeSecret) == "function" then
@@ -801,18 +813,28 @@ local function UnitAuraForever(unit, index, filter)
     return NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
 end
 
+---@param unit string
+---@param index integer
+---@param filter ("HELPFUL"|"HARMFUL")?
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 function ns.UnitAura(unit, index, filter)
-    if not unit or not index then return nil end
+    if not unit or not index then return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
     if ShouldCheckSecrets() then
         return UnitAuraForever(unit, index, filter)
     end
     return UnitAuraClassic(unit, index, filter)
 end
 --- Convenience: ns.UnitBuff(unit, index) = ns.UnitAura(unit, index, "HELPFUL")
+---@param unit string
+---@param index integer
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 function ns.UnitBuff(unit, index)
     return ns.UnitAura(unit, index, "HELPFUL")
 end
 --- Convenience: ns.UnitDebuff(unit, index) = ns.UnitAura(unit, index, "HARMFUL")
+---@param unit string
+---@param index integer
+---@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
 function ns.UnitDebuff(unit, index)
     return ns.UnitAura(unit, index, "HARMFUL")
 end
@@ -1102,6 +1124,8 @@ ns.HUNTER_ACTUAL_CAST_SPELL_NAMES["Volley"] = true
 --  Accepts both numeric IDs and localized spell names.
 --  @param spellValue (number|string|nil) Spell ID or name to check
 --  @return (boolean) true if the value matches Auto Shot
+---@param spellValue (number|string)?
+---@return boolean
 function ns.IsAutoShotSpell(spellValue)
     if spellValue == nil then
         return false
@@ -1121,6 +1145,8 @@ end
 --  red-zone hold that depends on it never engages.
 --  @param spellValue (number|string|nil) Spell ID or localized spell name
 --  @return (boolean) true if the value matches Steady Shot
+---@param spellValue (number|string)?
+---@return boolean
 function ns.IsSteadyShotSpell(spellValue)
     if spellValue == nil then
         return false
@@ -1138,6 +1164,8 @@ end
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is a hunter cast spell
 --  @see ns.IsAutoShotSpell
+---@param spellValue (number|string)?
+---@return boolean
 function ns.IsHunterCastSpell(spellValue)
     if spellValue == nil then
         return false
@@ -1152,6 +1180,8 @@ end
 --  Aimed Shot, or Volley — excludes Auto Shot and Multi-Shot).
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is an actual cast spell
+---@param spellValue (number|string)?
+---@return boolean
 function ns.IsHunterActualCastSpell(spellValue)
     if spellValue == nil then
         return false
@@ -1191,6 +1221,8 @@ end
 --  Accepts numeric IDs and localized names.
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is Multi-Shot
+---@param spellValue (number|string)?
+---@return boolean
 function ns.IsMultiShotSpell(spellValue)
     if spellValue == nil then
         return false
@@ -1310,6 +1342,8 @@ for _, familyKey in ipairs(ns.PALADIN_SEAL_FAMILY_ORDER) do
     end
 end
 
+---@param spellId integer
+---@return string?
 function ns.GetPaladinSealFamilyBySpellId(spellId)
     if not spellId then
         return nil
@@ -1317,6 +1351,8 @@ function ns.GetPaladinSealFamilyBySpellId(spellId)
     return ns.PALADIN_SEAL_LOOKUP and ns.PALADIN_SEAL_LOOKUP[spellId] or nil
 end
 
+---@param auraName string?
+---@return string?
 function ns.GetPaladinSealFamilyByAuraName(auraName)
     if not auraName then
         return nil
@@ -1701,7 +1737,7 @@ ns.CLASS_UTILITY_SPELLS = {
 -- SavedVariables defaults
 -- ============================================================
 ns.DB_DEFAULTS = {
-    version = 75, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer.lua)
+    version = 76, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer.lua)
     showMH = true,
     showOH = true,
     showGlowEffects = true,
@@ -1821,11 +1857,11 @@ ns.DB_DEFAULTS = {
     barTexture = "Interface\\AddOns\\SuperSwingTimer\\Media\\statusbar\\Wglass.tga",
     rangedBarTexture = "Interface\\AddOns\\SuperSwingTimer\\Media\\statusbar\\Wglass.tga",
     barTextureLayer = "ARTWORK",
-    sparkTexture = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_FullWhite",
+    sparkTexture = "Interface\\Buttons\\WHITE8X8",
     sparkTextureLayer = "OVERLAY",
-    weaveSparkTexture = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_FullWhite",
+    weaveSparkTexture = "Interface\\Buttons\\WHITE8X8",
     weaveSparkTextureLayer = "OVERLAY",
-    weaveSparkWidth = 3,
+    weaveSparkWidth = 4,
     weaveSparkHeight = 15,
     weaveSparkAlpha = 0.95,
     sparkColor = { r = 1, g = 1, b = 1, a = 1 },
@@ -1836,7 +1872,7 @@ ns.DB_DEFAULTS = {
     weaveTriangleGap = 1,
     weaveTriangleAlpha = 1,
     weaveMarkerLayer = "OVERLAY",
-    sparkWidth = 3,
+    sparkWidth = 4,
     sparkHeight = 15,
     barBorderSize = 1,
     barBackgroundAlpha = 0.4,
@@ -1949,6 +1985,7 @@ ns.DB_DEFAULTS = {
 -- Shared font resolution for all class-mod overlay text, labels, and badges.
 -- Resolves Blizzard's client-localized STANDARD_TEXT_FONT (e.g., Cyrillic, Korean, Chinese)
 -- with fallback to "Fonts\FRIZQT__.TTF" on Western clients.
+---@return string
 function ns.GetDefaultFont()
     local standardFont = rawget(_G, "STANDARD_TEXT_FONT")
     if type(standardFont) == "string" and standardFont ~= "" then
@@ -1972,6 +2009,8 @@ local function IsAddOnInstalled(addonKey)
     return GetAddOnInfo(addonKey) ~= nil
 end
 
+---@param entry table?
+---@return string
 function ns.GetTextureBrowserDisplayCategory(entry)
     if not entry then
         return ""
@@ -1998,6 +2037,7 @@ end
 
 ns.TEXTURE_LIBRARY = nil
 
+---@return table[]
 function ns.BuildTextureLibrary()
     local entries = {}
     local seen = {}
@@ -2168,6 +2208,8 @@ function ns.BuildTextureLibrary()
     return entries
 end
 
+---@param texturePath string?
+---@return string
 function ns.GetTextureDisplayText(texturePath)
     if not texturePath or texturePath == "" then
         return "Select texture"
@@ -2196,12 +2238,16 @@ function ns.GetTextureDisplayText(texturePath)
     return texturePath
 end
 
+---@param texturePath string?
+---@return string
 function ns.GetTextureSummaryText(texturePath)
     local textureLabel = ns.GetTextureDisplayText(texturePath)
     local barLabel = ns.GetTextureDisplayText(ns.GetBarTexture and ns.GetBarTexture() or nil)
     return string.format("%s | Bar: %s", textureLabel, barLabel)
 end
 
+---@alias SSTColor {r: number, g: number, b: number, a: number}
+---@return SSTColor
 function ns.GetPlayerClassColor()
     local class = ns.playerClass
     local classColors = rawget(_G, "RAID_CLASS_COLORS")
@@ -2213,6 +2259,8 @@ function ns.GetPlayerClassColor()
     return { r = 0.25, g = 0.72, b = 1.0, a = 1 }
 end
 
+---@param colorKey string
+---@return SSTColor?
 function ns.GetBarColor(colorKey)
     local db = rawget(_G, "SuperSwingTimerDB")
     local useClassColors = db and db.useClassColors == true
@@ -2243,6 +2291,7 @@ function ns.GetBarColor(colorKey)
     return ns.DB_DEFAULTS.colors and ns.DB_DEFAULTS.colors[colorKey] or nil
 end
 
+---@return number
 function ns.GetBarWidth()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barWidth then
@@ -2251,6 +2300,7 @@ function ns.GetBarWidth()
     return ns.BAR_WIDTH or ns.DB_DEFAULTS.barWidth
 end
 
+---@return number
 function ns.GetBarHeight()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barHeight then
@@ -2259,6 +2309,7 @@ function ns.GetBarHeight()
     return ns.BAR_HEIGHT or ns.DB_DEFAULTS.barHeight
 end
 
+---@return string
 function ns.GetIndicatorBlendMode()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.indicatorBlendMode and db.indicatorBlendMode ~= "" then
@@ -2267,6 +2318,7 @@ function ns.GetIndicatorBlendMode()
     return ns.DB_DEFAULTS.indicatorBlendMode
 end
 
+---@return string
 function ns.GetBarTextureLayer()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barTextureLayer then
@@ -2275,6 +2327,7 @@ function ns.GetBarTextureLayer()
     return ns.DB_DEFAULTS.barTextureLayer
 end
 
+---@return string
 function ns.GetSparkTextureLayer()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkTextureLayer then
@@ -2299,6 +2352,7 @@ ns.GLOBAL_SCALE_STEP = 0.1
 --  @return (number) Scale factor between 0.5 and 3.0, always ≥ 0.5
 --  @see ns.Scale
 --  @usage local s = ns.GetGlobalScale()  -- e.g. 1.5 for 150% size
+---@return number
 function ns.GetGlobalScale()
     local db = rawget(_G, "SuperSwingTimerDB")
     local scale = db and db.globalScale
@@ -2318,6 +2372,7 @@ function ns.Scale(value)
     return math.max(1, math.floor(value * ns.GetGlobalScale() + 0.5))
 end
 
+---@return string
 function ns.GetWeaveSparkTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkTexture then
@@ -2326,6 +2381,7 @@ function ns.GetWeaveSparkTexture()
     return ns.DB_DEFAULTS.weaveSparkTexture
 end
 
+---@return string
 function ns.GetWeaveSparkLayer()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkTextureLayer then
@@ -2334,6 +2390,7 @@ function ns.GetWeaveSparkLayer()
     return ns.DB_DEFAULTS.weaveSparkTextureLayer
 end
 
+---@return string
 function ns.GetWeaveTriangleTopTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleTopTexture then
@@ -2342,6 +2399,7 @@ function ns.GetWeaveTriangleTopTexture()
     return ns.DB_DEFAULTS.weaveTriangleTopTexture
 end
 
+---@return string
 function ns.GetWeaveTriangleBottomTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleBottomTexture then
@@ -2350,6 +2408,7 @@ function ns.GetWeaveTriangleBottomTexture()
     return ns.DB_DEFAULTS.weaveTriangleBottomTexture
 end
 
+---@return string
 function ns.GetWeaveTriangleLayer()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleTextureLayer then
@@ -2358,6 +2417,7 @@ function ns.GetWeaveTriangleLayer()
     return ns.DB_DEFAULTS.weaveTriangleTextureLayer
 end
 
+---@return string
 function ns.GetWeaveMarkerLayer()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveMarkerLayer then
@@ -2369,11 +2429,17 @@ end
 -- Overlay textures live on a dedicated non-mouse frame above the bar, so the
 -- requested draw layer can be preserved directly while still using a positive
 -- sublayer to keep same-frame ordering predictable.
+---@param requestedLayer string?
+---@param barLayer string?
+---@return string layer, integer subLayer
 function ns.ResolveTextureLayerAboveBar(requestedLayer, barLayer)
     local layer = requestedLayer or "OVERLAY"
     return layer, 1
 end
 
+---@param texture table
+---@param requestedLayer string?
+---@param barLayer string?
 function ns.SetTextureLayerAboveBar(texture, requestedLayer, barLayer)
     if texture and texture.SetDrawLayer then
         local layer, subLayer = ns.ResolveTextureLayerAboveBar(requestedLayer, barLayer)
@@ -2381,10 +2447,14 @@ function ns.SetTextureLayerAboveBar(texture, requestedLayer, barLayer)
     end
 end
 
+---@param abbrev string
+---@return SSTColor?
 function ns.GetWeaveFamilyColor(abbrev)
     return ns.WEAVE_SPELL_FAMILY_COLORS and ns.WEAVE_SPELL_FAMILY_COLORS[abbrev] or nil
 end
 
+---@param abbrev string
+---@return boolean
 function ns.GetWeaveFamilyEnabled(abbrev)
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSpellFamilies and db.weaveSpellFamilies[abbrev] ~= nil then
@@ -2393,6 +2463,8 @@ function ns.GetWeaveFamilyEnabled(abbrev)
     return ns.DB_DEFAULTS.weaveSpellFamilies and ns.DB_DEFAULTS.weaveSpellFamilies[abbrev] ~= false
 end
 
+---@param abbrev string
+---@param enabled boolean
 function ns.SetWeaveFamilyEnabled(abbrev, enabled)
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then
@@ -2407,6 +2479,7 @@ function ns.SetWeaveFamilyEnabled(abbrev, enabled)
     end
 end
 
+---@return number
 function ns.GetBarBackgroundAlpha()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBackgroundColor and db.barBackgroundColor.a ~= nil then
@@ -2418,6 +2491,7 @@ function ns.GetBarBackgroundAlpha()
     return ns.DB_DEFAULTS.barBackgroundAlpha
 end
 
+---@return SSTColor?
 function ns.GetBarBackgroundColor()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBackgroundColor then
@@ -2426,6 +2500,7 @@ function ns.GetBarBackgroundColor()
     return ns.DB_DEFAULTS.barBackgroundColor
 end
 
+---@return number
 function ns.GetBarBorderSize()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBorderSize ~= nil then
@@ -2434,6 +2509,7 @@ function ns.GetBarBorderSize()
     return ns.DB_DEFAULTS.barBorderSize
 end
 
+---@return SSTColor?
 function ns.GetBarBorderColor()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBorderColor then
@@ -2442,6 +2518,7 @@ function ns.GetBarBorderColor()
     return ns.DB_DEFAULTS.barBorderColor
 end
 
+---@return number
 function ns.GetSparkAlpha()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkColor and db.sparkColor.a ~= nil then
@@ -2453,6 +2530,7 @@ function ns.GetSparkAlpha()
     return ns.DB_DEFAULTS.sparkAlpha
 end
 
+---@return SSTColor
 function ns.GetSparkColor()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkColor then
@@ -2461,11 +2539,13 @@ function ns.GetSparkColor()
     return ns.DB_DEFAULTS.sparkColor
 end
 
+---@return boolean?
 function ns.IsMinimalMode()
     local db = rawget(_G, "SuperSwingTimerDB")
     return db and db.minimalMode == true
 end
 
+---@return boolean?
 function ns.AreBarsLocked()
     local db = rawget(_G, "SuperSwingTimerDB")
     if ns.combatLocked == true then
@@ -2486,6 +2566,8 @@ local HUD_GROUP_LOCK_KEYS = {
 --  ("main" group) has its own finer lock for detached dragging.
 --  @param group (string) group key
 --  @return (boolean) true when the group cannot be dragged
+---@param group string
+---@return boolean?
 function ns.IsHudGroupLocked(group)
     local db = rawget(_G, "SuperSwingTimerDB")
     if ns.combatLocked == true then
@@ -2503,6 +2585,8 @@ end
 --  cannot be rebuilt or dragged there, so its lock toggle is inert.
 --  @param group (string) group key
 --  @return (boolean) true when the group has a draggable surface
+---@param group string
+---@return boolean?
 function ns.IsHudGroupDraggable(group)
     if group == "classUtility" and ns.isForever == true then
         return false
@@ -2514,6 +2598,7 @@ end
 --  one unlock frees the swing bars and all cooldown groups together. Keys
 --  the client cannot drag are left untouched.
 --  @param locked (boolean) true locks every group
+---@param locked boolean
 function ns.SetAllHudGroupsLocked(locked)
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then return end
@@ -2527,6 +2612,7 @@ end
 --- Snapshot the draggable HUD groups that are currently unlocked, so move
 --  mode can put them back after it force-unlocks every group.
 --  @return (table) map of lock key -> false for each unlocked group
+---@return table
 function ns.SnapshotUnlockedHudGroups()
     local snapshot = {}
     local db = rawget(_G, "SuperSwingTimerDB")
@@ -2541,6 +2627,7 @@ end
 
 --- Re-apply a snapshot from ns.SnapshotUnlockedHudGroups.
 --  @param snapshot (table) lock key -> false pairs to restore
+---@param snapshot table?
 function ns.RestoreUnlockedHudGroups(snapshot)
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db or type(snapshot) ~= "table" then return end
@@ -2557,6 +2644,8 @@ local moveModeGroupLockChoices
 --- Record the user's own choice for one group while move mode is active.
 --  @param group (string) "main" | "utility" | "classUtility"
 --  @param locked (boolean) the value the user chose
+---@param group string
+---@param locked boolean
 function ns.RecordMoveModeGroupLockChoice(group, locked)
     local key = HUD_GROUP_LOCK_KEYS[group]
     if key == nil then return end
@@ -2566,6 +2655,7 @@ end
 
 --- The groups explicitly toggled during this move-mode session.
 --  @return (table|nil) map of lock key -> locked, or nil when none
+---@return table?
 function ns.MoveModeGroupLockChoices()
     return moveModeGroupLockChoices
 end
@@ -2575,6 +2665,8 @@ end
 --  choices the user made inside the session.
 --  @param priorUnlocked (table) snapshot from ns.SnapshotUnlockedHudGroups
 --  @param choices (table|nil) map of lock key -> locked from in-session toggles
+---@param priorUnlocked table?
+---@param choices table?
 function ns.SetMoveModeGroupLockChoice(priorUnlocked, choices)
     ns.SetAllHudGroupsLocked(true)
     if priorUnlocked then ns.RestoreUnlockedHudGroups(priorUnlocked) end
@@ -2598,6 +2690,8 @@ local HUD_GROUP_POSITION_KEYS = {
     classUtility = "classUtilityHud",
 }
 
+---@param group string
+---@return number x, number y
 function ns.GetHudGroupOffset(group)
     local key = HUD_GROUP_POSITION_KEYS[group]
     if key == nil then
@@ -2616,6 +2710,9 @@ end
 --  @param group (string) group key
 --  @param x (number) x offset from the anchor
 --  @param y (number) y offset from the anchor
+---@param group string
+---@param x number?
+---@param y number?
 function ns.SaveHudGroupOffset(group, x, y)
     local key = HUD_GROUP_POSITION_KEYS[group]
     if key == nil then return end
@@ -2628,6 +2725,7 @@ function ns.SaveHudGroupOffset(group, x, y)
     }
 end
 
+---@return string
 function ns.GetBarTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barTexture and db.barTexture ~= "Interface\\CastingBar\\UI-CastingBar-Fill" then
@@ -2636,6 +2734,7 @@ function ns.GetBarTexture()
     return ns.DB_DEFAULTS.barTexture
 end
 
+---@return string
 function ns.GetRangedBarTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.rangedBarTexture and db.rangedBarTexture ~= "Interface\\CastingBar\\UI-CastingBar-Fill" then
@@ -2644,6 +2743,7 @@ function ns.GetRangedBarTexture()
     return ns.GetBarTexture()
 end
 
+---@return string
 function ns.GetSparkTexture()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkTexture then
@@ -2652,6 +2752,7 @@ function ns.GetSparkTexture()
     return ns.DB_DEFAULTS.sparkTexture
 end
 
+---@return number
 function ns.GetSparkWidth()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkWidth then
@@ -2660,6 +2761,7 @@ function ns.GetSparkWidth()
     return ns.DB_DEFAULTS.sparkWidth
 end
 
+---@return number
 function ns.GetSparkHeight()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkHeight then
@@ -2668,25 +2770,33 @@ function ns.GetSparkHeight()
     return ns.DB_DEFAULTS.sparkHeight
 end
 
+---@return number
 function ns.GetHunterRangeHelperWidth()
     return ns.HUNTER_RANGE_HELPER_WIDTH or 7
 end
 
+---@param mainHeight number?
+---@return number
 function ns.GetOffHandBarHeight(mainHeight)
     local baseHeight = tonumber(mainHeight) or ns.BAR_HEIGHT or ns.DB_DEFAULTS.barHeight or 15
     return math.max(6, baseHeight - 7)
 end
 
+---@param mainHeight number?
+---@return number
 function ns.GetRogueSliceAndDiceBarHeight(mainHeight)
     local baseHeight = tonumber(mainHeight) or ns.BAR_HEIGHT or ns.DB_DEFAULTS.barHeight or 15
     return math.max(3, math.min(4, math.floor((baseHeight * 0.3) + 0.5)))
 end
 
+---@param mainHeight number?
+---@return number
 function ns.GetRogueComboPointBarHeight(mainHeight)
     local baseHeight = tonumber(mainHeight) or ns.BAR_HEIGHT or ns.DB_DEFAULTS.barHeight or 15
     return math.max(2, math.min(4, math.floor((baseHeight * 0.27) + 0.5)))
 end
 
+---@return number
 function ns.GetWeaveSparkWidth()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkWidth then
@@ -2695,6 +2805,7 @@ function ns.GetWeaveSparkWidth()
     return ns.DB_DEFAULTS.weaveSparkWidth
 end
 
+---@return number
 function ns.GetWeaveSparkHeight()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkHeight then
@@ -2703,6 +2814,7 @@ function ns.GetWeaveSparkHeight()
     return ns.DB_DEFAULTS.weaveSparkHeight
 end
 
+---@return number
 function ns.GetWeaveSparkAlpha()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkAlpha ~= nil then
@@ -2711,6 +2823,7 @@ function ns.GetWeaveSparkAlpha()
     return ns.DB_DEFAULTS.weaveSparkAlpha
 end
 
+---@return number
 function ns.GetWeaveTriangleSize()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleSize then
@@ -2719,6 +2832,7 @@ function ns.GetWeaveTriangleSize()
     return ns.DB_DEFAULTS.weaveTriangleSize
 end
 
+---@return number
 function ns.GetWeaveTriangleGap()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleGap then
@@ -2727,6 +2841,7 @@ function ns.GetWeaveTriangleGap()
     return ns.DB_DEFAULTS.weaveTriangleGap
 end
 
+---@return number
 function ns.GetWeaveTriangleAlpha()
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleAlpha ~= nil then

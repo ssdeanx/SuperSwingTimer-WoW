@@ -1,8 +1,8 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.4</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.5</span>**</h1>
 
 ---
 
-<p style="text-align:center;">A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swing timer for World of Warcraft Classic and WoW Forever clients — with class-specific rotation helpers, target debuff bars, a unified player power bar, and an Obsidian Studio `800×1100` settings dashboard.</p>
+<p style="text-align:center;">A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swing timer for World of Warcraft Classic and WoW Forever clients — with class-specific rotation helpers, target debuff bars, a unified player power bar, and an Obsidian Studio `1080×760` settings dashboard.</p>
 
 ---
 
@@ -15,6 +15,14 @@
 ---
 
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
+
+---
+
+<h2 style="text-align:center;">What's New in v0.4.5</h2>
+
+* **Less CPU on WoW Forever.** The class buff, proc, seal, shield, and trap icon checks now share one player-aura scan per frame instead of re-reading your auras once per tracked spell, and trap spellbook lookups are cached. Nothing changes on screen; the addon just does less work every tick.
+* **Wider dashboard, logo colours, full-height spark.** `/sst` is now `1080×760` in black/white with signal-red accents, sliders fill with a real status bar (right-click resets to the true default), per-ability toggles show the spell's own icon, and the swing spark is a 4px `WHITE8X8` bar at full height.
+* **Diagnostics you can actually trace with.** `/sst diag` reports now run one snapshot instead of re-checking everything several times per export, errors carry a frozen trace of what happened just before they fired (`/sst diag trace`), and `/sst diag profile` reports honest per-hook rates (`ms/s`, frame-budget %) — including quarantined hooks, which used to vanish silently.
 
 ---
 
@@ -85,7 +93,7 @@
 * **Centered Class Cooldowns HUD (`/sst cd`).** Automatically tracks important class cooldowns (including **Arcane Shot**, **Aimed Shot**, and **Multi-Shot** for Hunters, plus Warrior, Paladin, Rogue, Shaman, Druid, Mage, Priest, and Warlock cooldowns) in a clean centered row tucked directly under your Power Bar (`4px` spacing, or drag anywhere when unlocked).
 * **Only Shows What You Actually Know.** While leveling or changing specs and runes, icons appear automatically as you learn each ability and remain symmetrically balanced (`25×25px` flush icons by default, with sliders for icon size, spacing, vertical gap, and icons per row).
 * **Dark-to-Light Swipe & 5-Second Ready Glow.** Unlike buff and debuff icons, cooldown icons start dark when used and fill clockwise back to full brightness as they recover, then light up with a **gold glow during the final 5 seconds** before coming ready.
-* **Redesigned `800×1100` Dashboard (`/sst`).** Rebuilt settings into a clean dark-and-cyan sidebar dashboard with 9 organized tabs, cross-tab search with live match counts, our custom logo theme, every advanced class/color/Forever option exposed, and a lightweight **Super Swing Timer** launcher page inside **Menu → Options → AddOns**.
+* **Redesigned `800×1100` Dashboard (`/sst`).** Rebuilt settings into a clean black-and-white sidebar dashboard with signal-red accents (logo palette) with 9 organized tabs, cross-tab search with live match counts, our custom logo theme, every advanced class/color/Forever option exposed, and a lightweight **Super Swing Timer** launcher page inside **Menu → Options → AddOns**.
 * **Built-In Diagnostics & Live Error/Warning Alerts (`/sst diag`).** Opens directly into a full Diagnostics Console inside `/sst` showing your live client mode, swing & cooldown status, secret-value compatibility, and any captured Lua errors, warnings, or blocked actions—with instant chat notifications whenever a new addon error, warning, or taint block occurs.
 * **Full Classic, TBC, Titanforge & WoW Forever Separation.** Keeps Classic Era / SoD, TBC Anniversary, Titanforge WotLK, and WoW Forever combat/secret rules cleanly isolated so classic clients never break while Forever stays protected against restricted combat data.
 
@@ -140,7 +148,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 | Command                                            | Action                                                                                                                                                                                                                   |
 | :------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| <code>/sst</code> or <code>/super</code>           | Open or close the <strong>Super Swing Timer</strong> <code>800×1100</code> settings dashboard                                                                                                                            |
+| <code>/sst</code> or <code>/super</code>           | Open or close the <strong>Super Swing Timer</strong> <code>1080×760</code> settings dashboard                                                                                                                            |
 | <code>/sst &lt;tab&gt;</code>                      | Open a specific tab (<code>general</code>, <code>sizing</code>, <code>visuals</code>, <code>colors</code>, <code>class</code>, <code>cooldowns</code> / <code>cd</code>, <code>forever</code>, <code>diagnostics</code>) |
 | <code>/sst move</code> or <code>/sst unlock</code> | <span style="color:#2ecc71"><strong>Unlock bars</strong></span> and display draggable anchor overlays                                                                                                                    |
 | <code>/sst lock</code>                             | <span style="color:#e67e23"><strong>Lock bars</strong></span> in their current position and save                                                                                                                         |
@@ -197,7 +205,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.4          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.5          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -228,16 +236,22 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 | Command                              | Description                                                                                                                                                                                                         |
 | :----------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <code>/sst diag</code>               | Compact health report covering client/family, timers, cooldown HUD, secret restrictions, and active errors/warnings                                                                                                 |
-| <code>/sst diag full</code>          | Detailed status across all subsystems (client, metadata, libs, DB, class, aura, secrets, timers, events, render, Cooldown HUD, perf, glow, SoD, errors, warnings, taints)                                           |
+| <code>/sst diag full</code>          | Detailed status across all subsystems (client, metadata, libs, DB, class, aura, secrets, timers, events, render, Cooldown HUD, perf, glow, SoD, errors, warnings, taints) plus the recent trace tail                                                  |
 | <code>/sst diag errors</code>        | View captured Lua errors, <code>LUA_WARNING</code> notices, and <code>ADDON_ACTION_BLOCKED</code> / <code>FORBIDDEN</code> taint events with full stack traces (aliases: <code>warnings</code>, <code>taint</code>) |
 | <code>/sst diag export</code>        | Open a copyable report window (<code>Ctrl+A</code>, <code>Ctrl+C</code>) formatted for bug reports                                                                                                                  |
 | <code>/sst diag test</code>          | Run live self-tests on clock, spell info, aura wrapper, metadata, and glow                                                                                                                                          |
-| <code>/sst diag profile [sec]</code> | Profile per-hook <code>OnUpdate</code> CPU time over <code>N</code> seconds (default <code>10s</code>)                                                                                                              |
+| <code>/sst diag trace [n]</code>     | Show the recent event trace (captures, quarantines, profile runs); error entries carry the trace that preceded them                                                                                                  |
+| <code>/sst diag profile [sec]</code> | Profile per-hook <code>OnUpdate</code> CPU time over <code>N</code> seconds (default <code>10s</code>): per-call ms, share, ms/s, frame-budget %, and skipped (quarantined) hooks                                        |
 | <code>/sst diag ui</code>            | Open the interactive <strong>Diagnostics</strong> console inside <code>/sst</code>                                                                                                                                  |
 
 ---
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.5</span> (2026-12-23)
+
+* **<span style="color:#2ecc71">Shared Player-Aura Snapshot</span>**: The tracked-icon getters (buff, proc, seal, shield, aspect, trap rows) match against one player-aura scan per render pass instead of one 40-aura scan per tracked spell, with eager invalidation on `UNIT_AURA(player)` and a direct-scan fallback. The remaining direct scans (Paladin seals, proc buffs, Shield Block, prot buffs, Windfury ICD, Lightning Shield, Rapid Fire, Aspect, Slice &amp; Dice, Adrenaline Rush) were migrated too, and Lightning Shield takes its charge count from the same scan. Trap spellbook probes are cached for one second and cleared on spellbook changes. No behaviour change intended; the headless suite is **341/341**.
+* **<span style="color:#2ecc71">Diagnostics Rebuild</span>**: `/sst diag` now takes one snapshot per report/export (no more re-running every check several times), errors freeze the preceding trace context, `/sst diag trace` shows recent events, the profiler reports honest per-hook rates including quarantined hooks, and CPU reads `unknown` instead of a fake zero when client script profiling is off. The v0.4.5 review pass also fixed cast-fraction units (follow the client), trap-cache false negatives, toggle double-fire, and spark scaling agreement across all application paths.
 
 ### <span style="color:#0cf">v0.4.4</span> (2026-12-21)
 
@@ -245,7 +259,7 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 * **<span style="color:#2ecc71">Hunter Cast-Bar Clip Tint</span>**: The Steady/Multi-Shot cast bar now actually paints green (safe) vs. red (clipped) instead of always using the base colour.
 * **<span style="color:#2ecc71">Cancelled-Cast Freeze</span>**: A `/stopcasting` or movement-cancelled Slam no longer leaves the melee bars pinned to the pause stamp until combat ends.
 * **<span style="color:#2ecc71">Forever Hardening</span>**: Access-checked secret cooldown reads, glow entries keyed per aura frame (no session-long slowdown), and ability candidates merged into the buff container only so they stop eating the 16-frame debuff cap.
-* **<span style="color:#2ecc71">Smaller Fixes</span>**: The diagnostics `events` check can report `errHook=top`, the orphaned "Rogue Energy Bar Fill" swatch is removed, and a redundant cooldown handle on a plain unlock is gone. The headless suite is **321/321**.
+* **<span style="color:#2ecc71">Smaller Fixes</span>**: The diagnostics `events` check can report `errHook=top`, the orphaned "Rogue Energy Bar Fill" swatch is removed, and a redundant cooldown handle on a plain unlock is gone. The headless suite was **321/321** at that release.
 
 ### <span style="color:#0cf">v0.4.3</span> (2026-12-20)
 
