@@ -27,7 +27,7 @@ lookup, class-utility placeholder in move mode, cooldown anchor before
 drag, trinket/consumable icon projection, slider steps reaching 15px,
 trace-age single rounding, skipped-sample wording, `/sst reset` vs.
 move-mode lock restore, and the Hunter buff-row test's snapshot
-invalidation, secret charge badge visibility, profiler tamper test clock sync), and the `wowlua_ls` type pass
+invalidation, secret charge badge visibility, profiler tamper test clock sync, trap candidate loop continuing past failed probes, utility placeholder following live drag offsets), and the `wowlua_ls` type pass
 took coverage 63.8% to 69.0% with `missing-*-annotation` at 0. Suite is
 341/341, analyzer 0 errors / 5 baseline warnings. The in-game CPU drop on
 WoW Forever still needs `/sst diag profile` on a Hunter before and after;

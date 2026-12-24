@@ -187,7 +187,7 @@ repo, so workshop files are never addon code:
   single rounding, skipped-sample wording, `/sst reset` vs. move-mode lock
   restore, same-dispatch toggle dedupe, trace pcall decoupling, spark scale
   agreement on all four application sites, duplicate Forever slider removed,
-  seven slider fallback corrections, secret charge badge visibility on Forever, profiler tamper test clock sync), and the `wowlua_ls` type pass
+  seven slider fallback corrections, secret charge badge visibility on Forever, profiler tamper test clock sync, trap candidate loop continuing past failed probes, utility placeholder following live drag offsets), and the `wowlua_ls` type pass
   (coverage 63.8% to 69.0%, 412 missing annotations resolved, zero
   suppressions).
   Suite 321 → 341. DB schema `v76` (spark/weave-spark texture to

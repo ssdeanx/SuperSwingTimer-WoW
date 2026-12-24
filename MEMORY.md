@@ -15,7 +15,7 @@
 | File | Role |
 | :--- | :--- |
 | [SuperSwingTimer.toc](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.toc) | TOC metadata, four-interface support, file load order. |
-| [SuperSwingTimer_Diag.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Diag.lua) | Diagnostics console: single-snapshot reporting (0.25s cache, capture-version invalidated), re-entrancy-guarded capture with lazy handler re-chain, 300-entry trace ring with pre-error context (`/sst diag trace`), per-hook profiler with precise-clock timer cross-check. Loads first; stays load-independent. |
+| [SuperSwingTimer_Diag.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Diag.lua) | Diagnostics console: capture counts memoized (0.25s TTL, capture-version invalidated) while checks run fresh per report, re-entrancy-guarded capture with lazy handler re-chain, 300-entry trace ring with pre-error context (`/sst diag trace`), per-hook profiler with precise-clock timer cross-check. Loads first; stays load-independent. |
 | [SuperSwingTimer_Constants.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Constants.lua) | Client family detection, secret-value guards (`---@secret-guard` annotated), colors, dimensions, sound IDs, DB defaults (schema `v76`). |
 | [Media/SuperSwingTimer_Media.lua](file:///home/sam/SuperSwingTimer-WoW/Media/SuperSwingTimer_Media.lua) | Status bar, spark, logo, and border texture registrations. |
 | [SuperSwingTimer_Glow.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Glow.lua) | `LibCustomGlow` wrapper and icon/bar glow helpers. |
@@ -51,9 +51,9 @@
 5. **Shared Player-Aura Snapshot** (`SuperSwingTimer_ClassMods.lua`, since v0.4.5):
    - `ns.IteratePlayerAuras` builds one helpful-aura scan per 0.05s TTL (40 preallocated slots), rebuilt once on backwards clock jumps, invalidated eagerly on `UNIT_AURA(player)`; secret mode returns nil and every consumer gates its direct-scan fallback on `IsPlayerAuraDataSecret()`.
    - All tracked-icon getters match against it (`GetTrackedSpellRemaining` + 10 migrated consumers); Lightning Shield charge count comes from the same scan.
-   - Trap spellbook probes cached 1s (`ns.InvalidateTrapKnownCache` on spellbook-affecting events); a throwing probe or a failed spellbook lookup returns uncached.
-6. **Diagnostics Single-Snapshot + Trace** (`SuperSwingTimer_Diag.lua`):
-   - One `runChecks` + one `collectCaptureCounts` per snapshot (0.25s TTL, invalidated by `captureVersion` on every capture); reports/exports/summaries share it.
+   - Trap spellbook probes cached 1s (`ns.InvalidateTrapKnownCache` on spellbook-affecting events); a throwing probe or a failed spellbook lookup leaves the result uncached while the candidate loop still checks later IDs (e.g. 13813 after 13795).
+6. **Diagnostics Capture-Count Memo + Trace** (`SuperSwingTimer_Diag.lua`):
+   - `collectCaptureCounts` is memoized (0.25s TTL, invalidated by `captureVersion` on every capture); `runChecks` is NOT cached and each `BuildReport` (including both calls from `D.Export`) runs fresh checks against live state.
    - 300-entry trace ring; new captures freeze the prior 8 entries as `context`; `/sst diag trace [n]`; `worst:` summary line; perf CPU reads `unknown (script profiling off)` instead of a fake zero.
    - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. The tamper test advances the mock precise clock with the burn: a slow hook with synchronized clocks records, a hook that resets mid-run skips. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
 7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
