@@ -2772,7 +2772,17 @@ SyncUtilityGroupMoveState = function()
         if type(inLockdown) == "function" and inLockdown() then return end
         group = EnsureUtilityGroupFrame()
     end
-    if group._sstMoveWant == want then return end
+    if group._sstMoveWant == want then
+        if want then
+            -- No state transition, but the placeholder must still follow live
+            -- drag offsets, so apply its position on every call.
+            local anchorX = -280 + (group.offsetX or 0)
+            local anchorY = -50 + (group.offsetY or 0)
+            group:ClearAllPoints()
+            group:SetPoint("CENTER", UIParent, "CENTER", anchorX, anchorY)
+        end
+        return
+    end
     group._sstMoveWant = want
     if want then
         -- The placeholder must carry its own size, saved position, and drag
@@ -9866,21 +9876,17 @@ local function SetupHunter()
         for i = 1, #ids do
             local okProbe, probed, lookupOk = pcall(IsTrapSpellKnown, ids[i])
             if not okProbe then
-                -- A throwing probe must not pin a false negative for the full
-                -- TTL: return the partial answer uncached so the next tick
-                -- re-probes instead of hiding a known trap icon for 1s.
+                -- A throwing probe must not end the search or pin a false
+                -- negative for the full TTL: mark the result uncached and keep
+                -- checking later candidate IDs.
                 probeOk = false
-                break
-            end
-            if probed then
+            elseif probed then
                 known = true
                 break
-            end
-            if lookupOk == false then
-                -- A failed spellbook lookup is not a clean negative: leave it
-                -- uncached so a transient API failure does not hide the icon.
+            elseif lookupOk == false then
+                -- A failed spellbook lookup is not a clean negative: leave the
+                -- result uncached but keep checking later candidate IDs.
                 probeOk = false
-                break
             end
         end
         if probeOk then
