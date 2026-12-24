@@ -29,6 +29,8 @@
 - **Hunter buff-row test reads fresh auras (`SuperSwingTimer_Tests.lua`).** The base-ID, alt-rank, and name-match modes each invalidate the player-aura snapshot before rendering so every case reads its intended mocked aura.
 - **Toggle pills cannot double-toggle or eat re-clicks (`SuperSwingTimer_Config.lua`).** Pill and row handlers now share a consumed-dispatch flag cleared next frame, so the bubbled same-click invocation drops while a deliberate re-click a frame later always toggles.
 - **Duplicate setting removed (`SuperSwingTimer_Config.lua`).** The Sizing tab's second "Forever Target Debuff Icon Size" slider is gone; the Forever & SoD tab copy remains (both wrote the same key).
+- **Secret charge badge shows instead of hiding (`SuperSwingTimer_CooldownHUD.lua`).** `UpdateButtonSecret` required `currentCharges` to be both non-nil and non-secret before painting the charge badge, so a secret `currentCharges` on a multi-charge spell hid the badge even though `SetText` accepts secret values. The check now tests the secret case first (`ns.IsSecretValue(curChg) or curChg ~= nil`), keeping the nil hide and passing secret values through untouched.
+- **Profiler tamper test uses synchronized clocks (`SuperSwingTimer_Tests.lua`).** `Profiler_TamperedTimerSampleSkipped` previously passed only because `GetTimePreciseSec` was frozen, so it would have rejected any slow hook. The tampered hook now burns work before `debugprofilestart()` while advancing the mock precise clock with the burn (the reset discards time the precise clock still counts), and a second slow hook with synchronized clocks is asserted to be recorded.
 
 ### Performance
 

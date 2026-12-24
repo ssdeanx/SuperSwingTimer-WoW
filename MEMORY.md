@@ -55,7 +55,7 @@
 6. **Diagnostics Single-Snapshot + Trace** (`SuperSwingTimer_Diag.lua`):
    - One `runChecks` + one `collectCaptureCounts` per snapshot (0.25s TTL, invalidated by `captureVersion` on every capture); reports/exports/summaries share it.
    - 300-entry trace ring; new captures freeze the prior 8 entries as `context`; `/sst diag trace [n]`; `worst:` summary line; perf CPU reads `unknown (script profiling off)` instead of a fake zero.
-   - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
+   - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. The tamper test advances the mock precise clock with the burn: a slow hook with synchronized clocks records, a hook that resets mid-run skips. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
 7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
    - Spark width/height settings are UNSCALED base pixels in the DB (v76); every application site scales via `ns.Scale()` and clamps height to the bar. Stored values never scale.
 8. **Type Coverage Gate** (`wowlua_ls`, since 2026-12-24):

@@ -2040,7 +2040,7 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
                 local maxChg = chgInfo.maxCharges
                 local curChg = chgInfo.currentCharges
                 if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1
-                    and (curChg == nil or not ns.IsSecretValue(curChg)) then
+                    and (ns.IsSecretValue(curChg) or curChg ~= nil) then
                     -- SetText accepts a secret argument; only the nil test above
                     -- must never run on one.
                     pcall(btn.chargesText.SetText, btn.chargesText, curChg)

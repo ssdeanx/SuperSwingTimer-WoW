@@ -8101,29 +8101,49 @@ local function RegisterSSTTests()
         local savedHooks = {}
         for i, h in ipairs(ns.OnUpdateHooks or {}) do savedHooks[i] = h end
         local savedProfile = d.profile
-        local tamperHook = function()
-            -- Foreign touch: restart the shared timer, then burn ~6ms of
-            -- wall clock the debugprofile window will not see.
-            _G.debugprofilestart()
+        local AdvanceMockTime = rawget(_G, 'AdvanceMockTime')
+        local GetMockTime = rawget(_G, 'GetMockTime')
+        local SetMockTime = rawget(_G, 'SetMockTime')
+        local savedTime = GetMockTime and GetMockTime() or nil
+        local BURN = 0.006
+        local function burn()
             local t0 = os.clock()
-            while os.clock() - t0 < 0.006 do end
+            while os.clock() - t0 < BURN do end
         end
         local cleanHook = function() end
+        -- Slow hook: the same wall-clock work is inside both timers and the
+        -- precise clock advances with it, so the sample must be recorded.
+        local slowHook = function()
+            burn()
+            if AdvanceMockTime then AdvanceMockTime(BURN) end
+        end
+        -- Foreign touch: the work happens before the reset, so debugprofile*
+        -- discards it while the precise clock still counts it — the timers
+        -- disagree and the sample must be skipped.
+        local tamperHook = function()
+            burn()
+            if AdvanceMockTime then AdvanceMockTime(BURN) end
+            _G.debugprofilestart()
+        end
         local ok, err = pcall(function()
             d.StartProfile(30)
-            ns.OnUpdateHooks = { cleanHook, tamperHook }
+            ns.OnUpdateHooks = { cleanHook, slowHook, tamperHook }
             ns.OnUpdate(0.016)
             local hooks = d.profile and d.profile.hooks or {}
             local clean = hooks[1]
-            local tampered = hooks[2]
+            local slow = hooks[2]
+            local tampered = hooks[3]
             IsTrue(clean ~= nil and clean.count == 1,
                 'clean hook sample must be recorded despite the tampered neighbour')
+            IsTrue(slow ~= nil and slow.count == 1 and (slow.skipped or 0) == 0,
+                'slow hook with synchronized clocks must be recorded, not skipped')
             IsTrue(tampered ~= nil and (tampered.count or 0) == 0 and (tampered.skipped or 0) >= 1,
                 'tampered timer sample must be skipped, not recorded as garbage time')
             if d.profile and d.profile.active then d.StopProfile() end
         end)
         ns.OnUpdateHooks = savedHooks
         d.profile = savedProfile
+        if savedTime ~= nil and SetMockTime then SetMockTime(savedTime) end
         IsTrue(ok, 'profiler tamper pin must not error: ' .. tostring(err))
     end
 
