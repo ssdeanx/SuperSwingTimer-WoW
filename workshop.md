@@ -181,11 +181,15 @@ repo, so workshop files are never addon code:
   reporting, trace ring with pre-error context, `/sst diag trace`, honest
   profiler rates + precise-clock timer cross-check, re-entrancy-guarded
   capture, lazy handler re-chain), the review-fix set (cast-fraction
-  client-probed units, trap-cache uncached-on-error, same-dispatch toggle
-  dedupe, trace pcall decoupling, spark scale agreement on all four
-  application sites, duplicate Forever slider removed, seven slider
-  fallback corrections), and the `wowlua_ls` type pass (coverage
-  63.8% to 69.0%, 412 missing annotations resolved, zero suppressions).
+  millisecond units on every supported client, trap-cache lookup failures,
+  class-utility placeholder in move mode, cooldown anchor before drag,
+  trinket/consumable icon projection, slider steps reaching 15px, trace-age
+  single rounding, skipped-sample wording, `/sst reset` vs. move-mode lock
+  restore, same-dispatch toggle dedupe, trace pcall decoupling, spark scale
+  agreement on all four application sites, duplicate Forever slider removed,
+  seven slider fallback corrections), and the `wowlua_ls` type pass
+  (coverage 63.8% to 69.0%, 412 missing annotations resolved, zero
+  suppressions).
   Suite 321 → 341. DB schema `v76` (spark/weave-spark texture to
   `WHITE8X8`, unset width seeds to 4, unset height seeds to bar height).
   Version bumped in TOC, Constants fallback, harness mock, and test

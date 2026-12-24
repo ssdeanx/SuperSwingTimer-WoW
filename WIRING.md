@@ -240,8 +240,9 @@ order (CoreRenderHook first), each isolated via `RunHookGuarded` (throw ->
 reported once via Diag, quarantined after 25 throws). While
 `/sst diag profile` is active each hook is timed inside the guard; samples
 whose `debugprofile` interval diverges from the precise clock are recorded
-as skipped (foreign timer touch), quarantined hooks record skipped, and
-`TickProfile` stops the window.
+as skipped (foreign timer touch), quarantined hooks record skipped (reported
+as `skipped` without a quarantine label, since both cases share the counter),
+and `TickProfile` stops the window.
 
 ```
 ns.OnUpdate(elapsed)

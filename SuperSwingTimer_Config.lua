@@ -1962,6 +1962,11 @@ end
 
 function ns.ResetConfigDefaults()
     if not ns.DB_DEFAULTS then return end
+    -- End any live move-mode session first so its group-lock restoration
+    -- cannot overwrite the default lock values written below.
+    if ns.isMoveModeActive and ns.StopMoveMode then
+        ns.StopMoveMode()
+    end
     local db = EnsureDB()
     local preservedVersion = ns.DB_CURRENT_VERSION or db.version
     for key, defaultVal in pairs(ns.DB_DEFAULTS) do
@@ -2485,7 +2490,7 @@ local function BuildSizingTab(addRow, content)
     , nil, nil, "barWidth"), "bar width")
 
     addRow("sizing", CreateDashboardSliderCard(
-        content, "Swing Bar Height (px)", 10, 40, 2,
+        content, "Swing Bar Height (px)", 10, 40, 1,
         function() return GetDBVal("barHeight") or 15 end,
         function(v)
             SetDBVal("barHeight", v)
@@ -2507,7 +2512,7 @@ local function BuildSizingTab(addRow, content)
     addRow("sizing", powerSlider, "power bar height rage mana energy")
 
     addRow("sizing", CreateDashboardSliderCard(
-        content, "Hunter Cast Bar Height (px)", 4, 30, 2,
+        content, "Hunter Cast Bar Height (px)", 4, 30, 1,
         function() return GetDBVal("hunterCastBarHeight") or 15 end,
         function(v)
             SetDBVal("hunterCastBarHeight", v)

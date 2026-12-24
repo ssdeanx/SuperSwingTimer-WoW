@@ -569,6 +569,7 @@ end
 local utilityGroupFrame = nil
 local EnsureUtilityGroupFrame
 local WireUtilityGroupDrag
+local SyncUtilityGroupMoveState
 
 local function RenderTrackedBuffIcons(ctx, elapsed, force)
     ctx.createIcons()
@@ -597,8 +598,14 @@ local function RenderTrackedBuffIcons(ctx, elapsed, force)
     local countField = ctx.countsTowardActive == false and "activeUtilityIconCount" or "activeBuffIconCount"
     if db and db[ctx.toggleKey] == false then
         ns[countField] = 0
-        if ctx.toggleKey == "showUtilityIcons" and utilityGroupFrame then
-            utilityGroupFrame:Hide()
+        if ctx.toggleKey == "showUtilityIcons" then
+            local movable = ns.isMoveModeActive == true and ns.IsHudGroupLocked
+                and ns.IsHudGroupLocked("classUtility") ~= true
+            if movable then
+                SyncUtilityGroupMoveState()
+            elseif utilityGroupFrame ~= nil then
+                utilityGroupFrame:Hide()
+            end
         end
         for i = 1, #icons do
             HideTrackedBuffIcon(icons[i], setIconGlow)
@@ -1360,14 +1367,12 @@ function ns.GetComboPointCount(raw)
     return n
 end
 
---- Pure cast-bar fraction from raw UnitCastingInfo times (either client
---- shape). WoW Forever returns millisecond timestamps; Classic returns
---- WoW Forever returns millisecond timestamps; Classic returns GetTime()
---- seconds. The unit follows the client (ns.isForever), never magnitude
---- guessing: bounds far ahead of the seconds clock from a domain skew must
---- stay seconds (fraction clamps) rather than collapse by 1000x. All inputs
---- SafeNumber-gated by the caller shape; unreadable or inverted ranges read
---- nil (bar hidden, never a fabricated fraction).
+--- Pure cast-bar fraction from raw UnitCastingInfo times. All supported
+--- clients (classic_era, classic_anniversary, classic_titan, Forever) return
+--- millisecond timestamps (startTimeMs/endTimeMs), so the raw values are
+--- converted to seconds before comparing against the seconds clock nowSec.
+--- All inputs SafeNumber-gated by the caller shape; unreadable or inverted
+--- ranges read nil (bar hidden, never a fabricated fraction).
 ---@param startTime number?
 ---@param endTime number?
 ---@param nowSec number?
@@ -1384,14 +1389,9 @@ function ns.NormalizeCastFraction(startTime, endTime, nowSec)
     end
     local span = endTime - startTime
     if span <= 0 then return nil end
-    -- Units follow the client: WoW Forever cast times are milliseconds,
-    -- Classic is GetTime() seconds. (The old span/magnitude heuristics each
-    -- misread one shape: span<=1000 ate sub-second Forever casts, magnitude
-    -- guessing ate seconds casts whose bounds skew >60s from the clock.)
-    local startSec, endSec = startTime, endTime
-    if ns.isForever == true then
-        startSec, endSec = startTime / 1000, endTime / 1000
-    end
+    -- UnitCastingInfo/UnitChannelInfo timestamps are milliseconds on every
+    -- supported classic-era/anniversary/titanforge/forever client.
+    local startSec, endSec = startTime / 1000, endTime / 1000
     local frac = (nowSec - startSec) / (endSec - startSec)
     if frac < 0 then return 0 end
     if frac > 1 then return 1 end
@@ -2759,7 +2759,7 @@ local function EnsureUtilityGroupOverlay()
     return overlay
 end
 
-local function SyncUtilityGroupMoveState()
+SyncUtilityGroupMoveState = function()
     local want = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("classUtility") ~= true)
     local group = utilityGroupFrame
     if not group then
@@ -2775,12 +2775,34 @@ local function SyncUtilityGroupMoveState()
     if group._sstMoveWant == want then return end
     group._sstMoveWant = want
     if want then
+        -- The placeholder must carry its own size, saved position, and drag
+        -- handlers even when no utility icons render (disabled row / no auras).
+        WireUtilityGroupDrag()
+        local db = SuperSwingTimerDB or ns.DB_DEFAULTS
+        local iconSize = ns.SafeNumber(db and db.utilityIconSize) or 25
+        if iconSize <= 0 then iconSize = 25 end
+        if not group.isMoving then
+            group.offsetX, group.offsetY = ns.GetHudGroupOffset("classUtility")
+        end
+        local groupW = math.max(group._lastW or 0, iconSize)
+        local groupH = math.max(group._lastH or 0, iconSize)
+        group:SetSize(groupW, groupH)
+        local anchorX = -280 + (group.offsetX or 0)
+        local anchorY = -50 + (group.offsetY or 0)
+        group:ClearAllPoints()
+        group:SetPoint("CENTER", UIParent, "CENTER", anchorX, anchorY)
+        group._sstPlaceholder = true
+        if group.Show then group:Show() end
         local overlay = EnsureUtilityGroupOverlay()
         if overlay and overlay.Show then overlay:Show() end
         if group.EnableMouse then group:EnableMouse(true) end
     else
         if utilityGroupOverlay and utilityGroupOverlay.Hide then utilityGroupOverlay:Hide() end
         if group.EnableMouse then group:EnableMouse(false) end
+        if group._sstPlaceholder then
+            group._sstPlaceholder = false
+            if group.Hide then group:Hide() end
+        end
     end
 end
 
@@ -3308,9 +3330,10 @@ end
 -- ============================================================
 -- Generic player cast bar (opt-in) + Death Knight rune row
 -- ============================================================
--- Cast bar: icon + fill only (no name text). Classic UnitCastingInfo
--- times are GetTime() seconds; WoW Forever returns ms (and they may be
--- secret in restricted contexts -> SafeNumber gate hides the bar).
+-- Cast bar: icon + fill only (no name text). UnitCastingInfo times are
+-- milliseconds on every supported client (the client API documents
+-- startTimeMs/endTimeMs); they may be secret in restricted contexts ->
+-- SafeNumber gate hides the bar.
 -- DK runes: GetRuneCooldown(1..6) probed per call; any client without a
 -- readable rune API hides the row (fail-closed).
 local genericCastBar = nil
@@ -9780,27 +9803,44 @@ local function SetupHunter()
         local cSpellBook = rawget(_G, "C_SpellBook")
         local enumTbl = rawget(_G, "Enum")
         local playerBank = enumTbl and enumTbl.SpellBookSpellBank and enumTbl.SpellBookSpellBank.Player or 0
+        local lookupOk = true
         if type(cSpellBook) == "table" then
             if type(cSpellBook.IsSpellKnownOrInSpellBook) == "function" then
                 local ok, known = pcall(cSpellBook.IsSpellKnownOrInSpellBook, spellID, playerBank, true)
-                if ok and known == true then return true end
+                if ok then
+                    if known == true then return true, true end
+                else
+                    lookupOk = false
+                end
             end
             if type(cSpellBook.IsSpellKnown) == "function" then
                 local ok, known = pcall(cSpellBook.IsSpellKnown, spellID, playerBank)
-                if ok and known == true then return true end
+                if ok then
+                    if known == true then return true, true end
+                else
+                    lookupOk = false
+                end
             end
         end
         local isPlayerSpell = rawget(_G, "IsPlayerSpell")
         if type(isPlayerSpell) == "function" then
             local ok, known = pcall(isPlayerSpell, spellID)
-            if ok and known == true then return true end
+            if ok then
+                if known == true then return true, true end
+            else
+                lookupOk = false
+            end
         end
         local isSpellKnown = rawget(_G, "IsSpellKnown")
         if type(isSpellKnown) == "function" then
             local ok, known = pcall(isSpellKnown, spellID)
-            if ok and known == true then return true end
+            if ok then
+                if known == true then return true, true end
+            else
+                lookupOk = false
+            end
         end
-        return false
+        return false, lookupOk
     end
 
     -- Spellbook probes cost up to four pcall'd API calls per candidate ID and
@@ -9824,7 +9864,7 @@ local function SetupHunter()
         local known = false
         local probeOk = true
         for i = 1, #ids do
-            local okProbe, probed = pcall(IsTrapSpellKnown, ids[i])
+            local okProbe, probed, lookupOk = pcall(IsTrapSpellKnown, ids[i])
             if not okProbe then
                 -- A throwing probe must not pin a false negative for the full
                 -- TTL: return the partial answer uncached so the next tick
@@ -9834,6 +9874,12 @@ local function SetupHunter()
             end
             if probed then
                 known = true
+                break
+            end
+            if lookupOk == false then
+                -- A failed spellbook lookup is not a clean negative: leave it
+                -- uncached so a transient API failure does not hide the icon.
+                probeOk = false
                 break
             end
         end

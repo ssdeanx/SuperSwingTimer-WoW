@@ -51,11 +51,11 @@
 5. **Shared Player-Aura Snapshot** (`SuperSwingTimer_ClassMods.lua`, since v0.4.5):
    - `ns.IteratePlayerAuras` builds one helpful-aura scan per 0.05s TTL (40 preallocated slots), rebuilt once on backwards clock jumps, invalidated eagerly on `UNIT_AURA(player)`; secret mode returns nil and every consumer gates its direct-scan fallback on `IsPlayerAuraDataSecret()`.
    - All tracked-icon getters match against it (`GetTrackedSpellRemaining` + 10 migrated consumers); Lightning Shield charge count comes from the same scan.
-   - Trap spellbook probes cached 1s (`ns.InvalidateTrapKnownCache` on spellbook-affecting events); a throwing probe returns uncached.
+   - Trap spellbook probes cached 1s (`ns.InvalidateTrapKnownCache` on spellbook-affecting events); a throwing probe or a failed spellbook lookup returns uncached.
 6. **Diagnostics Single-Snapshot + Trace** (`SuperSwingTimer_Diag.lua`):
    - One `runChecks` + one `collectCaptureCounts` per snapshot (0.25s TTL, invalidated by `captureVersion` on every capture); reports/exports/summaries share it.
    - 300-entry trace ring; new captures freeze the prior 8 entries as `context`; `/sst diag trace [n]`; `worst:` summary line; perf CPU reads `unknown (script profiling off)` instead of a fake zero.
-   - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
+   - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
 7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
    - Spark width/height settings are UNSCALED base pixels in the DB (v76); every application site scales via `ns.Scale()` and clamps height to the bar. Stored values never scale.
 8. **Type Coverage Gate** (`wowlua_ls`, since 2026-12-24):

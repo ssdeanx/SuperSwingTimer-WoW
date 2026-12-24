@@ -1225,8 +1225,8 @@ end
 -- @return (string) report text, (table) lines
 local function formatTraceLine(e)
     local age = math.max(0, now() - (tonumber(e.t) or 0))
-    local ageText = age < 60 and string_format("%.0fs ago", age + 0.5)
-        or string_format("%.0fm ago", age / 60 + 0.5)
+    local ageText = age < 60 and string_format("%.0fs ago", age)
+        or string_format("%.0fm ago", age / 60)
     return string_format("%s [%s] %s (%s)", tostring(e.kind), tostring(e.source), tostring(e.message), ageText)
 end
 
@@ -1650,7 +1650,7 @@ function D.StopProfile()
             if stats.count > 0 then
                 rows[#rows + 1] = row
             else
-                -- Never sampled (quarantined every frame): still report it.
+                -- Never sampled (skipped every frame): still report it.
                 skippedRows[#skippedRows + 1] = row
             end
         end
@@ -1686,12 +1686,12 @@ function D.StopProfile()
         local line = string_format("  %-14s %6.3f ms/call %5.1f%% tot | %5.2f ms/s (%4.1f%% budget) max %.3f",
             tostring(row.name):sub(1, 14), avg, share, perSec, budgetPct, row.max)
         if row.skipped and row.skipped > 0 then
-            line = line .. string_format(" | %d skipped (quarantined)", row.skipped)
+            line = line .. string_format(" | %d skipped", row.skipped)
         end
         print(line)
     end
     for _, row in ipairs(skippedRows) do
-        print(string_format("  %-14s %d skipped (quarantined, never sampled)",
+        print(string_format("  %-14s %d skipped (never sampled)",
             tostring(row.name):sub(1, 14), row.skipped))
     end
     if #rows == 0 and #skippedRows == 0 then

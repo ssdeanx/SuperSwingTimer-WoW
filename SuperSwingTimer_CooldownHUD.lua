@@ -644,6 +644,9 @@ function ns.GetCooldownHUDCatalogForClass(classToken)
             knownSpellId = knownId,
             previewSpellId = previewId,
             isKnown = knownId ~= nil,
+            invSlot = entry.invSlot,
+            items = entry.items,
+            itemsByClass = entry.itemsByClass,
         }
     end
     return list
@@ -2464,7 +2467,9 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         end
         if ns.isMoveModeActive then
             -- The container stays up as the parent of the unlocked group's
-            -- handle; the buttons above are already hidden.
+            -- handle; the buttons above are already hidden. Apply the saved
+            -- position for the selected Anchor Mode before dragging.
+            ns.UpdateCooldownHUDAnchor(force)
             f:Show()
         else
             f:Hide()

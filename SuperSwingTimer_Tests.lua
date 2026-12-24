@@ -4671,7 +4671,8 @@ local function RegisterSSTTests()
     end
 
     function ForeverAura:CastFraction_BothClientShapes()
-        -- Units follow the client (ns.isForever), never magnitude guessing.
+        -- UnitCastingInfo/UnitChannelInfo timestamps are milliseconds on every
+        -- supported client (classic_era/classic_anniversary/titanforge/Forever).
         local prevForever = ns.isForever
         local ok, err = pcall(function()
             -- Forever shape: millisecond timestamps.
@@ -4684,18 +4685,17 @@ local function RegisterSSTTests()
                 "Forever sub-second ms midpoint")
             IsTrue(math.abs((ns.NormalizeCastFraction(100000, 100800, 100.2) or -1) - 0.25) < 0.001,
                 "Forever sub-second ms quarter")
-            -- Classic shape: GetTime() seconds.
+            -- Classic Era/Anniversary also return milliseconds.
             ns.isForever = false
-            AreEqual(ns.NormalizeCastFraction(100, 102, 101), 0.5, "Classic seconds midpoint")
-            AreEqual(ns.NormalizeCastFraction(nil, 102, 101), nil, "Secret start hides the bar")
-            AreEqual(ns.NormalizeCastFraction(102, 100, 101), nil, "Inverted range hides the bar")
-            AreEqual(ns.NormalizeCastFraction(100, 102, nil), nil, "Missing clock hides the bar")
-            IsTrue(math.abs((ns.NormalizeCastFraction(100, 100.8, 100.4) or -1) - 0.5) < 0.001,
-                "Classic sub-second seconds midpoint")
-            -- Skew regression: seconds bounds far ahead of the clock must stay
-            -- seconds (fraction clamps to 0), never collapse by 1000x to ~1.
-            AreEqual(ns.NormalizeCastFraction(1000, 1002, 101), 0,
-                "Classic bounds ahead of clock clamp to 0, not ms-collapsed to 1")
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, 101), 0.5, "Classic ms midpoint")
+            AreEqual(ns.NormalizeCastFraction(nil, 102000, 101), nil, "Secret start hides the bar")
+            AreEqual(ns.NormalizeCastFraction(102000, 100000, 101), nil, "Inverted range hides the bar")
+            AreEqual(ns.NormalizeCastFraction(100000, 102000, nil), nil, "Missing clock hides the bar")
+            IsTrue(math.abs((ns.NormalizeCastFraction(100000, 100800, 100.4) or -1) - 0.5) < 0.001,
+                "Classic sub-second ms midpoint")
+            -- Bounds far ahead of the clock clamp to 0, never wrap to ~1.
+            AreEqual(ns.NormalizeCastFraction(1000000, 1002000, 101), 0,
+                "Classic bounds ahead of clock clamp to 0")
         end)
         ns.isForever = prevForever
         IsTrue(ok, 'cast fraction shapes must not error: ' .. tostring(err))
@@ -8434,12 +8434,15 @@ local function RegisterSSTTests()
                 -- No spell ID at all, as on clients that omit it: name fallback.
                 return "Counterattack", "", "icon", 0, "", 10, expires, "", false, "", 0
             end
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
             ns.UpdateHunterBuffIcons(1.0)
             baseActive = ns.activeBuffIconCount
             mode = "alt"
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
             ns.UpdateHunterBuffIcons(1.0)
             altActive = ns.activeBuffIconCount
             mode = "name"
+            if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
             ns.UpdateHunterBuffIcons(1.0)
             nameActive = ns.activeBuffIconCount
         end)

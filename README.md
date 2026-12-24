@@ -22,7 +22,7 @@
 
 * **Less CPU on WoW Forever.** The class buff, proc, seal, shield, and trap icon checks now share one player-aura scan per frame instead of re-reading your auras once per tracked spell, and trap spellbook lookups are cached. Nothing changes on screen; the addon just does less work every tick.
 * **Wider dashboard, logo colours, full-height spark.** `/sst` is now `1080×760` in black/white with signal-red accents, sliders fill with a real status bar (right-click resets to the true default), per-ability toggles show the spell's own icon, and the swing spark is a 4px `WHITE8X8` bar at full height.
-* **Diagnostics you can actually trace with.** `/sst diag` reports now run one snapshot instead of re-checking everything several times per export, errors carry a frozen trace of what happened just before they fired (`/sst diag trace`), and `/sst diag profile` reports honest per-hook rates (`ms/s`, frame-budget %) — including quarantined hooks, which used to vanish silently.
+* **Diagnostics you can actually trace with.** `/sst diag` reports now run one snapshot instead of re-checking everything several times per export, errors carry a frozen trace of what happened just before they fired (`/sst diag trace`), and `/sst diag profile` reports honest per-hook rates (`ms/s`, frame-budget %) — including skipped hooks (quarantined or clock-mismatch samples), which used to vanish silently.
 
 ---
 
@@ -241,7 +241,7 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 | <code>/sst diag export</code>        | Open a copyable report window (<code>Ctrl+A</code>, <code>Ctrl+C</code>) formatted for bug reports                                                                                                                  |
 | <code>/sst diag test</code>          | Run live self-tests on clock, spell info, aura wrapper, metadata, and glow                                                                                                                                          |
 | <code>/sst diag trace [n]</code>     | Show the recent event trace (captures, quarantines, profile runs); error entries carry the trace that preceded them                                                                                                  |
-| <code>/sst diag profile [sec]</code> | Profile per-hook <code>OnUpdate</code> CPU time over <code>N</code> seconds (default <code>10s</code>): per-call ms, share, ms/s, frame-budget %, and skipped (quarantined) hooks                                        |
+| <code>/sst diag profile [sec]</code> | Profile per-hook <code>OnUpdate</code> CPU time over <code>N</code> seconds (default <code>10s</code>): per-call ms, share, ms/s, frame-budget %, and skipped hooks                                        |
 | <code>/sst diag ui</code>            | Open the interactive <strong>Diagnostics</strong> console inside <code>/sst</code>                                                                                                                                  |
 
 ---
@@ -251,7 +251,7 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ### <span style="color:#0cf">v0.4.5</span> (2026-12-23)
 
 * **<span style="color:#2ecc71">Shared Player-Aura Snapshot</span>**: The tracked-icon getters (buff, proc, seal, shield, aspect, trap rows) match against one player-aura scan per render pass instead of one 40-aura scan per tracked spell, with eager invalidation on `UNIT_AURA(player)` and a direct-scan fallback. The remaining direct scans (Paladin seals, proc buffs, Shield Block, prot buffs, Windfury ICD, Lightning Shield, Rapid Fire, Aspect, Slice &amp; Dice, Adrenaline Rush) were migrated too, and Lightning Shield takes its charge count from the same scan. Trap spellbook probes are cached for one second and cleared on spellbook changes. No behaviour change intended; the headless suite is **341/341**.
-* **<span style="color:#2ecc71">Diagnostics Rebuild</span>**: `/sst diag` now takes one snapshot per report/export (no more re-running every check several times), errors freeze the preceding trace context, `/sst diag trace` shows recent events, the profiler reports honest per-hook rates including quarantined hooks, and CPU reads `unknown` instead of a fake zero when client script profiling is off. The v0.4.5 review pass also fixed cast-fraction units (follow the client), trap-cache false negatives, toggle double-fire, and spark scaling agreement across all application paths.
+* **<span style="color:#2ecc71">Diagnostics Rebuild</span>**: `/sst diag` now takes one snapshot per report/export (no more re-running every check several times), errors freeze the preceding trace context, `/sst diag trace` shows recent events, the profiler reports honest per-hook rates including skipped hooks, and CPU reads `unknown` instead of a fake zero when client script profiling is off. The v0.4.5 review pass also fixed cast-fraction units (milliseconds on every supported client), trap-cache lookup failures, the Class Utility placeholder in move mode, Cooldown HUD anchor before drag, trinket/consumable icon projection, slider steps reaching 15px, trace-age rounding, `/sst reset` vs. move-mode lock restore, and spark scaling agreement across all application paths.
 
 ### <span style="color:#0cf">v0.4.4</span> (2026-12-21)
 
