@@ -1,20 +1,42 @@
 local _, ns = ...
 ---@diagnostic disable: undefined-field
 
+---@type fun():number
 local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
+---@type fun(unit: UnitToken):secret<number>, secret<number>?, secret<number>?
 local UnitAttackSpeed = rawget(_G, "UnitAttackSpeed")
+---@type fun(unit: UnitToken):secret<number>, secret<number>, secret<number>, secret<number>, secret<number>, secret<number>
 local UnitRangedDamage = rawget(_G, "UnitRangedDamage")
+---@type fun(spell: number|string):number, number, number, number
 local GetSpellCooldown = rawget(_G, "GetSpellCooldown")
+---@type table?
 local C_Spell = rawget(_G, "C_Spell")
+---@alias SSTCombatLogEventInfo fun():number, string, boolean, string, string, number, number, string, string, number, number, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
+---@type SSTCombatLogEventInfo?
 local CombatLogGetCurrentEventInfo = rawget(_G, "CombatLogGetCurrentEventInfo")
+---@type table?
 local C_Timer = rawget(_G, "C_Timer")
+---@type fun(unit: UnitTokenPvPRestrictedForAddOns):secret<string>?
 local UnitGUID = rawget(_G, "UnitGUID")
+---@type fun(unit?: UnitToken):boolean
 local UnitExists = rawget(_G, "UnitExists")
+---@type fun(unit: UnitToken, target: UnitToken):boolean
 local UnitCanAttack = rawget(_G, "UnitCanAttack")
+---@type fun(unit: UnitToken):secret<string>, secret<string>
 local UnitName = rawget(_G, "UnitName")
+---@type fun():number, number, number, number
 local GetNetStats = rawget(_G, "GetNetStats")
+---@type fun():secret<number>, secret<number>?
 local GetRangedHaste = rawget(_G, "GetRangedHaste") -- GetHaste() is melee haste, not a valid fallback
+---@type fun():boolean
 local IsMounted = rawget(_G, "IsMounted")
+---@class SSTSpellCooldownInfo
+---@field startTime number?
+---@field start_time number?
+---@field duration number?
+---@field isEnabled boolean|number?
+---@field enabled boolean|number?
+
 local pcall = pcall
 
 if GetTimePreciseSec then
@@ -125,6 +147,7 @@ function ns.GetAutoShotCooldown()
     if C_Spell and type(C_Spell.GetSpellCooldown) == "function" then
         local ok, cooldownInfo = pcall(C_Spell.GetSpellCooldown, ns.AUTO_SHOT_ID)
         if ok and type(cooldownInfo) == "table" and not ns.IsSecretValue(cooldownInfo) then
+            ---@cast cooldownInfo SSTSpellCooldownInfo
             startTime = ns.SafeNumber(cooldownInfo.startTime or cooldownInfo.start_time)
             duration = ns.SafeNumber(cooldownInfo.duration)
             enabled = cooldownInfo.isEnabled
@@ -173,6 +196,8 @@ end
 --  callers to provide a cached value when the API is unavailable.
 --  @param fallbackState (boolean|nil) Optional cached auto-repeat state
 --  @return (boolean) true if auto-repeat is active
+---@param fallbackState boolean?
+---@return boolean
 local function IsHunterAutoRepeatActive(fallbackState)
     if ns.playerClass ~= "HUNTER" then
         return false
@@ -249,6 +274,7 @@ function ns.IsHunterRangedPinnedByMovement(now)
     return now >= ((t.lastSwing + t.duration) - castWindow)
 end
 
+---@return number
 local function ReadRangedHasteSafe()
     local value = GetRangedHaste()
     local number = tonumber(value)
@@ -273,6 +299,10 @@ local function GetPlayerRangedHastePercent()
     return clamped
 end
 
+---@param lastSpeed number?
+---@param lastHastePercent number?
+---@param currentHastePercent number?
+---@return number?
 local function EstimateSpeedFromHaste(lastSpeed, lastHastePercent, currentHastePercent)
     if not lastSpeed or lastSpeed <= 0 then
         return nil
@@ -393,7 +423,7 @@ function ns.HasActiveTimers()
     end
 
     if ns.playerClass == "HUNTER" and ns.hunterCastActive and ns.hunterCastSpellId and ns.IsHunterCastSpell
-        and ns.IsHunterCastSpell(ns.hunterCastSpellId) then
+        and ns.IsHunterCastSpell(ns.hunterCastSpellId --[[@as number|string]]) then
         local startTime = ns.hunterCastStartTime
         local duration = ns.hunterCastDuration
         if startTime and duration and duration > 0 and ns.GetAlignedTime() < (startTime + duration) then
@@ -406,7 +436,8 @@ function ns.HasActiveTimers()
     return false
 end
 
-ClearHunterCastState = function(clearResolvedSpell)
+---@param clearResolvedSpell boolean?
+local function ClearHunterCastStateImpl(clearResolvedSpell)
     ns.hunterCastActive = false
     ns.hunterCastSpellId = nil
     ns.hunterCastStartTime = nil
@@ -428,6 +459,7 @@ ClearHunterCastState = function(clearResolvedSpell)
         end
     end
 end
+ClearHunterCastState = ClearHunterCastStateImpl
 ns.spellcastSucceededHooks = ns.spellcastSucceededHooks or {}
 
 --- Register a callback to fire when a spellcast succeeds.
@@ -436,7 +468,7 @@ ns.spellcastSucceededHooks = ns.spellcastSucceededHooks or {}
 --  @param callback (function) The function(unit, castGUIDOrSpellName, spellId) to call
 --  @return (nil)
 --  @usage ns.RegisterSpellcastSucceededHook(function(u, token, id) ... end)
----@param callback fun(unit: string, castGUIDOrSpellName: any, spellId: number?)
+---@param callback fun(unit: string, castGUIDOrSpellName: string?, spellId: number?)
 function ns.RegisterSpellcastSucceededHook(callback)
     if type(callback) ~= "function" then
         return
@@ -445,6 +477,9 @@ function ns.RegisterSpellcastSucceededHook(callback)
     ns.spellcastSucceededHooks[#ns.spellcastSucceededHooks + 1] = callback
 end
 
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 local function RunSpellcastSucceededHooks(unit, castGUIDOrSpellName, spellId)
     local hooks = ns.spellcastSucceededHooks
     if not hooks then
@@ -476,6 +511,9 @@ local function ClearPendingMeleeQueueState()
     ns.hunterQueuedMeleeSpell = nil
 end
 
+---@param lookup table<number|string, boolean>?
+---@param spellValue number|string?
+---@return boolean
 local function LookupContains(lookup, spellValue)
     if not lookup or spellValue == nil then
         return false
@@ -489,15 +527,21 @@ local function LookupContains(lookup, spellValue)
     return spellId ~= nil and lookup[spellId] == true
 end
 
+---@param spellName number|string?
+---@return boolean
 local function IsWarriorQueuedMeleeSpell(spellName)
     return LookupContains(ns.WARRIOR_HEROIC_STRIKE_SPELLS, spellName)
         or LookupContains(ns.WARRIOR_CLEAVE_SPELLS, spellName)
 end
 
+---@param spellName number|string?
+---@return boolean
 local function IsDruidQueuedMeleeSpell(spellName)
     return LookupContains(ns.DRUID_MAUL_SPELLS, spellName)
 end
 
+---@param spellName number|string?
+---@return boolean
 local function IsHunterQueuedMeleeSpell(spellName)
     return LookupContains(ns.HUNTER_RAPTOR_STRIKE_SPELLS, spellName)
 end
@@ -549,6 +593,8 @@ function ns.GetTimeUntilNextHunterRangedShot(now)
     return nil
 end
 
+---@param spellValue number|string?
+---@return boolean
 local function IsQueuedMeleeHitForPlayerClass(spellValue)
     if ns.playerClass == "WARRIOR" then
         return IsWarriorQueuedMeleeSpell(spellValue)
@@ -782,6 +828,7 @@ local SPEED_CHECK_INTERVAL = 0.10
 -- a native PLAYER_SWING duration was authoritative.
 ns.swingSourceStats = { payloadRejects = 0, speedFallbacks = 0, speedReadKeeps = 0 }
 
+---@param field string
 local function BumpSwingStat(field)
     local stats = ns.swingSourceStats
     if type(stats) == "table" and type(stats[field]) == "number" then
@@ -922,7 +969,7 @@ end
 ---@param slot string
 ---@param _ nil
 ---@param startTime number?
----@param explicitDuration any? # secret durations are scrubbed via SafeNumber
+---@param explicitDuration SSTLuaValue? # secret durations are scrubbed via SafeNumber
 function ns.StartSwing(slot, _, startTime, explicitDuration)
     local t = ns.timers[slot]
     if not t then return end
@@ -1029,8 +1076,8 @@ function ns.StartEnemySwing(startTime)
     return ns.timers.enemy and ns.timers.enemy.state == "swinging"
 end
 
----@param startTime any?
----@param explicitDuration any? # secret durations are scrubbed via SafeNumber
+---@param startTime number?
+---@param explicitDuration SSTLuaValue? # secret durations are scrubbed via SafeNumber
 ---@return boolean
 function ns.StartRangedSwing(startTime, explicitDuration)
     local t = ns.timers.ranged
@@ -1132,6 +1179,8 @@ end
 --  @param swingDuration (number) Weapon swing duration in seconds from the event
 --  @param swingType (number) Enum.PlayerSwingType value (0, 1, or 2)
 --  @return (nil)
+---@param slot string
+---@param now number
 local function FlushPriorPendingLanding(slot, now)
     local t = ns.timers and ns.timers[slot]
     if t and t.landingPending and not t.landingFired
@@ -1141,8 +1190,8 @@ local function FlushPriorPendingLanding(slot, now)
     end
 end
 
----@param swingDuration any
----@param swingType any
+---@param swingDuration SSTLuaValue
+---@param swingType SSTLuaValue
 function ns.HandlePlayerSwing(swingDuration, swingType)
     local duration = ns.SafeNumber(swingDuration)
     local sType = ns.SafeNumber(swingType)
@@ -1153,10 +1202,15 @@ function ns.HandlePlayerSwing(swingDuration, swingType)
         BumpSwingStat("payloadRejects")
     end
 
+    ---@type table?
     local enumTbl = rawget(_G, "Enum")
+    ---@type table?
     local swingEnum = enumTbl and enumTbl.PlayerSwingType
+    ---@type number
     local mhType = (swingEnum and swingEnum.MainHand) or 0
+    ---@type number
     local ohType = (swingEnum and swingEnum.OffHand) or 1
+    ---@type number
     local rangedType = (swingEnum and swingEnum.Ranged) or 2
     local now = ns.GetAlignedTime()
 
@@ -1244,11 +1298,16 @@ function ns.AdjustSwingTimesAfterPause(now)
     end
 end
 
+---@param primaryArg SSTLuaValue
+---@param spellId SSTLuaValue
+---@return number|string?
 local function ResolveSpellcastEventSpell(primaryArg, spellId)
     -- UNIT_SPELLCAST_* payload fields can be secret on restricted clients
     -- (SecretWhenUnitSpellCastRestricted). Scrub first so none of the checks
     -- below can ever compare or pattern-match a secret value.
     local safeSpellId, safePrimary = ns.Scrub(spellId, primaryArg)
+    ---@cast safeSpellId number|string?
+    ---@cast safePrimary number|string?
     -- Defence in depth: if the scrubber was unavailable, never let a secret
     -- reach the comparisons below.
     if ns.IsSecretValue(safeSpellId) then
@@ -1284,15 +1343,20 @@ local HUNTER_FEIGN_DEATH_NAME = ns.GetSpellInfo and (ns.GetSpellInfo(HUNTER_FEIG
     or "Feign Death"
 -- Resolved at query time (not cached at load) so the probe always matches
 -- the client family detected for this session.
+---@return number
 local function GetGcdQuerySpellId()
     return (ns.GetGcdProbeSpellID and ns.GetGcdProbeSpellID()) or 61304
 end
 
+---@param spellToken number|string
+---@return number?, number?
 local function QuerySpellCooldown(spellToken)
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
         local ok, cooldownInfo = pcall(cSpell.GetSpellCooldown, spellToken)
         if ok and type(cooldownInfo) == "table" and not ns.IsSecretValue(cooldownInfo) then
+            ---@cast cooldownInfo SSTSpellCooldownInfo
             local startTime = ns.SafeNumber(cooldownInfo.startTime or cooldownInfo.start_time)
             local duration = ns.SafeNumber(cooldownInfo.duration)
             local enabled = cooldownInfo.isEnabled
@@ -1326,6 +1390,8 @@ local function QuerySpellCooldown(spellToken)
     return nil, nil
 end
 
+---@param now number?
+---@param allowFallback boolean?
 local function RefreshGcdWindow(now, allowFallback)
     local queryNow = now or ns.GetAlignedTime()
     -- Never re-arm a GCD that is still running (SwedgeTimer's LibGlobalCooldown
@@ -1356,6 +1422,7 @@ local function RefreshGcdWindow(now, allowFallback)
     -- is the secret-safe source (widget sink in the UI GCD ticker).
     -- On Classic/Anniversary/Titanforge, numeric QuerySpellCooldown is
     -- authoritative, so nil there genuinely means no active GCD.
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if ns.isForever == true and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
         local ok, durObj = pcall(cSpell.GetSpellCooldownDuration, GetGcdQuerySpellId(), false)
@@ -1402,16 +1469,23 @@ local function RefreshGcdWindow(now, allowFallback)
     end
 end
 
+---@param spellValue number|string?
+---@return boolean
 local function IsHunterFeignDeathSpell(spellValue)
     if spellValue == nil then
         return false
     end
 
     local spellId = tonumber(spellValue)
-    return spellValue == HUNTER_FEIGN_DEATH_ID or spellValue == HUNTER_FEIGN_DEATH_NAME
-        or (spellId and spellId == HUNTER_FEIGN_DEATH_ID)
+    if spellValue == HUNTER_FEIGN_DEATH_ID or spellValue == HUNTER_FEIGN_DEATH_NAME then
+        return true
+    end
+    return spellId ~= nil and spellId == HUNTER_FEIGN_DEATH_ID
 end
 
+---@param spellToken number|string
+---@param fallbackDuration number?
+---@return number
 local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
     local resolvedDuration = tonumber(fallbackDuration)
 
@@ -1419,6 +1493,7 @@ local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
     -- slot 4 is powerCost on the legacy tuple and castTime in seconds on
     -- the C_Spell-backed tuple, so it can never be read as castTimeMs.
     local castTimeSec = nil
+    ---@type (fun(spell: number|string):string, string, number, number, number, number, number, number)?
     local legacyFn = rawget(_G, "GetSpellInfo")
     if type(legacyFn) == "function" then
         local ok, _, _, _, _, _, _, castTimeMs = pcall(legacyFn, spellToken)
@@ -1430,7 +1505,9 @@ local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
         end
     end
     if castTimeSec == nil then
+        ---@type table?
         local cSpell = rawget(_G, "C_Spell")
+        ---@type (fun(spell: number|string):{ castTime: number? })?
         local cFn = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
         if type(cFn) == "function" then
             local ok, info = pcall(cFn, spellToken)
@@ -1454,7 +1531,14 @@ local function GetHunterStoredCastDuration(spellToken, fallbackDuration)
 end
 ns.GetHunterStoredCastDuration = GetHunterStoredCastDuration
 
+---@param spellToken number|string?
+---@param fallbackStartTime number?
+---@param fallbackDuration number?
+---@return boolean
 local function SeedHunterStoredCastState(spellToken, fallbackStartTime, fallbackDuration)
+    if spellToken == nil then
+        return false
+    end
     if ns.playerClass ~= "HUNTER" or not ns.IsHunterCastSpell or not ns.IsHunterCastSpell(spellToken) then
         return false
     end
@@ -1489,18 +1573,21 @@ end
 
 -- Pause rules: the shared list, plus Forever's Slam rule (Improved Slam
 -- removes the swing delay; without the talent the cast still pushes the swing).
+---@param spellToken number|string?
+---@param spellIdNumber number?
+---@return boolean
 local function ShouldPauseSwingForSpell(spellToken, spellIdNumber)
-    if ns.PAUSE_SWING_SPELLS and (ns.PAUSE_SWING_SPELLS[spellToken]
-        or (spellIdNumber and ns.PAUSE_SWING_SPELLS[spellIdNumber])) then
+    if ns.PAUSE_SWING_SPELLS and ((spellToken ~= nil and ns.PAUSE_SWING_SPELLS[spellToken])
+        or (spellIdNumber ~= nil and ns.PAUSE_SWING_SPELLS[spellIdNumber])) then
         return true
     end
     return ns.isForever == true and ns.ForeverSlamPausesSwing ~= nil
         and ns.ForeverSlamPausesSwing(spellIdNumber) == true
 end
 
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleSpellcastStart(unit, castGUIDOrSpellName, spellId)
     -- Classic/BCC payloads provide castGUID + spellID; older paths may still pass
     -- spellName/rank, so resolve whichever spell token is actually present.
@@ -1578,9 +1665,9 @@ function ns.PollGcd()
     RefreshGcdWindow(ns.GetAlignedTime(), false)
 end
 
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleSpellcastChannelStart(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()
@@ -1605,6 +1692,7 @@ end
 --  rather than at two copies that can drift apart.
 --  @param unit (string) Unit token from the event payload
 --  @return (nil)
+---@param unit string
 local function EndPlayerCast(unit)
     if unit ~= "player" then return end
     ns.casting = false
@@ -1615,7 +1703,7 @@ local function EndPlayerCast(unit)
     -- A hunter's stored cast window survives the stop event and is cleared by
     -- the success/failure handlers instead; everything else clears immediately.
     if not (ns.playerClass == "HUNTER" and ns.hunterCastActive and ns.hunterCastSpellId and ns.IsHunterCastSpell
-            and ns.IsHunterCastSpell(ns.hunterCastSpellId) and ns.hunterCastDuration and ns.hunterCastDuration > 0) then
+            and ns.IsHunterCastSpell(ns.hunterCastSpellId --[[@as number|string]]) and ns.hunterCastDuration and ns.hunterCastDuration > 0) then
         ClearHunterCastState(false)
     end
     -- A cancelled cast (movement, /stopcasting) ends here without FAILED/INTERRUPTED.
@@ -1631,9 +1719,9 @@ end
 ns.HandleSpellcastStop = EndPlayerCast
 ns.HandleSpellcastChannelStop = EndPlayerCast
 
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleSpellcastDelayed(unit, castGUIDOrSpellName, spellId)
     ns.RefreshLatencyCache()
     if unit ~= "player" or ns.playerClass ~= "HUNTER" then
@@ -1658,9 +1746,9 @@ function ns.HandleSpellcastDelayed(unit, castGUIDOrSpellName, spellId)
     ns.RefreshUpdateLoop()
 end
 
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleSpellcastInterruptedOrFailed(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()
@@ -1691,7 +1779,7 @@ function ns.HandleSpellcastInterruptedOrFailed(unit, castGUIDOrSpellName, spellI
         -- helper: a name-only payload on a non-enUS client must still register.
         local isSteady = ns.IsSteadyShotSpell and (ns.IsSteadyShotSpell(spellToken)
             or ns.IsSteadyShotSpell(ns.currentCastSpellId)
-            or ns.IsSteadyShotSpell(ns.hunterCastSpellId))
+            or ns.IsSteadyShotSpell(ns.hunterCastSpellId --[[@as number|string?]]))
         if isSteady then
             local tRanged = ns.timers and ns.timers.ranged
             if tRanged and tRanged.duration and tRanged.duration > 0 then
@@ -1817,10 +1905,12 @@ end
 -- ============================================================
 
 -- Returns the current player GUID. Cached at first call since it never changes.
+---@type string?
 local playerGUID
+---@return string?
 local function GetPlayerGUID()
     if not playerGUID then
-        playerGUID = UnitGUID("player")
+        playerGUID = ns.SafeString(UnitGUID("player"))
     end
     return playerGUID
 end
@@ -1937,8 +2027,10 @@ function ns.HandleCLEU()
     -- The legacy global only exists while the deprecated-API CVar is enabled
     -- (Blizzard_DeprecatedCombatLog on WoW Forever); prefer the C API when the
     -- legacy name is absent so CLEU keeps working when the log is readable.
+    ---@type SSTCombatLogEventInfo?
     local cleuFn = CombatLogGetCurrentEventInfo or _G.CombatLogGetCurrentEventInfo
     if type(cleuFn) ~= "function" then
+        ---@type { GetCurrentEventInfo: SSTCombatLogEventInfo }?
         local cCombatLog = rawget(_G, "C_CombatLog")
         if type(cCombatLog) == "table" and type(cCombatLog.GetCurrentEventInfo) == "function" then
             cleuFn = cCombatLog.GetCurrentEventInfo
@@ -1947,6 +2039,7 @@ function ns.HandleCLEU()
     if type(cleuFn) ~= "function" then
         return
     end
+    ---@cast cleuFn SSTCombatLogEventInfo
 
     -- Latency is refreshed periodically in the OnUpdate loop via
     -- LATENCY_REFRESH_INTERVAL (0.05s).  Calling GetNetStats() on every
@@ -1970,6 +2063,13 @@ function ns.HandleCLEU()
             return
         end
     end
+    ---@cast subEvent string?
+    ---@cast sourceGUID string?
+    ---@cast targetGUID string?
+    ---@cast cleuArg12 string|number?
+    ---@cast cleuArg13 boolean?
+    ---@cast cleuArg15 string|number?
+    ---@cast cleuArg21 boolean?
     if not subEvent then
         return
     end
@@ -2071,6 +2171,7 @@ function ns.HandleCLEU()
                 end
             end
         elseif subEvent == "SPELL_EXTRA_ATTACKS" then
+            ---@type number?
             local extraAttackAmount = cleuArg15
             ns.extraAttackPending = (ns.extraAttackPending or 0) + (extraAttackAmount or 1)
             ns.extraAttackExpiresAt = eventTime + EXTRA_ATTACK_SUPPRESS_WINDOW
@@ -2138,9 +2239,9 @@ end
 -- ============================================================
 -- Slam detection still uses the pause/extend path, while queued melee specials
 -- keep their tint until the combat-log hit restarts the MH swing.
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleSpellcastSucceeded(unit, castGUIDOrSpellName, spellId)
     if unit ~= "player" then return end
     ns.RefreshLatencyCache()

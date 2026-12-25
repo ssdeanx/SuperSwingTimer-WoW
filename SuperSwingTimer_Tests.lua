@@ -167,7 +167,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.5", 1, true) ~= nil, "TOC Version must be v0.4.5")
+        IsTrue(content:find("## Version: v0.4.6", 1, true) ~= nil, "TOC Version must be v0.4.6")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.

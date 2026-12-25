@@ -89,12 +89,12 @@ flowchart TD
 ```
 TOC load order (SuperSwingTimer.toc):
   Diag → LibStub/LibCustomGlow → Constants → Glow → State → Weaving → Hooks → UI
-      → ClassMods → CooldownHUD → Config → main → SoD → Forever
+      → ClassMods → CooldownHUD → Config → Migrations → main → SoD → Forever
   (Diag is deliberately first and load-independent: /sst diag must work even
    if a later file fails. It touches ns.* only lazily, inside pcall.)
 
 ADDON_LOADED → OnAddonLoaded()
-  ├── Migration pipeline (MigrateDB up to v76)
+  ├── Migration pipeline (ns.MigrateDB in SuperSwingTimer_Migrations.lua up to v76)
   ├── Apply DB dimensions to runtime constants (ns.BAR_WIDTH etc.)
   ├── ns.playerClass = SafeString(UnitClass) with UnitClassBase fallback
   ├── ns.classConfig = CLASS_CONFIG[class] (nil-guarded) or melee/ranged defaults

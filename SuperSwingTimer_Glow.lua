@@ -21,15 +21,28 @@ local pcall = pcall
 local pairs = pairs
 local setmetatable = setmetatable
 
+---@type LibStub?
 local LibStub = rawget(_G, "LibStub")
+---@type table?, number?
 local LCG, LCGMinor = nil, nil
 if LibStub ~= nil then
+    ---@type boolean, table?, number?
     local ok, lib, minor = pcall(LibStub, "LibCustomGlow-1.0", true)
-    if ok then
+    if ok and lib then
         LCG, LCGMinor = lib, minor
     end
 end
 
+---@class SSTGlow
+---@field available boolean
+---@field lib table?
+---@field minor number?
+---@field state table<table, table<string, string>>
+---@field icons table<table, boolean>
+---@field failedBars table<table, table<string, boolean>>
+---@field failedIcons table<table, boolean>
+---@field lastError string?
+---@field _testLib table?
 local Glow = {
     available = LCG ~= nil,
     lib = LCG,
@@ -45,13 +58,16 @@ ns.Glow = Glow
 -- Test seam: lets the headless suite exercise the transition logic
 -- without loading the real library (which needs the WoW texture/frame
 -- environment).
+---@return table?
 local function getLib()
     if Glow._testLib then return Glow._testLib end
     if LCG then return LCG end
     -- Defensive: resolve on first use if LibCustomGlow was registered after
     -- this file loaded (load-on-demand library managers, hot reload, tests).
+    ---@type LibStub?
     local libStub = rawget(_G, "LibStub")
     if libStub ~= nil then
+        ---@type boolean, table?, number?
         local ok, lib, minor = pcall(libStub, "LibCustomGlow-1.0", true)
         if ok and lib then
             LCG = lib
@@ -65,11 +81,14 @@ local function getLib()
     return LCG
 end
 
+---@return boolean
 local function enabled()
+    ---@type table?
     local db = rawget(_G, "SuperSwingTimerDB")
     return not (type(db) == "table" and db.showGlowEffects == false)
 end
 
+---@param err string?
 local function recordError(err)
     Glow.lastError = tostring(err)
     if ns.Diag and ns.Diag.Record then
@@ -77,7 +96,10 @@ local function recordError(err)
     end
 end
 
+---@param frame table
+---@return table<string, string>
 local function stateFor(frame)
+    ---@type table<string, string>?
     local state = Glow.state[frame]
     if not state then
         state = {}
@@ -86,6 +108,12 @@ local function stateFor(frame)
     return state
 end
 
+---@param lib table
+---@param bar table
+---@param key string
+---@param style string
+---@param color table?
+---@return boolean, string?
 local function startBarGlow(lib, bar, key, style, color)
     if style == "autocast" then
         if type(lib.AutoCastGlow_Start) ~= "function" then
@@ -105,6 +133,11 @@ local function startBarGlow(lib, bar, key, style, color)
     })
 end
 
+---@param lib table
+---@param bar table
+---@param key string
+---@param style string
+---@return boolean, string?
 local function stopBarGlow(lib, bar, key, style)
     if style == "autocast" then
         if type(lib.AutoCastGlow_Stop) ~= "function" then return true end
@@ -114,7 +147,9 @@ local function stopBarGlow(lib, bar, key, style)
     return pcall(lib.ProcGlow_Stop, bar, key)
 end
 
+---@param frame table
 local function stopFrameGlows(frame)
+    ---@type table<string, string>?
     local state = Glow.state[frame]
     if not state then return end
     local lib = getLib()
@@ -125,6 +160,16 @@ local function stopFrameGlows(frame)
         end
     end
     Glow.state[frame] = nil
+end
+
+---@param self table
+local function onBarHide(self)
+    stopFrameGlows(self)
+end
+
+---@param self table
+local function onIconHide(self)
+    Glow.SetIcon(self, false)
 end
 
 --- Start or stop a keyed glow on a bar/statusbar.
@@ -143,6 +188,7 @@ end
 function Glow.SetBar(bar, key, active, color, style)
     if not bar then return end
     key = key or "default"
+    style = style or "autocast"
     if style ~= "autocast" and style ~= "proc" then
         style = "autocast"
     end
@@ -153,9 +199,7 @@ function Glow.SetBar(bar, key, active, color, style)
     if not bar._sstGlowHooked then
         bar._sstGlowHooked = true
         if type(bar.HookScript) == "function" then
-            bar:HookScript("OnHide", function(self)
-                stopFrameGlows(self)
-            end)
+            bar:HookScript("OnHide", onBarHide)
         end
     end
 
@@ -199,9 +243,7 @@ function Glow.SetIcon(icon, active, color)
     if not icon._sstGlowHooked then
         icon._sstGlowHooked = true
         if type(icon.HookScript) == "function" then
-            icon:HookScript("OnHide", function(self)
-                Glow.SetIcon(self, false)
-            end)
+            icon:HookScript("OnHide", onIconHide)
         end
     end
     local lib = getLib()

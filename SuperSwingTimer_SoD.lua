@@ -24,8 +24,10 @@ local function IsSoDActive()
     if ns.isSoD then
         return true
     end
+    ---@type table?
     local C_Seasons = rawget(_G, "C_Seasons")
     if C_Seasons and type(C_Seasons.GetActiveSeason) == "function" then
+        ---@type number?
         local season = C_Seasons.GetActiveSeason()
         -- 2 = Enum.SeasonID.SeasonOfDiscovery
         if season == 2 then
@@ -33,6 +35,7 @@ local function IsSoDActive()
         end
     end
 
+    ---@type table?
     local C_Engraving = rawget(_G, "C_Engraving")
     if C_Engraving and type(C_Engraving.IsEngravingEnabled) == "function" then
         if C_Engraving.IsEngravingEnabled() then
@@ -48,6 +51,8 @@ ns.isSoD = IsSoDActive()
 -- ============================================================
 -- 2. Helper: Add spell IDs & localized names to lookup table
 -- ============================================================
+---@param lookup table<number|string, boolean>?
+---@param ids number[]
 local function addSpellIds(lookup, ids)
     if not lookup then return end
     for _, id in ipairs(ids) do
@@ -286,6 +291,7 @@ function ns.GetSoDAuraData(unit, targetSpellId, filter)
     end
 
     -- O(1) direct lookup optimization via C_UnitAuras when querying player self-buffs
+    ---@type table?
     local C_UnitAuras = rawget(_G, "C_UnitAuras")
     if unit == "player" and C_UnitAuras and type(C_UnitAuras.GetPlayerAuraBySpellID) == "function" then
         if type(targetSpellId) == "number" then
@@ -366,8 +372,10 @@ if ns.isSoD and not (ns.IsRestrictedCombatLog and ns.IsRestrictedCombatLog()) th
         end
 
         if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+            ---@type (fun():number, string, boolean, string, string, number, number, string, string, number, number, number, string, number)?
             local getInfo = rawget(_G, "CombatLogGetCurrentEventInfo")
             if not getInfo then
+                ---@type { GetCurrentEventInfo: fun():number, string, boolean, string, string, number, number, string, string, number, number, number, string, number }?
                 local cCombatLog = rawget(_G, "C_CombatLog")
                 if type(cCombatLog) == "table" and type(cCombatLog.GetCurrentEventInfo) == "function" then
                     getInfo = cCombatLog.GetCurrentEventInfo
@@ -379,6 +387,9 @@ if ns.isSoD and not (ns.IsRestrictedCombatLog and ns.IsRestrictedCombatLog()) th
             -- Restricted clients can return secret payload fields; scrub before
             -- the identity comparison below.
             subevent, sourceGUID, spellID = ns.Scrub(subevent, sourceGUID, spellID)
+            ---@cast subevent string
+            ---@cast sourceGUID string
+            ---@cast spellID number
             local playerGUID = (type(UnitGUID) == "function") and ns.SafeString(UnitGUID("player")) or nil
 
             if not playerGUID or sourceGUID ~= playerGUID then return end

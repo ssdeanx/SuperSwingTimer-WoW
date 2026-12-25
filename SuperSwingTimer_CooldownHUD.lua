@@ -13,11 +13,13 @@
 -- ============================================================
 local _, ns = ...
 
+---@type fun(list: number[], i?: integer, j?: integer): ...number
 local unpack = rawget(_G, "unpack") or rawget(table, "unpack")
 local math_ceil = math.ceil
 local math_floor = math.floor
 local math_max = math.max
 local math_min = math.min
+---@alias SSTCornerPoint "TOPLEFT"|"TOPRIGHT"|"BOTTOMLEFT"|"BOTTOMRIGHT"
 
 local COOLDOWN_EXPIRING_GLOW_SECONDS = 5
 local COOLDOWN_UPDATE_INTERVAL = 0.05 -- 20 Hz active refresh; sleeps when idle
@@ -287,6 +289,42 @@ local CLASS_COOLDOWN_CATALOG = {
 -- ============================================================
 -- Module State
 -- ============================================================
+---@class SSTCooldownResolvedItem
+---@field state string
+---@field itemID number?
+---@field texture string|number
+---@field count number?
+---@field startTime number?
+---@field duration number?
+---@field restricted boolean
+
+---@class SSTCooldownConsumableRead
+---@field count number?
+---@field readable boolean?
+---@field startTime number?
+---@field duration number?
+
+---@class SSTCooldownDragFrame : Frame
+---@field isMoving boolean?
+---@field dragData { cursorX: number, cursorY: number, offX: number, offY: number }?
+---@field _dragTicker Frame?
+
+---@class SSTCooldownCatalogEntry
+---@field key string
+---@field name string
+---@field category string?
+---@field spellIDs number[]?
+---@field foreverOnly boolean?
+---@field excludeForever boolean?
+---@field classes table<string, boolean>?
+---@field kind string?
+---@field invSlot integer?
+---@field items table?
+---@field itemsByClass table?
+---@field spellID integer?
+---@field texture string|number?
+---@field hawkSlot integer?
+
 ---Inverted cooldown swipe owned by a HUD button.
 ---@class SSTCooldownHUDSwipe : Cooldown
 ---@field _cdDuration number? Last plain duration handed to the swipe.
@@ -306,12 +344,23 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field _desatActive boolean? Icon desaturation currently on.
 ---@field _entryKey string? Spell key the slot is currently bound to.
 ---@field _spellID number? Spell id the slot is currently bound to.
----@field _lastTex string? Last texture path applied, to skip redundant SetTexture.
+---@field _lastTex string|number? Last texture path applied, to skip redundant SetTexture.
+---@field _lastTintR number?
+---@field _lastTintG number?
+---@field _lastTintB number?
+---@field _secretSpellID integer?
+---@field _secretDurObj table?
+---@field _secretLastQueryAt number?
+---@field _secretKnownRealCd boolean?
+---@field _secretProcActive boolean?
 
+---@type Frame?
 local hudFrame
+---@type Frame?
 local utilityHudFrame = nil
 ---@type SSTCooldownHUDButton[]
 local buttonPool = {}
+---@type SSTCooldownCatalogEntry[]
 local knownEntries = {}
 ---@type SSTCooldownHUDButton[]
 local visibleButtons = {}
@@ -322,7 +371,9 @@ local nextTintPollAt = 0
 local TINT_POLL_INTERVAL = 0.15
 local lastLayoutSig = nil
 local lastAnchorSig = nil
+---@type table?
 local cachedGlowCurve = nil
+---@type number?
 local cachedGlowCurveSeconds = nil
 local cooldownEventWindowUntil = 0
 
@@ -338,6 +389,7 @@ local LAYOUT_POLL_KEYS = {
     "cooldownHudShowReady", "cooldownHudOocAlpha", "cooldownHudLocked",
     "utilityHudLocked", "classUtilityHudLocked", "positions.cooldownHud",
 }
+---@type table<string, SSTLuaValue>?
 local layoutPollCache = nil
 local nextLayoutPollAt = 0
 local LAYOUT_POLL_INTERVAL = 0.5
@@ -349,29 +401,39 @@ local LAYOUT_POLL_PATHS = {
     ["positions.cooldownHud"] = { "positions", "cooldownHud" },
 }
 
+---@param db SSTSavedDB?
+---@param key string
+---@return SSTLuaValue?
 local function LayoutPollValue(db, key)
     local path = LAYOUT_POLL_PATHS[key]
     if path then
+        ---@type SSTLuaValue?
         local node = db
         for i = 1, #path do
             if type(node) ~= "table" then
                 return nil
             end
+            ---@cast node table<string, SSTLuaValue>
             node = node[path[i]]
         end
         return node
     end
+    if type(db) ~= "table" then return nil end
     return db[key]
 end
 
 -- Stable fingerprint for a polled value: table keys are fingerprinted by
 -- sorted key/value content, so in-place mutations of table-valued options
 -- (categories, disabled spells, saved positions) still register as drift.
+---@param value SSTLuaValue
+---@param depth integer
+---@return string
 local function LayoutPollFingerprint(value, depth)
     local valueType = type(value)
     if valueType ~= "table" then
         return valueType .. ":" .. tostring(value)
     end
+    ---@cast value table<SSTLuaValue, SSTLuaValue>
     if depth > 3 then
         return "table:deep"
     end
@@ -385,14 +447,20 @@ local function LayoutPollFingerprint(value, depth)
     return "table#" .. count .. "{" .. table.concat(parts, ",") .. "}"
 end
 
+---@return SSTSavedDB
 local function GetDB()
-    return rawget(_G, "SuperSwingTimerDB") or ns.DB_DEFAULTS
+    ---@type SSTSavedDB?
+    local db = rawget(_G, "SuperSwingTimerDB")
+    return db or ns.DB_DEFAULTS
 end
 
+---@return number
 local function GetCurrentTime()
     return (ns.GetAlignedTime and ns.GetAlignedTime()) or GetTime() or 0
 end
 
+---@param px number
+---@return number
 local function Scale(px)
     if ns.Scale then
         return ns.Scale(px)
@@ -400,11 +468,13 @@ local function Scale(px)
     return px
 end
 
+---@return boolean
 local function ShouldUseSecretCooldowns()
     local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
     if not isForever then
         return false
     end
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.ShouldCooldownsBeSecret) == "function" then
         local ok, secret = pcall(cSecrets.ShouldCooldownsBeSecret)
@@ -413,6 +483,7 @@ local function ShouldUseSecretCooldowns()
         end
         return true
     end
+    ---@type (fun():boolean)?
     local canSecrets = rawget(_G, "canaccesssecrets")
     if type(canSecrets) == "function" then
         local ok, allowed = pcall(canSecrets)
@@ -425,11 +496,14 @@ local function ShouldUseSecretCooldowns()
     return true
 end
 
+---@param spellID integer?
+---@return boolean
 local function IsSpellSecret(spellID)
     local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
     if not isForever then
         return false
     end
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.ShouldSpellCooldownBeSecret) == "function" and spellID then
         local ok, secret = pcall(cSecrets.ShouldSpellCooldownBeSecret, spellID)
@@ -441,10 +515,14 @@ local function IsSpellSecret(spellID)
     return ShouldUseSecretCooldowns()
 end
 
+---@param spellID integer?
+---@return string?
 local function ResolveSpellName(spellID)
     if not spellID then return nil end
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellName) == "function" then
+        ---@type boolean, string?
         local ok, name = pcall(cSpell.GetSpellName, spellID)
         -- A secret name is still a string; it must never become a table key.
         if ok and type(name) == "string" and name ~= "" and not ns.IsSecretValue(name) then
@@ -457,6 +535,7 @@ local function ResolveSpellName(spellID)
             return name
         end
     end
+    ---@type (fun(spell: number|string):string, string, number, number, number, number, number, number)?
     local gsi = rawget(_G, "GetSpellInfo")
     if type(gsi) == "function" then
         local name = gsi(spellID)
@@ -467,17 +546,23 @@ local function ResolveSpellName(spellID)
     return nil
 end
 
+---@param spellID integer?
+---@return string|number
 local function ResolveSpellTexture(spellID)
     if not spellID then return DEFAULT_FALLBACK_ICON end
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellTexture) == "function" then
+        ---@type boolean, (number|string)?
         local ok, tex = pcall(cSpell.GetSpellTexture, spellID)
         if ok and tex and not ns.IsSecretValue(tex) then
             return tex
         end
     end
+    ---@type (fun(spell: number|string):number, number?)?
     local getTex = rawget(_G, "GetSpellTexture")
     if type(getTex) == "function" then
+        ---@type boolean, (number|string)?
         local ok, tex = pcall(getTex, spellID)
         if ok and tex and not ns.IsSecretValue(tex) then
             return tex
@@ -492,8 +577,11 @@ local function ResolveSpellTexture(spellID)
     return DEFAULT_FALLBACK_ICON
 end
 
+---@param spellID integer?
+---@return integer?
 local function ResolveOverrideSpellID(spellID)
     if not spellID then return spellID end
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetOverrideSpell) == "function" then
         local ok, ov = pcall(cSpell.GetOverrideSpell, spellID)
@@ -502,6 +590,7 @@ local function ResolveOverrideSpellID(spellID)
             return ovNum
         end
     end
+    ---@type table?
     local cSpellBook = rawget(_G, "C_SpellBook")
     if type(cSpellBook) == "table" and type(cSpellBook.FindSpellOverrideByID) == "function" then
         local ok, ov = pcall(cSpellBook.FindSpellOverrideByID, spellID)
@@ -510,6 +599,7 @@ local function ResolveOverrideSpellID(spellID)
             return ovNum
         end
     end
+    ---@type (fun(spell: number):integer?)?
     local findOv = rawget(_G, "FindSpellOverrideByID")
     if type(findOv) == "function" then
         local ok, ov = pcall(findOv, spellID)
@@ -525,13 +615,18 @@ end
 -- Checks C_SpellBook APIs (Classic Era/TBC/Titanforge/Forever) then legacy globals.
 -- @param spellID (number) Spell ID to query
 -- @return (boolean) True when the spell is known or in the player's spellbook
+---@param spellID number
+---@return boolean
 local function IsSpellIDKnown(spellID)
     if type(spellID) ~= "number" or spellID <= 0 then
         return false
     end
 
+    ---@type table?
     local cSpellBook = rawget(_G, "C_SpellBook")
+    ---@type table?
     local enumTbl = rawget(_G, "Enum")
+    ---@type number
     local playerBank = enumTbl and enumTbl.SpellBookSpellBank and enumTbl.SpellBookSpellBank.Player or 0
 
     if type(cSpellBook) == "table" then
@@ -549,6 +644,7 @@ local function IsSpellIDKnown(spellID)
         end
     end
 
+    ---@type (fun(spellID: number):boolean)?
     local isPlayerSpell = rawget(_G, "IsPlayerSpell")
     if type(isPlayerSpell) == "function" then
         local ok, known = pcall(isPlayerSpell, spellID)
@@ -557,6 +653,7 @@ local function IsSpellIDKnown(spellID)
         end
     end
 
+    ---@type (fun(spellID: number, isPet?: boolean):boolean)?
     local isSpellKnown = rawget(_G, "IsSpellKnown")
     if type(isSpellKnown) == "function" then
         local ok, known = pcall(isSpellKnown, spellID)
@@ -576,6 +673,8 @@ end
 -- Iterates backwards (highest rank IDs first) and honors talent/rune overrides.
 -- @param entry (table) Catalog entry with .spellIDs array
 -- @return (number|nil) Effective spell ID if known, nil otherwise
+---@param entry SSTCooldownCatalogEntry?
+---@return integer?
 local function ResolveKnownEntrySpellID(entry)
     local ids = entry and entry.spellIDs
     if type(ids) ~= "table" then
@@ -584,6 +683,7 @@ local function ResolveKnownEntrySpellID(entry)
     for i = #ids, 1, -1 do
         local candidate = ids[i]
         local overrideId = ResolveOverrideSpellID(candidate)
+        ---@cast overrideId integer
         if IsSpellIDKnown(overrideId) then
             return overrideId
         end
@@ -598,17 +698,24 @@ end
 -- Appends shared racials after class cooldowns and removes duplicate keys.
 -- @param classToken (string|nil) Uppercase class file token
 -- @return (table) Array of catalog entries
+---@param classToken string?
+---@return SSTCooldownCatalogEntry[]
 local function BuildClassCatalog(classToken)
     local token = classToken or ns.playerClass
     local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
     local out = {}
     local seenKeys = {}
+    ---@param list SSTCooldownCatalogEntry[]?
     local function appendList(list)
         if type(list) ~= "table" then return end
         for _, entry in ipairs(list) do
+            local classAllowed = type(entry.classes) ~= "table"
+            if not classAllowed and type(token) == "string" and entry.classes then
+                classAllowed = entry.classes[token] == true
+            end
             local allowed = not (entry.foreverOnly and not isForever)
                 and not (entry.excludeForever and isForever)
-                and (type(entry.classes) ~= "table" or (type(token) == "string" and entry.classes[token] == true))
+                and classAllowed
             if allowed and entry.key and not seenKeys[entry.key] then
                 seenKeys[entry.key] = true
                 out[#out + 1] = entry
@@ -655,21 +762,30 @@ end
 -- ============================================================
 -- Step Curve for Secret-Safe 5s Coming-Ready Glow (WoW Forever)
 -- ============================================================
+---@param glowSeconds number?
+---@return table?
 local function GetCooldownGlowCurve(glowSeconds)
     local sec = tonumber(glowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
     if sec < 0.5 then sec = 0.5 end
     if cachedGlowCurve and cachedGlowCurveSeconds == sec then
         return cachedGlowCurve
     end
+    ---@type table?
     local curveUtil = rawget(_G, "C_CurveUtil")
-    if type(curveUtil) ~= "table" or type(curveUtil.CreateCurve) ~= "function" then
+    if type(curveUtil) ~= "table" then
         return nil
     end
+    if type(curveUtil.CreateCurve) ~= "function" then
+        return nil
+    end
+    ---@type boolean, table?
     local ok, curve = pcall(curveUtil.CreateCurve)
     if not ok or not curve then
         return nil
     end
+    ---@type table?
     local enumTbl = rawget(_G, "Enum")
+    ---@type number?
     local stepType = enumTbl and enumTbl.LuaCurveType and enumTbl.LuaCurveType.Step
     if stepType ~= nil and type(curve.SetType) == "function" then
         pcall(curve.SetType, curve, stepType)
@@ -690,7 +806,16 @@ end
 -- ============================================================
 -- Container, Anchoring, Drag Support & Button Factory
 -- ============================================================
+---@param parent Frame
+---@param padOuter number
+---@param thickness number
+---@param r number
+---@param g number
+---@param b number
+---@param a number
+---@return Texture[]
 local function AddGoldRimEdges(parent, padOuter, thickness, r, g, b, a)
+    ---@type Texture[]
     local edges = {}
     local spec = {
         { "TOPLEFT", parent, "TOPLEFT", -padOuter, padOuter, "TOPRIGHT", parent, "TOPRIGHT", padOuter, padOuter, nil, thickness },
@@ -705,10 +830,22 @@ local function AddGoldRimEdges(parent, padOuter, thickness, r, g, b, a)
         if tex.SetBlendMode then
             pcall(tex.SetBlendMode, tex, "ADD")
         end
-        tex:SetPoint(s[1], s[2], s[3], s[4], s[5])
-        tex:SetPoint(s[6], s[7], s[8], s[9], s[10])
-        if s[11] then tex:SetWidth(s[11]) end
-        if s[12] then tex:SetHeight(s[12]) end
+        local p1 = s[1] --[[@as SSTCornerPoint]]
+        local f1 = s[2] --[[@as Frame]]
+        local p2 = s[3] --[[@as SSTCornerPoint]]
+        local x1 = s[4] --[[@as number]]
+        local y1 = s[5] --[[@as number]]
+        local p3 = s[6] --[[@as SSTCornerPoint]]
+        local f2 = s[7] --[[@as Frame]]
+        local p4 = s[8] --[[@as SSTCornerPoint]]
+        local x2 = s[9] --[[@as number]]
+        local y2 = s[10] --[[@as number]]
+        local w = s[11] --[[@as number?]]
+        local h = s[12] --[[@as number?]]
+        tex:SetPoint(p1, f1, p2, x1, y1)
+        tex:SetPoint(p3, f2, p4, x2, y2)
+        if w then tex:SetWidth(w) end
+        if h then tex:SetHeight(h) end
         edges[#edges + 1] = tex
     end
     return edges
@@ -718,33 +855,39 @@ end
 -- Prefers ns.playerPowerBar when shown, falling back to hunterCastBar /
 -- rangedBar / ohBar / mhBar so casting classes and hidden-power configs stay anchored.
 -- @return (Frame|nil) Anchor frame below which the Cooldown HUD centers
+---@return Frame?
 local function ResolveAnchorTarget()
+    ---@type Frame?
     local pBar = ns.playerPowerBar
     if pBar and pBar.IsShown and pBar:IsShown() and (not pBar.GetAlpha or (ns.SafeNumber(pBar:GetAlpha()) or 0) > 0) then
-        return pBar
+        return (pBar --[[@as Frame]])
     end
     if ns.playerClass == "HUNTER" then
         if ns.hunterCastBar and ns.hunterCastBar.IsShown and ns.hunterCastBar:IsShown()
             and (not ns.hunterCastBar.GetAlpha or (ns.SafeNumber(ns.hunterCastBar:GetAlpha()) or 0) > 0) then
-            return ns.hunterCastBar
+            return (ns.hunterCastBar --[[@as Frame]])
         end
         if ns.rangedBar and ns.rangedBar.IsShown and ns.rangedBar:IsShown()
             and (not ns.rangedBar.GetAlpha or (ns.SafeNumber(ns.rangedBar:GetAlpha()) or 0) > 0) then
-            return ns.rangedBar
+            return (ns.rangedBar --[[@as Frame]])
         end
     elseif ns.ohBar and ns.ohBar.IsShown and ns.ohBar:IsShown()
         and (not ns.ohBar.GetAlpha or (ns.SafeNumber(ns.ohBar:GetAlpha()) or 0) > 0) then
-        return ns.ohBar
+        return (ns.ohBar --[[@as Frame]])
     end
-    return ns.mhBar
+    return (ns.mhBar --[[@as Frame?]])
 end
 
+---@param frame Frame?
 local function SaveDetachedPosition(frame)
     if not frame or not frame.GetPoint then return end
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if type(db) ~= "table" then return end
     db.positions = db.positions or {}
+    ---@type string?, SSTLuaValue, string?, number?, number?
     local point, _, relativePoint, x, y = frame:GetPoint()
+    db.positions = db.positions or {}
     db.positions.cooldownHud = {
         point = point or "CENTER",
         relativePoint = relativePoint or "CENTER",
@@ -753,7 +896,9 @@ local function SaveDetachedPosition(frame)
     }
 end
 
+---@param container SSTCooldownDragFrame
 local function AttachDetachedDrag(container)
+    ---@param self table
     local function StopDrag(self)
         if not self.isMoving then return end
         self.isMoving = false
@@ -771,6 +916,7 @@ local function AttachDetachedDrag(container)
             return
         end
         if type(GetCursorPosition) ~= "function" then return end
+        ---@type (fun(button: string):boolean)?
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
             StopDrag(self)
@@ -791,12 +937,15 @@ local function AttachDetachedDrag(container)
         self.dragData.cursorY = cy
     end
 
-    container:SetScript("OnMouseDown", function(self, button)
+    ---@param self table
+    ---@param button string
+    local function onMouseDown(self, button)
         if button ~= "LeftButton" then return end
         -- The main group's own lock is the only gate here (plus detached
         -- mode below): the master Lock Bars toggle must not veto a group
         -- the user unlocked on its own toggle.
         if ns.IsHudGroupLocked("main") == true then return end
+        ---@type SSTSavedDB
         local db = GetDB()
         if (db.cooldownHudAnchorMode or "below_power") ~= "detached" then return end
         if type(GetCursorPosition) ~= "function" or not UIParent or not UIParent.GetEffectiveScale then return end
@@ -810,15 +959,20 @@ local function AttachDetachedDrag(container)
             self._dragTicker = CreateFrame("Frame", nil, self)
         end
         self._dragTicker:SetScript("OnUpdate", OnDragUpdate)
-    end)
+    end
+    container:SetScript("OnMouseDown", onMouseDown)
 
-    container:SetScript("OnMouseUp", function(self, button)
+    ---@param self table
+    ---@param button string
+    local function onMouseUp(self, button)
         if button == "LeftButton" then
             StopDrag(self)
         end
-    end)
+    end
+    container:SetScript("OnMouseUp", onMouseUp)
 end
 
+---@return Frame
 local function EnsureHUDContainer()
     if hudFrame then
         return hudFrame
@@ -852,7 +1006,7 @@ local function EnsureHUDContainer()
     dragOverlay.text = dragText
 
     f._dragOverlay = dragOverlay
-    AttachDetachedDrag(f)
+    AttachDetachedDrag((f --[[@as SSTCooldownDragFrame]]))
 
     ns.cooldownHudFrame = f
     hudFrame = f
@@ -861,6 +1015,8 @@ end
 
 --- Apply inverted swipe configuration (SetReverse(false) = starts dark, lights up as CD lowers).
 -- Buff/debuff auras elsewhere in the addon use SetReverse(true).
+---@param cd SSTCooldownHUDSwipe?
+---@param showNumbers boolean
 local function ConfigureCooldownSwipe(cd, showNumbers)
     if not cd then return end
     if cd._sstSwipeShowNumbers == showNumbers then return end
@@ -974,6 +1130,8 @@ local function CreateCooldownButton(parent, index)
     return btn
 end
 
+---@param index integer
+---@return SSTCooldownHUDButton
 local function EnsureButtonSlot(index)
     local f = EnsureHUDContainer()
     local btn = buttonPool[index]
@@ -1025,8 +1183,10 @@ function ns.UpdateCooldownHUDAnchor(force)
     end
 end
 
+---@type SSTCooldownDragFrame?
 local utilitySplitOverlay = nil
 
+---@return Frame
 local function EnsureUtilityHUDContainer()
     if utilityHudFrame then
         return utilityHudFrame
@@ -1046,9 +1206,11 @@ end
 -- Standalone Utility Cooldown HUD container anchored directly to UIParent
 -- (never anchored to hudFrame or any swing bar). Saved offset lives in
 -- positions.utilityHud and shifts the frame independently in Move Mode.
+---@return SSTCooldownDragFrame
 local function EnsureUtilitySplitDragOverlay()
     local u = EnsureUtilityHUDContainer()
-    if utilitySplitOverlay then return utilitySplitOverlay end
+    if utilitySplitOverlay then return (utilitySplitOverlay --[[@as SSTCooldownDragFrame]]) end
+    ---@type SSTCooldownDragFrame
     local overlay = CreateFrame("Frame", nil, u)
     overlay:SetFrameLevel(COOLDOWN_HUD_BASE_LEVEL + 14)
     overlay:EnableMouse(false)
@@ -1067,8 +1229,10 @@ local function EnsureUtilitySplitDragOverlay()
     overlay.text = text
     overlay:Hide()
 
+    ---@param self SSTCooldownDragFrame
     local function StopDrag(self)
         if not self.isMoving then return end
+        ---@type { cursorX: number, cursorY: number, offX: number, offY: number }?
         local dragData = self.dragData
         self.isMoving = false
         self.dragData = nil
@@ -1084,12 +1248,14 @@ local function EnsureUtilitySplitDragOverlay()
         end
     end
 
+    ---@param self SSTCooldownDragFrame
     local function OnUtilityDragUpdate(self)
         if not self.isMoving or not self.dragData then
             StopDrag(self)
             return
         end
         if type(GetCursorPosition) ~= "function" then return end
+        ---@type (fun(button: string):boolean)?
         local isDown = rawget(_G, "IsMouseButtonDown")
         if isDown and not isDown("LeftButton") then
             StopDrag(self)
@@ -1104,14 +1270,17 @@ local function EnsureUtilitySplitDragOverlay()
         local dy = cy - self.dragData.cursorY
         self.dragData.offX = self.dragData.offX + dx
         self.dragData.offY = self.dragData.offY + dy
+        ---@type SSTSavedDB?
         local liveDb = rawget(_G, "SuperSwingTimerDB")
         if liveDb then
             liveDb.positions = liveDb.positions or {}
+            ---@type SSTPosition?
             local pos = liveDb.positions.utilityHud
             if type(pos) ~= "table" then
                 pos = {}
                 liveDb.positions.utilityHud = pos
             end
+            ---@cast pos SSTPosition
             pos.x = self.dragData.offX
             pos.y = self.dragData.offY
         end
@@ -1120,7 +1289,9 @@ local function EnsureUtilitySplitDragOverlay()
         ns.UpdateCooldownHUD(false)
     end
 
-    overlay:SetScript("OnMouseDown", function(self, button)
+    ---@param self SSTCooldownDragFrame
+    ---@param button string
+    local function onMouseDown(self, button)
         if button ~= "LeftButton" then return end
         if ns.IsHudGroupLocked("utility") == true then return end
         if type(GetCursorPosition) ~= "function" or not UIParent then return end
@@ -1140,10 +1311,14 @@ local function EnsureUtilitySplitDragOverlay()
             offY = startOffY,
         }
         self:SetScript("OnUpdate", OnUtilityDragUpdate)
-    end)
-    overlay:SetScript("OnMouseUp", function(self, button)
+    end
+    overlay:SetScript("OnMouseDown", onMouseDown)
+    ---@param self SSTCooldownDragFrame
+    ---@param button string
+    local function onMouseUp(self, button)
         if button == "LeftButton" then StopDrag(self) end
-    end)
+    end
+    overlay:SetScript("OnMouseUp", onMouseUp)
 
     utilitySplitOverlay = overlay
     return overlay
@@ -1160,6 +1335,10 @@ end
 --  @param groupH (number) group height
 --  @param offsetX (number) current dragged x offset
 --  @param offsetY (number) current dragged y offset
+---@param groupW number
+---@param groupH number
+---@param offsetX number?
+---@param offsetY number?
 local function PositionUtilitySplitDragOverlay(groupW, groupH, offsetX, offsetY)
     local u = EnsureUtilityHUDContainer()
     local movable = ns.isMoveModeActive == true and (ns.IsHudGroupLocked("utility") ~= true)
@@ -1218,6 +1397,12 @@ end
 
 --- Lay out visible buttons symmetrically centered per row below the container TOP.
 -- E.g. 3 icons -> [-step, 0, +step]; 5 icons with maxPerRow=4 -> row 1 centered (4), row 2 centered (1).
+---@param buttons SSTCooldownHUDButton[]
+---@param iconSize number?
+---@param spacing number?
+---@param maxPerRow number?
+---@param force boolean?
+---@param splitUtility boolean?
 local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force, splitUtility)
     local f = EnsureHUDContainer()
     local count = #buttons
@@ -1285,6 +1470,8 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     end
 
     local utilPerRow = math_max(6, perRow)
+    ---@param list SSTCooldownHUDButton[]
+    ---@param cols number?
     local function groupMetrics(list, cols)
         local gCols = cols or perRow
         local n = #list
@@ -1333,6 +1520,9 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     local numFontSize = math_max(8, math_floor(sizePx * 0.36 * fontScale + 0.5))
     local chgFontSize = math_max(8, math_floor(sizePx * 0.28 * fontScale + 0.5))
 
+    ---@param list SSTCooldownHUDButton[]
+    ---@param parentFrame Frame
+    ---@param cols number?
     local function layoutGroup(list, parentFrame, cols)
         local gCols = cols or perRow
         local n = #list
@@ -1426,12 +1616,13 @@ end
 --- readable } entries in ladder order.
 --- @return (string|nil) "carried" | "cooldown" | "unknown" | nil
 --- @return (number|nil) index of the winning read
----@param reads table?
----@return ("carried"|"unknown"|nil?), integer?
+---@param reads SSTCooldownConsumableRead[]?
+---@return ("carried"|"unknown"|"cooldown"|nil?), integer?
 function ns.ClassifyConsumableStates(reads)
     if type(reads) ~= "table" then return nil, nil end
     local firstCooldownIdx = nil
     local anyUnknown = false
+    ---@cast reads SSTCooldownConsumableRead[]
     for i = 1, #reads do
         local read = reads[i]
         if type(read) == "table" then
@@ -1483,15 +1674,20 @@ local function GetItemFamilyBucket()
     return "CLASSIC"
 end
 
+---@param itemID number?
+---@return (number|string)?
 local function ResolveItemTexture(itemID)
     if type(itemID) ~= "number" then return nil end
+    ---@type table?
     local cItem = rawget(_G, "C_Item")
     if type(cItem) == "table" and type(cItem.GetItemInfo) == "function" then
+        ---@type boolean, { iconFileID: (number|string)? }?
         local ok, info = pcall(cItem.GetItemInfo, itemID)
         if ok and type(info) == "table" and info.iconFileID ~= nil then
             return info.iconFileID
         end
     end
+    ---@type (fun(itemInfo: number):string, string, number, number, number, string, string, number, string, number, number, number, number, number, number, number?, boolean)?
     local getInfo = rawget(_G, "GetItemInfo")
     if type(getInfo) == "function" then
         local ok, _, _, _, _, _, _, _, _, icon = pcall(getInfo, itemID)
@@ -1500,7 +1696,10 @@ local function ResolveItemTexture(itemID)
     return nil
 end
 
+---@param itemID number
+---@return number?
 local function GetItemCarriedCount(itemID)
+    ---@type table?
     local cItem = rawget(_G, "C_Item")
     if type(cItem) == "table" and type(cItem.GetItemCount) == "function" then
         local ok, value = pcall(cItem.GetItemCount, itemID)
@@ -1509,6 +1708,7 @@ local function GetItemCarriedCount(itemID)
             if count ~= nil then return count end
         end
     end
+    ---@type table?
     local container = rawget(_G, "C_Container")
     if type(container) == "table" and type(container.GetItemCount) == "function" then
         local ok, value = pcall(container.GetItemCount, itemID)
@@ -1517,6 +1717,7 @@ local function GetItemCarriedCount(itemID)
             if count ~= nil then return count end
         end
     end
+    ---@type (fun(itemID: number):number)?
     local legacy = rawget(_G, "GetItemCount")
     if type(legacy) == "function" then
         local ok, value = pcall(legacy, itemID)
@@ -1525,9 +1726,12 @@ local function GetItemCarriedCount(itemID)
     return nil
 end
 
+---@param invSlot integer
+---@return number, number, boolean
 local function GetItemSlotCooldown(invSlot)
     -- Returns (startTime, duration, readable); unreadable (secret) reads
     -- readable=false so trinkets paint the grey unknown face, not ready.
+    ---@type (fun(unit: string, invSlotId: number):number, number, number)?
     local fn = rawget(_G, "GetInventoryItemCooldown")
     if type(fn) ~= "function" then return 0, 0, false end
     local ok, startTime, duration = pcall(fn, "player", invSlot)
@@ -1538,10 +1742,13 @@ local function GetItemSlotCooldown(invSlot)
     return startNum, durNum, true
 end
 
+---@param itemID integer
+---@return number, number, boolean
 local function GetBagItemCooldown(itemID)
     -- Returns (startTime, duration, readable). Unreadable numbers (secret
     -- on Forever, API absent) read readable=false so the paint path can
     -- show the grey unknown face instead of fabricating "ready".
+    ---@type (fun(itemID: number):number, number, boolean)?
     local legacy = rawget(_G, "GetItemCooldown")
     if type(legacy) ~= "function" then return 0, 0, false end
     local ok, startTime, duration = pcall(legacy, itemID)
@@ -1552,18 +1759,24 @@ local function GetBagItemCooldown(itemID)
     return startNum, durNum, true
 end
 
+---@param entry SSTCooldownCatalogEntry?
+---@return SSTCooldownResolvedItem?
 local function ResolveLiveItem(entry)
     if type(entry) ~= "table" then return nil end
     if type(entry.invSlot) == "number" then
         local invSlot = entry.invSlot
+        ---@type (fun(unit: string, invSlotId: number):string?)?
         local linkFn = rawget(_G, "GetInventoryItemLink")
+        ---@type string?
         local link = nil
         if type(linkFn) == "function" then
             local ok, value = pcall(linkFn, "player", invSlot)
             if ok then link = value end
         end
         if type(link) ~= "string" then return nil end
+        ---@type (number|string)?
         local texture = nil
+        ---@type (fun(unit: UnitToken, invSlotId: number):number)?
         local texFn = rawget(_G, "GetInventoryItemTexture")
         if type(texFn) == "function" then
             local ok, value = pcall(texFn, "player", invSlot)
@@ -1571,7 +1784,9 @@ local function ResolveLiveItem(entry)
         end
         local itemID = tonumber(string.match(link, "item:(%d+)"))
         if invSlot == 13 or invSlot == 14 then
+            ---@type table?
             local cItem = rawget(_G, "C_Item")
+            ---@type (fun(itemInfo: number|string):string?, number?)?
             local getSpell = (type(cItem) == "table" and type(cItem.GetItemSpell) == "function" and cItem.GetItemSpell)
                 or rawget(_G, "GetItemSpell")
             if type(getSpell) == "function" then
@@ -1591,19 +1806,26 @@ local function ResolveLiveItem(entry)
             startTime = startTime, duration = duration, restricted = not readable,
         }
     end
+    ---@type number[]?
     local ids = nil
     local bucket = GetItemFamilyBucket()
     if type(entry.itemsByClass) == "table" then
+        ---@type table?
         local classEntry = type(ns.playerClass) == "string" and entry.itemsByClass[ns.playerClass] or nil
         if type(classEntry) == "table" then
+            ---@cast classEntry table<string, number[]>
             ids = classEntry[bucket]
         end
     elseif type(entry.items) == "table" then
-        ids = entry.items[bucket]
+        local items = entry.items
+        ---@cast items table<string, number[]>
+        ids = items[bucket]
     end
     if type(ids) ~= "table" then return nil end
+    ---@cast ids number[]
     -- Probe every ladder entry, then classify with the pure state machine
     -- (carried > live cooldown > unknown > hidden; weakest-first order).
+    ---@type SSTCooldownConsumableRead[]
     local reads = {}
     for i = 1, #ids do
         local startTime, duration, readable = GetBagItemCooldown(ids[i])
@@ -1639,8 +1861,14 @@ end
 -- Forward declaration: UpdateItemButton/UpdateHawkButton (above its
 -- definition) call the classic-path glow painter; without this they would
 -- resolve to a nil global at runtime.
+---@type fun(btn: SSTCooldownHUDButton, shouldGlow: boolean?)
 local SetClassicGlowState
 
+---@param btn SSTCooldownHUDButton
+---@param entry SSTCooldownCatalogEntry
+---@param db SSTSavedDB
+---@param now number
+---@return boolean, boolean
 local function UpdateItemButton(btn, entry, db, now)
     local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
     local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
@@ -1693,14 +1921,23 @@ end
 
 -- Summon Hawk paint (one dedicated icon per active hawk cast):
 -- each slot tracks its own 18s duration sweep and expiring glow independently.
+---@param btn SSTCooldownHUDButton
+---@param db SSTSavedDB
+---@param now number
+---@param slotIndex integer?
+---@return boolean, boolean
 local function UpdateHawkButton(btn, db, now, slotIndex)
     local slot = slotIndex or 1
+    ---@type boolean, number, number?, number
     local active, remaining, startT, dur = false, 0, nil, 18
     if ns.GetHunterHawkSlot then
-        active, remaining, startT, dur = ns.GetHunterHawkSlot(slot)
+        ---@type boolean, number, number?, number
+        local hawkActive, hawkRemaining, hawkStart, hawkDur = ns.GetHunterHawkSlot(slot)
+        active, remaining, startT, dur = hawkActive, hawkRemaining, hawkStart, hawkDur
     elseif slot == 1 and ns.GetHunterHawkCount then
-        local count
-        count, remaining, startT, dur = ns.GetHunterHawkCount()
+        ---@type number, number, number?, number
+        local count, hawkRemaining, hawkStart, hawkDur = ns.GetHunterHawkCount()
+        count, remaining, startT, dur = count, hawkRemaining, hawkStart, hawkDur
         active = (count or 0) > 0
     end
     if not active then return false, false end
@@ -1726,6 +1963,7 @@ end
 -- Known Spell Rebuild (Leveling / Talents / Runes / Spec)
 -- ============================================================
 function ns.RebuildKnownCooldowns()
+    ---@type SSTSavedDB
     local db = GetDB()
     local classToken = ns.playerClass
     if not classToken and type(UnitClass) == "function" then
@@ -1761,6 +1999,7 @@ function ns.RebuildKnownCooldowns()
             local knownId = ResolveKnownEntrySpellID(entry)
             if knownId and entry.kind ~= "item" and entry.key ~= "summon_hawk" then
                 local hasCharges = false
+                ---@type table?
                 local cSpell = rawget(_G, "C_Spell")
                 if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
                     local okChg, chgInfo = pcall(cSpell.GetSpellCharges, knownId)
@@ -1770,6 +2009,7 @@ function ns.RebuildKnownCooldowns()
                     end
                 end
                 if not hasCharges then
+                    ---@type (fun(spellid: number):number, number)?
                     local getBaseCd = rawget(_G, "GetSpellBaseCooldown")
                     if type(getBaseCd) == "function" then
                         local okCd, baseCdMs = pcall(getBaseCd, knownId)
@@ -1813,10 +2053,13 @@ end
 -- ============================================================
 -- Per-Button State Evaluation (Forever Secret & Classic Modes)
 -- ============================================================
+---@param spellID number?
+---@return boolean
 local function IsSpellProcOverlayed(spellID)
     if type(spellID) ~= "number" then
         return false
     end
+    ---@type table?
     local sao = rawget(_G, "C_SpellActivationOverlay")
     if type(sao) == "table" and type(sao.IsSpellOverlayed) == "function" then
         local ok, active = pcall(sao.IsSpellOverlayed, spellID)
@@ -1824,6 +2067,7 @@ local function IsSpellProcOverlayed(spellID)
             return active == true
         end
     end
+    ---@type (fun(spellID: number):boolean)?
     local legacy = rawget(_G, "IsSpellOverlayed")
     if type(legacy) == "function" then
         local ok, active = pcall(legacy, spellID)
@@ -1834,7 +2078,9 @@ local function IsSpellProcOverlayed(spellID)
     return false
 end
 
-SetClassicGlowState = function(btn, shouldGlow)
+---@param btn SSTCooldownHUDButton
+---@param shouldGlow boolean?
+local function SetClassicGlowStateImpl(btn, shouldGlow)
     local target = (shouldGlow == true)
     if btn._glowActive ~= target then
         btn._glowActive = target
@@ -1848,7 +2094,9 @@ SetClassicGlowState = function(btn, shouldGlow)
         btn.glowOverlay:SetAlpha((target and not lcgActive) and 1 or 0)
     end
 end
+SetClassicGlowState = SetClassicGlowStateImpl
 
+---@param btn SSTCooldownHUDButton
 local function ClearButtonVisuals(btn)
     if btn.cooldown then
         btn.cooldown._sstSwipeShowNumbers = nil
@@ -1883,6 +2131,8 @@ local function ClearButtonVisuals(btn)
     end
 end
 
+---@param remaining number
+---@return string
 local function FormatCooldownText(remaining)
     if remaining <= 0 then
         return ""
@@ -1897,10 +2147,12 @@ local function FormatCooldownText(remaining)
     end
 end
 
+---@return boolean
 local function ShouldUseCustomCountdownText()
     if ShouldUseSecretCooldowns() then
         return false
     end
+    ---@type (fun(name: CVar):string?)?
     local getCVar = rawget(_G, "GetCVar")
     if type(getCVar) == "function" then
         local ok, val = pcall(getCVar, "countdownForCooldowns")
@@ -1911,9 +2163,12 @@ local function ShouldUseCustomCountdownText()
     return true
 end
 
+---@param spellID integer
+---@return number, number, number, number, boolean
 local function QueryStandardCooldown(spellID)
     local startTime, duration, enabled, modRate = 0, 0, 1, 1
     local checkSecrets = ns.IsForeverClient and ns.IsForeverClient() or (ns.isForever == true)
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
         local ok, info = pcall(cSpell.GetSpellCooldown, spellID)
@@ -1932,6 +2187,7 @@ local function QueryStandardCooldown(spellID)
             return startTime, duration, enabled, modRate, false
         end
     end
+    ---@type (fun(spell: number|string):number, number, number, number)?
     local getCD = rawget(_G, "GetSpellCooldown")
     if type(getCD) == "function" then
         local ok, s, d, en, mr = pcall(getCD, spellID)
@@ -1948,10 +2204,14 @@ local function QueryStandardCooldown(spellID)
     return startTime, duration, enabled, modRate, false
 end
 
+---@param spellID integer
+---@return number?, number?, number, number, boolean
 local function QueryStandardCharges(spellID)
     local checkSecrets = ns.IsForeverClient and ns.IsForeverClient() or (ns.isForever == true)
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
+        ---@type boolean, { currentCharges: number?, maxCharges: number?, cooldownStartTime: number?, cooldownDuration: number? }?
         local ok, info = pcall(cSpell.GetSpellCharges, spellID)
         if ok and type(info) == "table" then
             if checkSecrets and (not ns.CanAccessTable(info) or not ns.CanAccessAllValues(info.currentCharges, info.cooldownStartTime, info.cooldownDuration)) then
@@ -1963,6 +2223,7 @@ local function QueryStandardCharges(spellID)
                 false
         end
     end
+    ---@type (fun(spell: number):number, number, number, number, number)?
     local getChg = rawget(_G, "GetSpellCharges")
     if type(getChg) == "function" then
         local ok, cur, maxC, s, d = pcall(getChg, spellID)
@@ -1976,6 +2237,12 @@ local function QueryStandardCharges(spellID)
     return nil, nil, 0, 0, false
 end
 
+---@param btn SSTCooldownHUDButton
+---@param spellID integer
+---@param db SSTSavedDB
+---@param now number
+---@param forceQuery boolean?
+---@return boolean, boolean
 local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
     local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
     local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
@@ -2000,11 +2267,15 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
         or btn._secretLastQueryAt == nil
         or (now - btn._secretLastQueryAt) >= 0.5
 
+    ---@type boolean?
     local knownRealCd = btn._secretKnownRealCd
+    ---@type table?
     local durObj = btn._secretDurObj
+    ---@type boolean?
     local procActive
 
     if needQuery then
+        ---@type table?
         local cSpell = rawget(_G, "C_Spell")
         -- Inspect NeverSecret booleans when table contents are accessible.
         knownRealCd = nil
@@ -2018,12 +2289,16 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
         -- Inspect NeverSecret maxCharges / isActive and pass secret currentCharges unchanged.
         local hasChargeCooldown = false
         local chgTableOk = false
+        ---@type table?
         local chgInfo = nil
         if type(cSpell) == "table" and type(cSpell.GetSpellCharges) == "function" then
+            ---@type boolean, table?
             local ok, fetchedChg = pcall(cSpell.GetSpellCharges, spellID)
             if ok and ns.CanAccessTable(fetchedChg) then
+                ---@cast fetchedChg table
                 chgTableOk = true
                 chgInfo = fetchedChg
+                ---@type SSTLuaValue?
                 local maxChg = fetchedChg.maxCharges
                 if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1 then
                     if ns.CanAccessValue(fetchedChg.isActive) and type(fetchedChg.isActive) == "boolean"
@@ -2037,13 +2312,15 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
 
         if btn.chargesText then
             if showCharges and chgTableOk and chgInfo ~= nil then
+                ---@type SSTLuaValue?
                 local maxChg = chgInfo.maxCharges
+                ---@type SSTLuaValue?
                 local curChg = chgInfo.currentCharges
                 if ns.CanAccessValue(maxChg) and type(maxChg) == "number" and maxChg > 1
                     and (ns.IsSecretValue(curChg) or curChg ~= nil) then
                     -- SetText accepts a secret argument; only the nil test above
                     -- must never run on one.
-                    pcall(btn.chargesText.SetText, btn.chargesText, curChg)
+                    pcall(btn.chargesText.SetText, btn.chargesText, (curChg --[[@as string]]))
                     btn.chargesText:Show()
                 else
                     btn.chargesText:Hide()
@@ -2056,12 +2333,14 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
         -- Query secret-safe DurationObject: prefer charge duration during recharge, else ignoreGCD=true.
         durObj = nil
         if hasChargeCooldown and type(cSpell) == "table" and type(cSpell.GetSpellChargeDuration) == "function" then
+            ---@type boolean, table?
             local ok, fetched = pcall(cSpell.GetSpellChargeDuration, spellID)
             if ok and fetched then
                 durObj = fetched
             end
         end
         if not durObj and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
+            ---@type boolean, table?
             local ok, fetched = pcall(cSpell.GetSpellCooldownDuration, spellID, true)
             if ok and fetched then
                 durObj = fetched
@@ -2119,6 +2398,13 @@ local function UpdateButtonSecret(btn, spellID, db, now, forceQuery)
     return true, onCd
 end
 
+---@param btn SSTCooldownHUDButton
+---@param spellID integer
+---@param db SSTSavedDB
+---@param now number
+---@param gcdStart number
+---@param gcdDur number
+---@return boolean, boolean
 local function UpdateButtonStandard(btn, spellID, db, now, gcdStart, gcdDur)
     local glowEnabled = (db.cooldownHudShowGlow ~= false) and (db.showGlowEffects ~= false)
     local glowSec = tonumber(db.cooldownHudGlowSeconds) or COOLDOWN_EXPIRING_GLOW_SECONDS
@@ -2215,6 +2501,8 @@ end
 -- ============================================================
 -- Preview Mode Driver (Out-of-Combat Testing)
 -- ============================================================
+---@param db SSTSavedDB
+---@return SSTCooldownCatalogEntry[]
 local function BuildPreviewEntries(db)
     local out = {}
     local seenKeys = {}
@@ -2247,6 +2535,11 @@ local function BuildPreviewEntries(db)
     return out
 end
 
+---@param btn SSTCooldownHUDButton
+---@param idx integer
+---@param db SSTSavedDB
+---@param now number
+---@return boolean, boolean
 local function UpdateButtonPreview(btn, idx, db, now)
     local totalCycle = 20
     local demoDurations = { 0, 12, 8, 16 }
@@ -2293,6 +2586,27 @@ end
 -- ============================================================
 -- Main HUD Update & Active Ticker Management
 -- ============================================================
+---@param _ Frame
+---@param elapsed number?
+local function onHUDTickerUpdate(_, elapsed)
+    local interval = (ShouldUseSecretCooldowns() and ns.barTestActive ~= true)
+        and 0.10 or COOLDOWN_UPDATE_INTERVAL
+    refreshAccum = refreshAccum + (elapsed or 0)
+    if refreshAccum < interval then
+        return
+    end
+    -- Subtract the interval instead of zeroing: resetting discarded the
+    -- overshoot and quantised the refresh to the frame rate.
+    refreshAccum = refreshAccum - interval
+    if refreshAccum < 0 then
+        refreshAccum = 0
+    end
+    local wasDirty = cooldownRefreshDirty
+    cooldownRefreshDirty = false
+    ns.UpdateCooldownHUD(false, true, wasDirty)
+end
+
+---@param enabled boolean
 local function SetHUDTickerEnabled(enabled)
     local f = hudFrame
     if not f then return end
@@ -2303,23 +2617,7 @@ local function SetHUDTickerEnabled(enabled)
     activeTickerAttached = want
     if want then
         refreshAccum = 0
-        f:SetScript("OnUpdate", function(_, elapsed)
-            local interval = (ShouldUseSecretCooldowns() and ns.barTestActive ~= true)
-                and 0.10 or COOLDOWN_UPDATE_INTERVAL
-            refreshAccum = refreshAccum + (elapsed or 0)
-            if refreshAccum < interval then
-                return
-            end
-            -- Subtract the interval instead of zeroing: resetting discarded the
-            -- overshoot and quantised the refresh to the frame rate.
-            refreshAccum = refreshAccum - interval
-            if refreshAccum < 0 then
-                refreshAccum = 0
-            end
-            local wasDirty = cooldownRefreshDirty
-            cooldownRefreshDirty = false
-            ns.UpdateCooldownHUD(false, true, wasDirty)
-        end)
+        f:SetScript("OnUpdate", onHUDTickerUpdate)
     else
         f:SetScript("OnUpdate", nil)
     end
@@ -2328,6 +2626,7 @@ end
 ---@param show boolean?
 function ns.SetCooldownHUDMoveOverlay(show)
     local f = EnsureHUDContainer()
+    ---@type SSTSavedDB
     local db = GetDB()
     -- The main group's own lock alone gates the overlay and the detached
     -- drag; the swing bars' master Lock Bars toggle does not veto it.
@@ -2361,6 +2660,10 @@ end
 -- wins, matching Swedge's mana-first priority). Every read is pcall'd and
 -- type-checked: a secret or missing answer leaves the icon untinted,
 -- never wrongly tinted.
+---@param btn SSTCooldownHUDButton
+---@param entry SSTCooldownCatalogEntry
+---@param db SSTSavedDB
+---@param hasAttackableTarget boolean
 local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
     if not btn or not btn.icon or type(entry) ~= "table" or entry.spellID == nil then
         return
@@ -2368,8 +2671,10 @@ local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
     local tintR, tintG, tintB = 1, 1, 1
     local tinted = false
     if db.cooldownHudManaTint ~= false then
+        ---@type (fun(spellID: integer):boolean, boolean, boolean?)?
         local usableFn = rawget(_G, "IsSpellUsable")
         if type(usableFn) == "function" then
+            ---@type boolean, boolean, boolean?
             local ok, _, notEnough = pcall(usableFn, entry.spellID)
             -- Boolean tests on secret values error in tainted code.
             if ok and not (ns.IsSecretValue and ns.IsSecretValue(notEnough))
@@ -2380,6 +2685,7 @@ local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
         end
     end
     if not tinted and db.cooldownHudRangeTint ~= false and hasAttackableTarget then
+        ---@type (fun(spell: number|string, unit: string):number?)?
         local rangeFn = rawget(_G, "IsSpellInRange")
         if type(rangeFn) == "function" then
             local ok, inRange = pcall(rangeFn, entry.spellID, "target")
@@ -2433,6 +2739,7 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         for i = 1, #layoutPollKeys do
             local key = layoutPollKeys[i]
             local val = LayoutPollValue(db, key)
+            ---@type SSTLuaValue
             local token
             if type(val) == "table" then
                 token = LayoutPollFingerprint(val, 0)
@@ -2441,7 +2748,7 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
             else
                 token = val
             end
-            local cached = pollCache[key]
+            local cached = pollCache and pollCache[key]
             if cached == nil then
                 cached = LAYOUT_POLL_MISS
             end
@@ -2494,7 +2801,9 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     )
     local hasAttackableTarget = false
     if needTargetCheck then
+        ---@type (fun(unit?: UnitToken):boolean)?
         local existsFn = rawget(_G, "UnitExists")
+        ---@type (fun(unit: UnitToken, target: UnitToken):boolean)?
         local canAttackFn = rawget(_G, "UnitCanAttack")
         if type(existsFn) == "function" and type(canAttackFn) == "function" then
             local okEx, exists = pcall(existsFn, "target")
@@ -2545,9 +2854,9 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         elseif entry.key == "summon_hawk" and ns.GetHunterHawkSlot and ns.GetHunterHawkSlot(1) then
             shouldShow, onCd = UpdateHawkButton(btn, db, now, 1)
         elseif IsSpellSecret(entry.spellID) then
-            shouldShow, onCd = UpdateButtonSecret(btn, entry.spellID, db, now, isDirty)
+            shouldShow, onCd = UpdateButtonSecret(btn, (entry.spellID --[[@as integer]]), db, now, isDirty)
         else
-            shouldShow, onCd = UpdateButtonStandard(btn, entry.spellID, db, now, gcdStart, gcdDur)
+            shouldShow, onCd = UpdateButtonStandard(btn, (entry.spellID --[[@as integer]]), db, now, gcdStart, gcdDur)
         end
 
         if onCd then

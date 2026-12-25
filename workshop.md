@@ -48,10 +48,10 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-12-24, v0.4.5 + diag/type pass): `lua5.1 run_tests.lua` →
-  **341/341**; `wowlua_ls check .` → **0 errors**, 5 baseline
+- Gates (verified 2026-12-25, v0.4.6): `lua5.1 run_tests.lua` →
+  **341/341**; shipped-file `wowlua_ls check .` → **0 errors**, 7 baseline
   `unused-function` warnings (non-signals, see below), type coverage
-  **69.0%** (was 63.8%; hints 611→212, `missing-*-annotation` at 0);
+  **99.7%** (hints 855 hidden; `missing-*-annotation` at 0);
   `git diff --check` → clean. Use `wowlua_ls` for every Lua syntax/lint
   check, never `luac` or `luajit`. The system `lua` on this machine is
   5.5, which lacks the global `unpack` and fails 12 config tests: always
@@ -170,7 +170,7 @@ repo, so workshop files are never addon code:
 - **v0.4.4 is the last committed release** at HEAD `e670ce4` (2026-12-21,
   "feat: v0.4.4 class/hud fixes"). DB schema `75`; version surfaces
   aligned across TOC, Constants fallback, harness mock, and test assertion.
-- **v0.4.5 is uncommitted on top of it** (2026-12-23, diag/type pass
+- **v0.4.6 is uncommitted on top of it** (2026-12-25, migration split + diag/type pass
   2026-12-24): the shared player-aura snapshot (one helpful-aura scan per
   TTL window serving every tracked-icon getter, plus the ten remaining
   direct scans migrated with secret-gated fallbacks and Lightning Shield's
@@ -188,8 +188,8 @@ repo, so workshop files are never addon code:
   restore, same-dispatch toggle dedupe, trace pcall decoupling, spark scale
   agreement on all four application sites, duplicate Forever slider removed,
   seven slider fallback corrections, secret charge badge visibility on Forever, profiler tamper test clock sync, trap candidate loop continuing past failed probes, utility placeholder following live drag offsets), and the `wowlua_ls` type pass
-  (coverage 63.8% to 69.0%, 412 missing annotations resolved, zero
-  suppressions).
+  (coverage 63.8% → 99.7%, 0 errors, only baseline `unused-function`
+  warnings, zero new suppressions).
   Suite 321 → 341. DB schema `v76` (spark/weave-spark texture to
   `WHITE8X8`, unset width seeds to 4, unset height seeds to bar height).
   Version bumped in TOC, Constants fallback, harness mock, and test

@@ -30,6 +30,102 @@
 
 local _, ns = ...
 
+---@class SSTGlowEntry
+---@field auraFrame Frame?
+---@field overlay Frame?
+---@field durationObj table?
+---@field durationBar table?
+---@field groupKey string?
+---@field lastPlainAlpha number?
+
+---@class SSTForeverAuraButton : Frame
+---@field SetIcon fun(self: SSTForeverAuraButton, icon: Texture)
+---@field SetDurationText fun(self: SSTForeverAuraButton, text: FontString, options: table?)
+---@field SetApplicationCount fun(self: SSTForeverAuraButton, text: FontString)
+---@field SetDurationBar fun(self: SSTForeverAuraButton, bar: Frame, options: table?)
+---@field SetDurationCooldown fun(self: SSTForeverAuraButton, cooldown: Frame)
+---@field GetAuraDuration fun(self: SSTForeverAuraButton):table?
+
+---@class SSTForeverAuraContainer : Frame
+---@field SetUnit fun(self: SSTForeverAuraContainer, unit: string)
+---@field AddAuraGroup fun(self: SSTForeverAuraContainer, groupKey: string, filter: string, options: table)
+---@field SetFlowLayoutAnchorPoint fun(self: SSTForeverAuraContainer, point: string)
+---@field SetEnabled fun(self: SSTForeverAuraContainer, enabled: boolean)
+---@field GetAuraGroupFrameCount fun(self: SSTForeverAuraContainer, groupKey: string):number
+---@field GetAuraGroupFrame fun(self: SSTForeverAuraContainer, groupKey: string, index: integer):Frame?
+---@field SetAuraGroupLayout fun(self: SSTForeverAuraContainer, groupKey: string, layout: table)
+
+---@class SSTShapeshiftIconFrame : Frame
+---@field icon Texture?
+---@field edges Texture[]
+
+---@class SSTStanceState
+---@field texture (string|number)?
+---@field spellID number?
+
+---@class SSTForeverAuraOptions
+---@field width number?
+---@field height number?
+---@field size number?
+---@field withBar boolean?
+---@field withCooldown boolean?
+---@field withGlow boolean?
+---@field isSlot boolean?
+---@field hideDurationText boolean?
+---@field glowGroupKey string?
+---@field maxDuration number?
+
+---@class SSTForeverAuraState
+---@field buffContainer SSTForeverAuraContainer?
+---@field debuffContainer SSTForeverAuraContainer?
+---@field utilityContainer SSTForeverAuraContainer?
+---@field stanceContainer Frame?
+---@field stanceSlot Frame?
+---@field utilityWidth number?
+---@field utilityHeight number?
+---@field stanceIconHidden boolean?
+---@field stanceIconBar Frame?
+---@field stanceIconSize number?
+---@field stanceIconTarget Frame?
+---@field stanceIconRelPoint string?
+---@field stanceIconX number?
+---@field stanceIconY number?
+---@field stanceIconSlotShown boolean?
+---@field stanceIconTexture (string|number)?
+---@field stanceIconSpellID number?
+---@field shapeshiftIcon SSTShapeshiftIconFrame?
+---@field icon Frame?
+---@field edges Frame[]?
+---@field cheetahGlow Frame?
+---@field cheetahGlowAnchor Frame?
+---@field buffSize number?
+---@field buffWidth number?
+---@field buffHeight number?
+---@field debuffSize number?
+---@field debuffWidth number?
+---@field debuffHeight number?
+---@field lastYOffset number?
+---@field lastBuffWidth number?
+---@field lastBuffHeight number?
+---@field lastDebuffWidth number?
+---@field lastDebuffHeight number?
+---@field lastDebuffSize number?
+---@field lastDebuffPopulated boolean?
+---@field lastBuffVisible boolean?
+---@field lastAnchorBar Frame?
+---@field initAttempts number
+---@field initError string?
+---@field initComplete boolean?
+---@field auraIconSpacing number?
+---@field _recreating boolean?
+---@field _shownBuff boolean?
+---@field _shownDebuff boolean?
+---@field _shownUtility boolean?
+---@field needsBuff boolean?
+---@field needsDebuff boolean?
+---@field needsUtility boolean?
+---@field needsStance boolean?
+
 -- ============================================================
 -- 1. Client detection
 -- ============================================================
@@ -40,8 +136,12 @@ end
 
 ns.isForever = IsForeverClient()
 
+---@param name string
+---@return SSTLuaValue?
 local function GetGlobal(name)
-    return rawget(_G, name)
+    ---@type SSTLuaValue?
+    local value = rawget(_G, name)
+    return value
 end
 
 --- True when the client ships the 12.1 custom aura container intrinsics.
@@ -82,10 +182,12 @@ function ns.IsAuraDataSecret()
         return auraSecretCacheValue
     end
     local result
+    ---@type table?
     local cSecrets = GetGlobal("C_Secrets")
     if type(cSecrets) ~= "table" then
         result = false
     else
+        ---@type (fun():boolean)?
         local shouldAurasBeSecret = cSecrets.ShouldAurasBeSecret
         if type(shouldAurasBeSecret) ~= "function" then
             result = false
@@ -115,10 +217,12 @@ function ns.GetSpellAuraSecrecy(spellID)
     if type(spellID) ~= "number" then
         return nil
     end
+    ---@type table?
     local cSecrets = GetGlobal("C_Secrets")
     if type(cSecrets) ~= "table" then
         return nil
     end
+    ---@type (fun(spellID: number):number)?
     local getSecrecy = cSecrets.GetSpellAuraSecrecy
     if type(getSecrecy) ~= "function" then
         return nil
@@ -167,9 +271,12 @@ function ns.GetForeverPlayerAura(spellID)
     if not IsForeverClient() or type(spellID) ~= "number" then
         return nil
     end
+    ---@type table?
     local cUnitAuras = GetGlobal("C_UnitAuras")
-    if type(cUnitAuras) ~= "table"
-        or type(cUnitAuras.GetPlayerAuraBySpellID) ~= "function" then
+    if type(cUnitAuras) ~= "table" then
+        return nil
+    end
+    if type(cUnitAuras.GetPlayerAuraBySpellID) ~= "function" then
         return nil
     end
     -- GetPlayerAuraBySpellID is RequiresNonSecretAura: an AlwaysSecret aura
@@ -311,6 +418,7 @@ function ns.ForeverSlamPausesSwing(spellId)
     if not ns.isForever or tonumber(spellId) ~= 1240193 then
         return false
     end
+    ---@type (fun(spellID: number):boolean)?
     local isPlayerSpell = rawget(_G, "IsPlayerSpell")
     if type(isPlayerSpell) == "function" then
         local ok, known = pcall(isPlayerSpell, 12862)
@@ -763,6 +871,8 @@ ns.FOREVER_RACIAL_BUFFS = {
     NightElf = { 58984 },   -- Shadowmeld
 }
 
+---@param list number[]
+---@param values number[]
 local function AppendUnique(list, values)
     local seen = {}
     for _, value in ipairs(list) do
@@ -820,17 +930,21 @@ end
 -- stay auditable against the classic modules.
 -- ============================================================
 
+---@type table<string, number[]>
 ns.FOREVER_EXTRA_BUFFS = {
     -- WARRIOR = { ... },
     -- ROGUE = { ... },
 }
 
+---@type table<string, number[]>
 ns.FOREVER_EXTRA_DEBUFFS = {
     -- WARRIOR = { ... },
     -- ROGUE = { ... },
 }
 
 for class, ids in pairs(ns.FOREVER_EXTRA_BUFFS) do
+    ---@cast class string
+    ---@cast ids number[]
     local list = ns.FOREVER_BUFF_SPELLS[class]
     if list then
         AppendUnique(list, ids)
@@ -838,6 +952,8 @@ for class, ids in pairs(ns.FOREVER_EXTRA_BUFFS) do
 end
 
 for class, ids in pairs(ns.FOREVER_EXTRA_DEBUFFS) do
+    ---@cast class string
+    ---@cast ids number[]
     local list = ns.FOREVER_DEBUFF_SPELLS[class]
     if list then
         AppendUnique(list, ids)
@@ -903,16 +1019,21 @@ local MIN_BUFF_ICON_SIZE = 8
 local DEBUFF_TEXT_CLEARANCE = 16
 local QUESTION_MARK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
+---@return SSTSavedDB
 local function GetDB()
-    return rawget(_G, "SuperSwingTimerDB") or ns.DB_DEFAULTS
+    ---@type SSTSavedDB?
+    local db = rawget(_G, "SuperSwingTimerDB")
+    return db or ns.DB_DEFAULTS
 end
 
+---@return string
 local function GetFontPath()
     return (ns.GetDefaultFont and ns.GetDefaultFont())
         or rawget(_G, "STANDARD_TEXT_FONT")
         or "Fonts\\FRIZQT__.TTF"
 end
 
+---@return string
 local function GetBarTexture()
     return (ns.GetBarTexture and ns.GetBarTexture())
         or "Interface\\TargetingFrame\\UI-StatusBar"
@@ -968,13 +1089,22 @@ end
 --  the client's DurationTextBinding evaluates the curve against the secret
 --  duration internally and only the resulting colour reaches the font string.
 --  @return (table|nil) { curve = ..., property = ... } or nil when unsupported
+---@return table?
 local function CreateLowTimeTextColor()
+    ---@type table?
     local curveUtil = GetGlobal("C_CurveUtil")
+    ---@type table?
     local enumTable = GetGlobal("Enum")
+    ---@type table?
     local propertyEnum = enumTable and enumTable.DurationTextBindingProperty
     ---@cast propertyEnum table
-    if type(curveUtil) ~= "table" or type(curveUtil.CreateColorCurve) ~= "function"
-        or type(propertyEnum) ~= "table" or propertyEnum.RemainingDuration == nil then
+    if type(curveUtil) ~= "table" then
+        return nil
+    end
+    if type(propertyEnum) ~= "table" then
+        return nil
+    end
+    if type(curveUtil.CreateColorCurve) ~= "function" or propertyEnum.RemainingDuration == nil then
         return nil
     end
 
@@ -984,6 +1114,7 @@ local function CreateLowTimeTextColor()
     end
 
     -- RemainingDuration is expressed in seconds. Red at 0-4s, white above.
+    ---@type (fun(r: number, g: number, b: number, a: number):SSTColor)?
     local createColor = GetGlobal("CreateColor")
     local pointsOk = pcall(function()
         local red = createColor and createColor(1, 0.25, 0.25, 1) or { r = 1, g = 0.25, b = 0.25, a = 1 }
@@ -999,9 +1130,11 @@ local function CreateLowTimeTextColor()
     return { curve = curve, property = propertyEnum.RemainingDuration }
 end
 
+---@type table?
 local LOW_TIME_TEXT_COLOR = nil
 local lowTimeColorInitialized = false
 
+---@return table?
 local function GetLowTimeTextColor()
     if not lowTimeColorInitialized then
         lowTimeColorInitialized = true
@@ -1016,8 +1149,11 @@ end
 local FOREVER_AURA_GLOW_SECONDS = 5.0
 local FOREVER_AURA_GLOW_INTERVAL = 0.10
 local FOREVER_GLOW_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+---@type table?
 local expiringGlowCurve = nil
+---@type Frame?
 local foreverGlowHost = nil
+---@type SSTGlowEntry[]
 local foreverGlowEntries = {}
 local glowUpdateTimer = 0
 local glowProbeBackoffUntil = 0
@@ -1044,6 +1180,8 @@ local function IsForeverAuraGlowEnabled()
     return true
 end
 
+---@param groupKey string
+---@return boolean
 local function IsForeverGlowGroupVisible(groupKey)
     local db = GetDB()
     if not db then
@@ -1069,19 +1207,27 @@ end
 --  FOREVER_AURA_GLOW_SECONDS, and 1 during that final window before expiry.
 --  Uses CreateCurve (LuaCurveObject) so LuaDurationObject:EvaluateRemainingDuration
 --  outputs an AllowedWhenTainted scalar suitable for Frame:SetAlpha without Lua branching.
+---@return table?
 local function GetForeverExpiringGlowCurve()
     if expiringGlowCurve then
         return expiringGlowCurve
     end
+    ---@type table?
     local curveUtil = GetGlobal("C_CurveUtil")
-    if type(curveUtil) ~= "table" or type(curveUtil.CreateCurve) ~= "function" then
+    if type(curveUtil) ~= "table" then
         return nil
     end
+    if type(curveUtil.CreateCurve) ~= "function" then
+        return nil
+    end
+    ---@type boolean, table?
     local ok, curve = pcall(curveUtil.CreateCurve)
     if not ok or not curve then
         return nil
     end
+    ---@type table?
     local enumTbl = GetGlobal("Enum")
+    ---@type number?
     local stepType = enumTbl and enumTbl.LuaCurveType and enumTbl.LuaCurveType.Step
     if stepType ~= nil and type(curve.SetType) == "function" then
         pcall(curve.SetType, curve, stepType)
@@ -1098,6 +1244,8 @@ local function GetForeverExpiringGlowCurve()
     return curve
 end
 
+---@param entry SSTGlowEntry?
+---@return table?
 local function ResolveEntryDurationObj(entry)
     local dur = entry and entry.durationObj or nil
     if dur then
@@ -1105,6 +1253,7 @@ local function ResolveEntryDurationObj(entry)
     end
     local durBar = entry and entry.durationBar or nil
     if durBar and type(durBar.GetTimerDuration) == "function" then
+        ---@type boolean, table?
         local ok, fetched = pcall(durBar.GetTimerDuration, durBar)
         if ok and fetched then
             entry.durationObj = fetched
@@ -1128,7 +1277,11 @@ local function ApplyForeverGlowHostState()
     end
 end
 
+---@param entry SSTGlowEntry
+---@param alpha SSTLuaValue
+---@param isPlain boolean
 local function SetEntryOverlayAlpha(entry, alpha, isPlain)
+    ---@cast alpha number
     local overlay = entry.overlay
     if not overlay or not overlay.SetAlpha then
         return
@@ -1153,9 +1306,14 @@ end
 --  @param curve (LuaCurveObject|nil) Step curve, nil when the client has none
 --  @param buffVisible (boolean) Player buff row toggle state
 --  @param debuffVisible (boolean) Target debuff row toggle state
+---@param entry SSTGlowEntry?
+---@param curve table?
+---@param buffVisible boolean
+---@param debuffVisible boolean
+---@return boolean?
 local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible)
     if not entry then
-        return
+        return nil
     end
     local dur = ResolveEntryDurationObj(entry)
     local resolved = dur ~= nil
@@ -1214,6 +1372,8 @@ local function UpdateForeverGlowEntries()
     return anyResolved
 end
 
+---@param _ Frame?
+---@param elapsed number?
 local function OnForeverGlowHostUpdate(_, elapsed)
     if #foreverGlowEntries == 0 then
         return
@@ -1247,6 +1407,7 @@ local function OnForeverGlowHostUpdate(_, elapsed)
     end
 end
 
+---@return Frame?
 local function EnsureForeverGlowHost()
     if foreverGlowHost then
         return foreverGlowHost
@@ -1267,6 +1428,13 @@ local function EnsureForeverGlowHost()
     return host
 end
 
+---@param parent Frame
+---@param padOuter number
+---@param thickness number
+---@param r number
+---@param g number
+---@param b number
+---@param a number
 local function AddGlowRimEdges(parent, padOuter, thickness, r, g, b, a)
     local top = parent:CreateTexture(nil, "OVERLAY", nil, 6)
     top:SetColorTexture(r, g, b, a)
@@ -1304,6 +1472,8 @@ end
 --  answers nil, and the caller then uses a constant instead of guessing.
 --  @param auraFrame (Frame|nil) Anchored AuraButton
 --  @return (number) Plain frame level for the overlay
+---@param auraFrame Frame?
+---@return number
 local function ResolveGlowOverlayLevel(auraFrame)
     local getFrameLevel = auraFrame and auraFrame.GetFrameLevel
     if type(getFrameLevel) ~= "function" then
@@ -1325,6 +1495,13 @@ end
 --  (UIParent), NEVER to Blizzard's AuraButton, and owns zero Lua scripts on the
 --  anchored frame so ForbiddenAspect.UntrustedScriptExecution and
 --  UntrustedLayoutScriptExecution cannot break or taint the AuraContainer.
+---@param auraFrame Frame?
+---@param width number
+---@param height number
+---@param groupKey string?
+---@param durationObj table?
+---@param durationBar table?
+---@return Frame?
 local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, durationObj, durationBar)
     local host = EnsureForeverGlowHost()
     if not host or not auraFrame or (not durationObj and not durationBar) then
@@ -1433,6 +1610,9 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
     return overlay
 end
 
+---@param groupKey string?
+---@param width number
+---@param height number
 local function ResizeForeverGlowOverlays(groupKey, width, height)
     for i = 1, #foreverGlowEntries do
         local entry = foreverGlowEntries[i]
@@ -1474,10 +1654,15 @@ end
 --  ApplyAccessRestrictions locks the button; every setup call must happen here.
 --  @param frame (Frame) AuraButton created by the container
 --  @param options (table) size / withBar / withCooldown / withGlow / isSlot flags
+---@param frame SSTForeverAuraButton
+---@param options SSTForeverAuraOptions
 local function StyleAuraButton(frame, options)
+    ---@type SSTForeverAuraOptions
     local opts = type(options) == "table" and options or {}
     local width = opts.width or opts.size
     local height = opts.height or opts.size
+    ---@cast width number
+    ---@cast height number
     if not frame or not frame.SetSize then
         return
     end
@@ -1575,8 +1760,11 @@ local function StyleAuraButton(frame, options)
             -- Register the duration bar before touching the frame level:
             -- AuraButton frame levels are secret on Forever and raise on
             -- arithmetic, and a failure here must never skip the hand-over.
+            ---@type table?
             local directionEnum = GetGlobal("Enum")
+            ---@type table?
             local direction = directionEnum and directionEnum.StatusBarTimerDirection
+            ---@type table?
             local timerOpts
             if direction and direction.RemainingTime ~= nil then
                 timerOpts = { direction = direction.RemainingTime }
@@ -1613,6 +1801,7 @@ local function StyleAuraButton(frame, options)
     -- from a StatusBar attached via SetDurationBar() (creating an invisible 1x1
     -- proxy bar on buff rows that omit the visible duration strip).
     if options.withGlow and not options.isSlot then
+        ---@type table?
         local durationObj = nil
         if type(frame.GetAuraDuration) == "function" then
             local durOk, dur = pcall(frame.GetAuraDuration, frame)
@@ -1651,15 +1840,18 @@ end
 --  Frames anchored to a container with groups inherit untrusted script execution
 --  restrictions on WoW Forever.
 --  @return (Frame|nil) container frame
+---@return SSTForeverAuraContainer?
 local function CreateAuraContainerFrame()
+    ---@type boolean, SSTForeverAuraContainer?
     local ok, container = pcall(CreateFrame, "AuraContainer", nil, UIParent,
         "CustomAuraContainerTemplate, DisableUntrustedLayoutScriptsTemplate")
     if ok and container then
         return container
     end
-    ok, container = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
-    if ok and container then
-        return container
+    ---@type boolean, SSTForeverAuraContainer?
+    local ok2, container2 = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+    if ok2 and container2 then
+        return container2
     end
     return nil
 end
@@ -1673,8 +1865,15 @@ end
 --  @return (Frame|nil) the container, or nil when creation failed
 -- Forward declaration: the spacing reader lives with the maintenance pass
 -- below, but container creation (above it) also needs the configured gap.
+---@type (fun():number)?
 local GetAuraIconSpacing
 
+---@param groupKey string
+---@param unitToken string
+---@param filter string
+---@param spellList number[]?
+---@param options SSTForeverAuraOptions
+---@return SSTForeverAuraContainer?
 local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, options)
     -- Aura container frames are secure: creating them in combat is refused by
     -- the client. The 0.5s init retry loop picks this up once combat ends
@@ -1686,6 +1885,7 @@ local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, 
     if not container then
         return nil
     end
+    ---@cast container SSTForeverAuraContainer
 
     local spellMap = ns.BuildAuraSpellIDMap(spellList)
     local spellCount = 0
@@ -1720,11 +1920,14 @@ local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, 
                 elementSpacing = (GetAuraIconSpacing and GetAuraIconSpacing()) or 3,
             },
             initializeFrame = function(frame)
+                ---@cast frame SSTForeverAuraButton
                 StyleAuraButton(frame, options)
             end,
         }
 
+        ---@type table?
         local sortMethod = GetGlobal("AuraContainerSortMethod")
+        ---@type table?
         local sortDirection = GetGlobal("AuraContainerSortDirection")
         if sortMethod and sortMethod.Expiration ~= nil then
             groupOptions.sortMethod = sortMethod.Expiration
@@ -1786,23 +1989,26 @@ ns.foreverNativeAuraIcons = false
 
 -- Mirrors GetDebuffAnchorBar() in SuperSwingTimer_ClassMods.lua: Hunters
 -- prefer the visible MH bar, everyone else uses the MH bar.
+---@return Frame?
 local function GetAnchorBar()
     if ns.playerClass == "HUNTER" then
         if ns.mhBar and ns.mhBar.IsShown and ns.mhBar:IsShown()
             and ns.mhBar.GetAlpha and (ns.SafeNumber(ns.mhBar:GetAlpha()) or 0) > 0 then
-            return ns.mhBar
+            return (ns.mhBar --[[@as Frame]])
         end
         if ns.rangedBar and ns.rangedBar.GetAlpha and (ns.SafeNumber(ns.rangedBar:GetAlpha()) or 0) > 0 then
-            return ns.rangedBar
+            return (ns.rangedBar --[[@as Frame]])
         end
-        return ns.rangedBar or ns.mhBar
+        return ((ns.rangedBar or ns.mhBar) --[[@as Frame?]])
     end
     -- Casters have no swing bars: anchor native rows to the Cooldown HUD
     -- frame so their utility container can still init and paint.
-    return ns.mhBar or ns.rangedBar or ns.cooldownHudFrame
+    return ((ns.mhBar or ns.rangedBar or ns.cooldownHudFrame) --[[@as Frame?]])
 end
 
+---@return boolean
 local function GetBuffToggle()
+    ---@type SSTSavedDB
     local db = GetDB()
     local playerClass = ns.playerClass
     if type(playerClass) ~= "string" then
@@ -1815,7 +2021,9 @@ local function GetBuffToggle()
     return db[key] ~= false
 end
 
+---@return boolean
 local function GetDebuffToggle()
+    ---@type SSTSavedDB
     local db = GetDB()
     if not db then
         return true
@@ -1823,7 +2031,9 @@ local function GetDebuffToggle()
     return db.showForeverDebuffIcons ~= false
 end
 
+---@return boolean
 local function GetStanceToggle()
+    ---@type SSTSavedDB
     local db = GetDB()
     if not db then
         return true
@@ -1834,7 +2044,9 @@ end
 --- Buffs for the player's own race only. UnitRace returns (localizedName,
 -- raceFile); either token may be used, and an unknown race simply adds nothing.
 --  @return (table|nil) array of racial buff spell IDs
+---@return number[]?
 local function GetPlayerRacialBuffList()
+    ---@type (fun(unit: UnitToken):string, string)?
     local unitRace = rawget(_G, "UnitRace")
     if type(unitRace) ~= "function" then
         return nil
@@ -1845,7 +2057,9 @@ local function GetPlayerRacialBuffList()
     end
     -- A secret race token cannot be used as a table key; SafeString turns it
     -- into nil and the racial list is simply skipped.
+    ---@type SSTLuaValue?
     local safeName = ns.SafeString and ns.SafeString(raceName) or raceName
+    ---@type SSTLuaValue?
     local safeFile = ns.SafeString and ns.SafeString(raceFile) or raceFile
     if type(safeFile) == "string" then
         local byFile = ns.FOREVER_RACIAL_BUFFS[safeFile]
@@ -1859,7 +2073,9 @@ local function GetPlayerRacialBuffList()
     return nil
 end
 
+---@return number
 local function GetBuffSize()
+    ---@type SSTSavedDB
     local db = GetDB()
     local playerClass = ns.playerClass
     local key = nil
@@ -1867,7 +2083,11 @@ local function GetBuffSize()
         key = BUFF_SIZE_BY_CLASS[playerClass]
     end
     local size = key and db and db[key] or nil
-    if type(size) ~= "number" or size <= 0 then
+    if type(size) ~= "number" then
+        size = ICON_DEFAULT_WIDTH
+    end
+    ---@cast size number
+    if size <= 0 then
         size = ICON_DEFAULT_WIDTH
     end
     return size
@@ -1916,10 +2136,16 @@ function ns.GetForeverBuffIconDimensions(baseSize)
     return ns.GetForeverIconDimensions(base)
 end
 
+---@return number
 local function GetDebuffSize()
+    ---@type SSTSavedDB
     local db = GetDB()
     local size = db and db.foreverDebuffIconSize or nil
-    if type(size) ~= "number" or size <= 0 then
+    if type(size) ~= "number" then
+        size = ICON_DEFAULT_WIDTH
+    end
+    ---@cast size number
+    if size <= 0 then
         size = ICON_DEFAULT_WIDTH
     end
     return size
@@ -1929,7 +2155,7 @@ end
 --  Tracks the primary swing bar height, clamped to the stance icon range,
 --  plus one icon step (LEFT_STANCE_SIZE_BONUS) so the active state is easy to
 --  read next to the bar.
----@param bar any? # anchor bar (defensively probed: only GetHeight is read, under pcall)
+---@param bar Frame? # anchor bar (defensively probed: only GetHeight is read, under pcall)
 ---@return number # square icon size in pixels
 function ns.GetForeverStanceIconSize(bar)
     local barH = (bar and bar.GetHeight and ns.SafeNumber(bar:GetHeight())) or 18
@@ -1944,31 +2170,38 @@ end
 --  energy tick, Shaman lightning tracker) so the stance icon never overlaps.
 --  @param bar (Frame) anchor bar
 --  @return targetFrame, relPoint, xOff, yOff
+---@param bar Frame?
+---@return Frame?, string, number, number
 local function GetLeftAnchorTarget(bar)
     if ns.playerClass == "HUNTER" then
         if ns.hunterRangeHelperBar and ns.hunterRangeHelperBar.IsShown and ns.hunterRangeHelperBar:IsShown()
             and ns.hunterRangeHelperBar.GetAlpha and (ns.SafeNumber(ns.hunterRangeHelperBar:GetAlpha()) or 0) > 0 then
-            return ns.hunterRangeHelperBar, "LEFT", -3, 0
+            return (ns.hunterRangeHelperBar --[[@as Frame]]), "LEFT", -3, 0
         end
     elseif ns.playerClass == "ROGUE" then
         if ns.rogueEnergyTickBar and ns.rogueEnergyTickBar.IsShown and ns.rogueEnergyTickBar:IsShown()
             and ns.rogueEnergyTickBar.GetAlpha and (ns.SafeNumber(ns.rogueEnergyTickBar:GetAlpha()) or 0) > 0 then
-            return ns.rogueEnergyTickBar, "LEFT", -3, 0
+            return (ns.rogueEnergyTickBar --[[@as Frame]]), "LEFT", -3, 0
         end
     elseif ns.playerClass == "DRUID" then
         if ns.druidEnergyTickBar and ns.druidEnergyTickBar.IsShown and ns.druidEnergyTickBar:IsShown()
             and ns.druidEnergyTickBar.GetAlpha and (ns.SafeNumber(ns.druidEnergyTickBar:GetAlpha()) or 0) > 0 then
-            return ns.druidEnergyTickBar, "LEFT", -3, 0
+            return (ns.druidEnergyTickBar --[[@as Frame]]), "LEFT", -3, 0
         end
     elseif ns.playerClass == "SHAMAN" then
         if ns.shamanLightningContainer and ns.shamanLightningContainer.IsShown and ns.shamanLightningContainer:IsShown()
             and ns.shamanLightningContainer.GetAlpha and (ns.SafeNumber(ns.shamanLightningContainer:GetAlpha()) or 0) > 0 then
-            return ns.shamanLightningContainer, "LEFT", -3, 0
+            return (ns.shamanLightningContainer --[[@as Frame]]), "LEFT", -3, 0
         end
     end
     return bar, "LEFT", -4, 0
 end
 
+---@param frame SSTShapeshiftIconFrame?
+---@param r number
+---@param g number
+---@param b number
+---@param a number
 local function SetShapeshiftBorderColor(frame, r, g, b, a)
     if not frame or not frame.edges then return end
     for _, edge in ipairs(frame.edges) do
@@ -1981,11 +2214,14 @@ end
 --- Create the fallback shapeshift/stance icon frame.
 --  Used for Warrior stances and Druid forms (from GetShapeshiftFormInfo)
 --  and Hunter in-combat missing-aspect alerts.
+---@return SSTShapeshiftIconFrame?
 local function EnsureShapeshiftIcon()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     if state.shapeshiftIcon then
         return state.shapeshiftIcon
     end
+    ---@type boolean, SSTShapeshiftIconFrame?
     local ok, frame = pcall(CreateFrame, "Frame", nil, UIParent)
     if not ok or not frame then
         return nil
@@ -2031,6 +2267,9 @@ local STANCE_SPELL_PATTERNS_BY_CLASS = {
     ROGUE = { "^Stealth" },
 }
 
+---@param name string?
+---@param patterns string[]?
+---@return boolean
 local function MatchesAnyPattern(name, patterns)
     if type(name) ~= "string" or not patterns then
         return false
@@ -2045,13 +2284,18 @@ end
 
 --- Merge static class stance/aspect IDs with dynamically discovered spellbook and
 --  shapeshift-bar IDs so custom WoW Forever ranks/aspects are always included.
+---@param className string
+---@param baseList number[]?
+---@return number[]
 local function DiscoverPlayerStanceSpells(className, baseList)
     local merged = {}
     if type(baseList) == "table" then
         AppendUnique(merged, baseList)
     end
 
+    ---@type (fun():number)?
     local getNumForms = GetGlobal("GetNumShapeshiftForms")
+    ---@type (fun(index: number):string, boolean, boolean, number)?
     local getFormInfo = GetGlobal("GetShapeshiftFormInfo")
     if type(getNumForms) == "function" and type(getFormInfo) == "function" then
         local okNum, numForms = pcall(getNumForms)
@@ -2071,23 +2315,31 @@ local function DiscoverPlayerStanceSpells(className, baseList)
         return merged
     end
 
+    ---@type table?
     local cSpellBook = GetGlobal("C_SpellBook")
     if type(cSpellBook) == "table" and type(cSpellBook.GetNumSpellBookSkillLines) == "function"
         and type(cSpellBook.GetSpellBookSkillLineInfo) == "function"
         and type(cSpellBook.GetSpellBookItemInfo) == "function" then
+        ---@type table?
         local bankEnum = GetGlobal("Enum")
+        ---@type number
         local playerBank = bankEnum and bankEnum.SpellBookSpellBank and bankEnum.SpellBookSpellBank.Player or 0
         local okLines, numLines = pcall(cSpellBook.GetNumSpellBookSkillLines)
         if okLines and type(numLines) == "number" then
             for lineIdx = 1, numLines do
                 local okLine, lineInfo = pcall(cSpellBook.GetSpellBookSkillLineInfo, lineIdx)
                 if okLine and type(lineInfo) == "table" and not lineInfo.isGuild and not lineInfo.offSpecID then
+                    ---@cast lineInfo table
+                    ---@type number
                     local offset = lineInfo.itemIndexOffset or 0
+                    ---@type number
                     local count = lineInfo.numSpellBookItems or 0
                     for slot = offset + 1, offset + count do
                         local okItem, itemInfo = pcall(cSpellBook.GetSpellBookItemInfo, slot, playerBank)
                         if okItem and type(itemInfo) == "table" and not itemInfo.isPassive then
+                            ---@type number?
                             local sID = ns.SafeNumber and ns.SafeNumber(itemInfo.spellID or itemInfo.actionID) or nil
+                            ---@type string?
                             local sName = ns.SafeString and ns.SafeString(itemInfo.name) or nil
                             if not sName and sID and ns.GetSpellInfo then
                                 sName = ns.GetSpellInfo(sID)
@@ -2101,13 +2353,19 @@ local function DiscoverPlayerStanceSpells(className, baseList)
             end
         end
     else
+        ---@type (fun():number)?
         local getNumTabs = GetGlobal("GetNumSpellTabs")
+        ---@type (fun(tabIndex: number):string, string, number, number, boolean, number, boolean?, number?)?
         local getTabInfo = GetGlobal("GetSpellTabInfo")
+        ---@type (fun(slot: number, bookType: string):string, number)?
         local getItemInfo = GetGlobal("GetSpellBookItemInfo")
+        ---@type (fun(index: number, bookType: string):string, string, number)?
         local getItemName = GetGlobal("GetSpellBookItemName")
         if type(getNumTabs) == "function" and type(getTabInfo) == "function"
             and type(getItemInfo) == "function" then
+            ---@type string
             local bookSpell = GetGlobal("BOOKTYPE_SPELL") or "spell"
+            ---@cast bookSpell string
             local okTabs, numTabs = pcall(getNumTabs)
             if okTabs and type(numTabs) == "number" then
                 for tabIdx = 1, numTabs do
@@ -2153,8 +2411,11 @@ end
 --    * nil                          - the client could not answer (missing API,
 --                                     secret count, or a secret isActive flag)
 --  @return (table|boolean|nil) { texture = string|number|nil, spellID = number|nil } | false | nil
+---@return SSTStanceState|boolean?
 local function GetActiveStanceState()
+    ---@type (fun():number)?
     local getNumForms = GetGlobal("GetNumShapeshiftForms")
+    ---@type (fun(index: number):string, boolean, boolean, number)?
     local getFormInfo = GetGlobal("GetShapeshiftFormInfo")
     if type(getNumForms) ~= "function" or type(getFormInfo) ~= "function" then
         return nil
@@ -2178,6 +2439,7 @@ local function GetActiveStanceState()
             -- read individually below.
             scanUnanswerable = true
         elseif isActive == true then
+            ---@type SSTStanceState
             local state = {}
             if texture ~= nil and not ns.IsSecretValue(texture) and ns.CanAccessValue(texture)
                 and texture ~= QUESTION_MARK_ICON then
@@ -2202,6 +2464,12 @@ end
 
 --- Position the stance container. Hoisted so the 150 ms maintenance pass does
 --  not allocate a fresh closure on every call.
+---@param container Frame
+---@param targetFrame Frame?
+---@param relPoint string
+---@param xOff number
+---@param yOff number
+---@param size number
 local function PositionStanceContainer(container, targetFrame, relPoint, xOff, yOff, size)
     container:ClearAllPoints()
     container:SetPoint("RIGHT", targetFrame, relPoint, xOff, yOff)
@@ -2210,6 +2478,13 @@ local function PositionStanceContainer(container, targetFrame, relPoint, xOff, y
 end
 
 --- Position the shapeshift fallback icon (same rationale as above).
+---@param iconFrame SSTShapeshiftIconFrame
+---@param targetFrame Frame?
+---@param relPoint string
+---@param xOff number
+---@param yOff number
+---@param size number
+---@param texture (string|number)?
 local function PositionShapeshiftIcon(iconFrame, targetFrame, relPoint, xOff, yOff, size, texture)
     iconFrame:ClearAllPoints()
     iconFrame:SetPoint("RIGHT", targetFrame, relPoint, xOff, yOff)
@@ -2225,7 +2500,9 @@ end
 --  Anchored to the stance container; pulses a warm gold rim while the active
 --  stance resolves to spell ID 5118 (Aspect of the Cheetah).
 --  @return (Frame|nil) the glow frame, or nil when the glow host is missing
+---@return Frame?
 local function EnsureCheetahGlow()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     if state.cheetahGlow then
         return state.cheetahGlow
@@ -2234,6 +2511,7 @@ local function EnsureCheetahGlow()
     if not host then
         return nil
     end
+    ---@type boolean, Frame?
     local ok, glow = pcall(CreateFrame, "Frame", nil, host)
     if not ok or not glow then
         return nil
@@ -2264,6 +2542,7 @@ end
 
 --- Show or hide the cheetah/pack daze-warning glow for the active stance spell ID.
 --  @param spellID (number|nil) resolved active stance spell ID, or nil
+---@param spellID number?
 local function UpdateCheetahGlow(spellID)
     if spellID ~= 5118 and spellID ~= 13159 then -- Aspect of the Cheetah / Pack
         local glow = ns.foreverAura.cheetahGlow
@@ -2276,6 +2555,7 @@ local function UpdateCheetahGlow(spellID)
     if not glow or not glow.Show then
         return
     end
+    ---@type Frame?
     local anchor = ns.foreverAura.stanceContainer
     if not anchor then
         anchor = foreverGlowHost
@@ -2296,7 +2576,9 @@ end
 --  Aspect of the Cheetah additionally pulses a gold rim. Skips every widget
 --  write when the layout and icon selection are unchanged.
 --  @param bar (Frame) anchor bar
+---@param bar Frame?
 local function UpdateLeftStanceIcon(bar)
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     if not bar then
         return
@@ -2420,7 +2702,7 @@ ns.UpdateLeftStanceIcon = UpdateLeftStanceIcon
 --  therefore means "populated" and the buff row anchors to the container
 --  instead of computing a pixel offset.
 ---@param probeOk boolean
----@param height any # raw GetHeight result, possibly secret
+---@param height SSTLuaValue # raw GetHeight result, possibly secret
 ---@return boolean # true when the debuff row reserves space
 function ns.IsForeverDebuffRowPopulated(probeOk, height)
     if not probeOk then
@@ -2435,6 +2717,8 @@ end
 --- Probe the native debuff container for a populated row.
 --  @param container (Frame|nil) debuff container
 --  @return (boolean) true when the debuff row is populated
+---@param container Frame?
+---@return boolean
 local function IsDebuffRowPopulated(container)
     if not container then
         return false
@@ -2448,6 +2732,7 @@ end
 --  -> player buff procs. Debuffs never move when procs appear; the proc row
 --  appears above their text instead of pushing them up.
 local function ApplyContainerAnchors()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     local bar = GetAnchorBar()
     if not bar then
@@ -2519,9 +2804,11 @@ function ns.WrapLegacyIconUpdaters()
     end
     local allWrapped = true
     for _, fnName in ipairs(LEGACY_WRAPPED_ICON_UPDATERS) do
+        ---@type (fun(...: SSTLuaValue):SSTLuaValue?)
         local orig = ns[fnName]
         if type(orig) == "function" then
             if not wrappedLegacyUpdaters[fnName] then
+                ---@type (fun(...: SSTLuaValue):SSTLuaValue?)?
                 local wrapped
                 wrapped = function(...)
                     -- Only stand down while aura data is actually secret. With a
@@ -2558,6 +2845,7 @@ end
 --  Safe to call repeatedly; only the first successful call creates frames.
 ---@return boolean
 function ns.InitForeverAuraIcons()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     if ns.foreverNativeAuraIcons and state.initComplete then
         return true
@@ -2756,6 +3044,10 @@ end
 --  @param groupKey (string) registered group key
 --  @param width (number) new icon width
 --  @param height (number) new icon height
+---@param container SSTForeverAuraContainer?
+---@param groupKey string
+---@param width number
+---@param height number
 local function ResizeGroupFrames(container, groupKey, width, height)
     if not container or not container.GetAuraGroupFrameCount
         or not container.GetAuraGroupFrame then
@@ -2786,6 +3078,7 @@ local MAINTAIN_INTERVAL = 0.15
 --  Clamped to 0..12 so a corrupted DB value cannot collapse or explode the row.
 --  @return (number) spacing in pixels
 GetAuraIconSpacing = function()
+    ---@type SSTSavedDB
     local db = GetDB()
     local spacing = db and ns.SafeNumber(db.foreverAuraIconSpacing)
     if spacing == nil then
@@ -2801,6 +3094,7 @@ end
 --  Pass 0 or nil to force an immediate un-throttled update.
 ---@param elapsed number?
 function ns.UpdateForeverAuraIcons(elapsed)
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     if not ns.foreverNativeAuraIcons then
         return
@@ -3048,6 +3342,7 @@ end
 --  Never compares a secret number: the probe is classified first.
 --  @return (number|string) plain height in pixels, or "secret"/"none"/"unreadable"
 local function GetDebuffRowProbe()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
     local container = state.debuffContainer
     if not container then
@@ -3066,8 +3361,11 @@ end
 --- Snapshot of the Forever aura subsystem for /sst diag.
 ---@return table # plain diagnostic values
 function ns.GetForeverAuraDiagnostics()
+    ---@type SSTForeverAuraState
     local state = ns.foreverAura
+    ---@type integer|string?
     local buffCount = nil
+    ---@type integer|string?
     local debuffCount = nil
     if state.buffContainer and state.buffContainer.GetAuraGroupFrameCount then
         local ok, count = pcall(state.buffContainer.GetAuraGroupFrameCount, state.buffContainer,

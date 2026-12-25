@@ -1,9 +1,260 @@
 local addonName, ns = ...
 ---@diagnostic disable: undefined-field
+---@alias SSTLuaValue string|number|boolean|table|function|userdata|thread|nil
+---@alias SSTDrawLayer "BACKGROUND"|"BORDER"|"ARTWORK"|"OVERLAY"|"HIGHLIGHT"
+
+---@class SSTPosition
+---@field point string?
+---@field relativePoint string?
+---@field x number?
+---@field y number?
+
+---@class SSTArmedTrapSave
+---@field slot string
+---@field spellId number
+---@field startTime number
+---@field duration number?
+
+---@class SSTSavedDB
+---@field [string] SSTLuaValue
+---@field classUtilityHudLocked boolean?
+---@field cooldownHudDesaturateOnCd boolean?
+---@field cooldownHudHideOoc boolean?
+---@field cooldownHudLocked boolean?
+---@field locked boolean?
+---@field cooldownHudManaTint boolean?
+---@field cooldownHudMatchBarWidth boolean?
+---@field cooldownHudRangeTint boolean?
+---@field cooldownHudShowCharges boolean?
+---@field cooldownHudShowGlow boolean?
+---@field cooldownHudShowNumbers boolean?
+---@field cooldownHudShowReady boolean?
+---@field cooldownHudSplitUtility boolean?
+---@field cooldownHudZoomIcons boolean?
+---@field hideBlizzardSwingBars boolean?
+---@field hunterDeadzoneSound boolean?
+---@field lockBars boolean?
+---@field minimalMode boolean?
+---@field showAdvanced boolean?
+---@field showBarEntryFade boolean?
+---@field showCooldownHud boolean?
+---@field showDKRunes boolean?
+---@field showDruidBuffIcons boolean?
+---@field showDruidComboPoints boolean?
+---@field showDruidEnergyTickBar boolean?
+---@field showDruidFaerieFireBadge boolean?
+---@field showDruidFormColors boolean?
+---@field showDruidMangleBar boolean?
+---@field showDruidMangleTimer boolean?
+---@field showDruidOmenGlow boolean?
+---@field showDruidPowerShiftBar boolean?
+---@field showDruidRageDim boolean?
+---@field showDruidRakeBar boolean?
+---@field showDruidRavageCue boolean?
+---@field showDruidRipBar boolean?
+---@field showDruidRipTracker boolean?
+---@field showDruidShredCountdown boolean?
+---@field showDruidTigerFuryBadge boolean?
+---@field showEnchantIcons boolean?
+---@field showEnemy boolean?
+---@field showForeverAuraGlow boolean?
+---@field showForeverBuffIcons boolean?
+---@field showForeverDebuffIcons boolean?
+---@field showForeverStanceIcon boolean?
+---@field showGCDMarkers boolean?
+---@field showGcdTicker boolean?
+---@field showGenericCastBar boolean?
+---@field showGlowEffects boolean?
+---@field showHunterBuffIcons boolean?
+---@field showHunterConcussionShotBar boolean?
+---@field showHunterExplosiveTrapBar boolean?
+---@field showHunterFreezingTrapBar boolean?
+---@field showHunterFrostTrapBar boolean?
+---@field showHunterImmolationTrapBar boolean?
+---@field showHunterRangeHelper boolean?
+---@field showHunterRapidFireBar boolean?
+---@field showHunterSerpentStingBar boolean?
+---@field showHunterTrapBar boolean?
+---@field showHunterWingClipBar boolean?
+---@field showInCompartment boolean?
+---@field showMH boolean?
+---@field showOH boolean?
+---@field showPaladinBuffIcons boolean?
+---@field showPaladinImpossibleTwist boolean?
+---@field showPaladinJudgementBar boolean?
+---@field showPaladinJudgementMarker boolean?
+---@field showPaladinSealColor boolean?
+---@field showPaladinSealLabel boolean?
+---@field showPaladinSealVengeanceBar boolean?
+---@field showPaladinTwistFlash boolean?
+---@field showPaladinTwistGlow boolean?
+---@field showPowerBar boolean?
+---@field showPowerCostSeg boolean?
+---@field showProcAlerts boolean?
+---@field showRanged boolean?
+---@field showRogueAdrenalineRushBar boolean?
+---@field showRogueBuffIcons boolean?
+---@field showRogueComboPoints boolean?
+---@field showRogueEnergyCountdown boolean?
+---@field showRogueEnergyTick boolean?
+---@field showRogueExposeArmorBar boolean?
+---@field showRoguePoolTint boolean?
+---@field showRogueRuptureBar boolean?
+---@field showRogueSinisterAssist boolean?
+---@field showRogueSliceAndDice boolean?
+---@field showShamanBuffIcons boolean?
+---@field showShamanFlameShockBar boolean?
+---@field showShamanLightningTracker boolean?
+---@field showShamanWindfuryIcd boolean?
+---@field showSwingFlash boolean?
+---@field showTotemIcons boolean?
+---@field showTrapUtilityIcons boolean?
+---@field showUtilityIcons boolean?
+---@field showWarriorBuffIcons boolean?
+---@field showWarriorDeepWoundsBar boolean?
+---@field showWarriorDemoShoutBar boolean?
+---@field showWarriorFlurryCounter boolean?
+---@field showWarriorRageBar boolean?
+---@field showWarriorRageProtection boolean?
+---@field showWarriorRendBar boolean?
+---@field showWarriorShieldBlockBar boolean?
+---@field showWarriorSunderArmorBar boolean?
+---@field showWarriorThunderClapBar boolean?
+---@field showWeaveAssist boolean?
+---@field useClassColors boolean?
+---@field utilityHudLocked boolean?
+---@field barBackgroundAlpha number?
+---@field barBorderSize number?
+---@field barHeight number?
+---@field barWidth number?
+---@field cooldownHudBorderSize number?
+---@field cooldownHudFontScale number?
+---@field cooldownHudGap number?
+---@field cooldownHudGlowSeconds number?
+---@field cooldownHudIconSize number?
+---@field cooldownHudIconSpacing number?
+---@field cooldownHudMaxPerRow number?
+---@field cooldownHudOocAlpha number?
+---@field druidBuffIconSize number?
+---@field druidEnergyTickBarWidth number?
+---@field druidPowerShiftBarHeight number?
+---@field foreverAuraIconSpacing number?
+---@field foreverDebuffIconSize number?
+---@field globalScale number?
+---@field hunterBuffIconSize number?
+---@field hunterCastBarHeight number?
+---@field hunterRangeHelperWidth number?
+---@field hunterRapidFireBarHeight number?
+---@field paladinBuffIconSize number?
+---@field paladinTwistFixedPaddingMs number?
+---@field paladinTwistLagMultiplier number?
+---@field paladinTwistLagOffsetMs number?
+---@field powerBarHeight number?
+---@field procAlertScale number?
+---@field rogueAdrenalineRushBarHeight number?
+---@field rogueBuffIconSize number?
+---@field rogueEnergyTickBarWidth number?
+---@field rogueSliceAndDiceBarHeight number?
+---@field shamanBuffIconSize number?
+---@field shamanLightningTrackerGap number?
+---@field sparkAlpha number?
+---@field sparkHeight number?
+---@field sparkWidth number?
+---@field swingFlashDuration number?
+---@field utilityIconSize number?
+---@field utilityIconSpacing number?
+---@field version number?
+---@field warriorBuffIconSize number?
+---@field warriorShieldBlockBarHeight number?
+---@field weaveSparkAlpha number?
+---@field weaveSparkHeight number?
+---@field weaveSparkWidth number?
+---@field weaveTriangleAlpha number?
+---@field weaveTriangleGap number?
+---@field weaveTriangleSize number?
+---@field barTexture string?
+---@field barTextureLayer string?
+---@field blizzardSwingTimerOriginal string?
+---@field comboPointStyle string?
+---@field cooldownHudAnchorMode string?
+---@field cooldownHudVisibility string?
+---@field hunterRangedBarLabel string?
+---@field indicatorBlendMode string?
+---@field paladinTwistPaddingMode string?
+---@field rangedBarTexture string?
+---@field sparkTexture string?
+---@field sparkTextureLayer string?
+---@field weaveMarkerLayer string?
+---@field weaveSparkTexture string?
+---@field weaveSparkTextureLayer string?
+---@field weaveTriangleBottomTexture string?
+---@field weaveTriangleTextureLayer string?
+---@field weaveTriangleTopTexture string?
+---@field _preClassColors table<string, SSTColor>?
+---@field barBackgroundColor SSTColor?
+---@field barBorderColor SSTColor?
+---@field colors table<string, SSTColor>
+---@field configPos SSTPosition?
+---@field cooldownHudDisabledSpells table<number, boolean>?
+---@field cooldownHudShowCategories table<string, boolean>?
+---@field enemyPos SSTPosition?
+---@field hunterArmedTrapsSaved SSTArmedTrapSave[]?
+---@field mhPos SSTPosition?
+---@field minimapPos SSTPosition?
+---@field positions table<string, SSTPosition>?
+---@field powerBarPos SSTPosition?
+---@field rangedPos SSTPosition?
+---@field sparkColor SSTColor?
+---@field utilityIconsHidden table<number, boolean>?
+---@field weaveSpellFamilies table<string, boolean>?
+
+---@class SSTSharedMedia
+---@field List fun(self: SSTSharedMedia, mediaType: string):string[]?
+---@field Fetch fun(self: SSTSharedMedia, mediaType: string, name: string):string?
+
+---@class SSTSpellInfoCacheEntry
+---@field g (fun(spell: number|string):(string?, string?, (number|string)?, number?, number?, number?, number?, number?))?
+---@field cFn (fun(spell: number|string):SSTSpellInfoData)?
+---@field name string?
+---@field rank string?
+---@field icon (number|string)?
+---@field castTime number?
+---@field minRange number?
+---@field maxRange number?
+---@field spellID number?
+
+---@class SSTSpellInfoData
+---@field name string?
+---@field iconID number?
+---@field castTime number?
+---@field minRange number?
+---@field maxRange number?
+---@field spellID number?
+
+---@class SSTAuraData
+---@field name string?
+---@field icon (number|string)?
+---@field applications number?
+---@field dispelName string?
+---@field duration number?
+---@field expirationTime number?
+---@field sourceUnit string?
+---@field isStealable boolean?
+---@field spellId number?
+
+---@class SSTSpellTextureCacheEntry
+---@field cTexFn (fun(spell: number|string):(number|string?))?
+---@field gTexFn (fun(spell: number|string):(number|string?))?
+---@field tex (number|string)
+---@type fun(name: uiAddon):string, string, string, boolean, string, string, boolean
 local GetAddOnInfo = rawget(_G, "GetAddOnInfo")
+---@type fun():number
 local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
+---@type fun():number
 local GetTime = rawget(_G, "GetTime")
+---@type fun(unit: UnitTokenPvPRestrictedForAddOns):secret<string>, secret<string>, secret<number>, secret<number>, secret<number>, boolean, secret<string>, secret<boolean>?, secret<number>, number?, number
 local UnitCastingInfo = rawget(_G, "UnitCastingInfo")
+---@type fun(unit: UnitTokenPvPRestrictedForAddOns):secret<string>, secret<string>, secret<number>, secret<number>, secret<number>, boolean, secret<boolean>?, secret<number>, boolean, number, number?
 local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
 
 --- Precise-clock offset, re-anchored whenever the two clocks drift apart.
@@ -14,6 +265,8 @@ local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
 local PRECISE_CLOCK_DRIFT_TOLERANCE = 0.05
 local PRECISE_CLOCK_CHECK_INTERVAL = 0.25
 
+---@param preciseNow number?
+---@return number
 local function EnsurePreciseClockOffset(preciseNow)
     if ns.preciseClockOffset ~= nil and preciseNow ~= nil then
         local lastCheck = ns._preciseClockLastCheck
@@ -49,6 +302,7 @@ end
 --  @return (number) Current time in seconds, aligned to the GetTime() domain
 --  @usage local now = ns.GetAlignedTime()
 --  @see ns.RefreshLatencyCache
+---@return number
 local function GetAlignedTime()
     if GetTimePreciseSec and GetTime then
         local preciseNow = GetTimePreciseSec()
@@ -66,6 +320,7 @@ ns.GetAlignedTime = GetAlignedTime
 --  @return (string) Version string including the leading "v"
 ---@return string # display version, never empty
 function ns.GetDisplayVersion()
+    ---@type table?
     local cAddOns = rawget(_G, "C_AddOns")
     if cAddOns and type(cAddOns.GetAddOnMetadata) == "function" then
         local ok, value = pcall(cAddOns.GetAddOnMetadata, addonName, "Version")
@@ -74,6 +329,7 @@ function ns.GetDisplayVersion()
         end
     end
 
+    ---@type fun(name: string, field: string):string?
     local legacy = rawget(_G, "GetAddOnMetadata")
     if type(legacy) == "function" then
         local ok, value = pcall(legacy, addonName, "Version")
@@ -82,7 +338,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.5"
+    return "v0.4.6"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -92,12 +348,16 @@ end
 --  stray global can never flip the whole addon into Forever mode.
 ---@return boolean # true if C_SwingTimer and Enum.PlayerSwingType are available
 function ns.HasNativeSwingTimer()
+    ---@type table?
     local cSwing = rawget(_G, "C_SwingTimer")
+    ---@type table?
     local enumTbl = rawget(_G, "Enum")
     if not (type(cSwing) == "table" and type(enumTbl) == "table" and type(enumTbl.PlayerSwingType) == "table") then
         return false
     end
+    ---@type number?
     local toc = nil
+    ---@type fun():string, string, string, number, string, string, SSTLuaValue
     local getBuildInfo = rawget(_G, "GetBuildInfo")
     if type(getBuildInfo) == "function" then
         local ok, _, _, _, buildToc = pcall(getBuildInfo)
@@ -110,7 +370,9 @@ function ns.HasNativeSwingTimer()
     end
     -- The CAMELOT project id corroborates on its own: a Forever-lineage
     -- client whose reported TOC falls outside [16000, 20000) is still native.
+    ---@type number?
     local projectId = rawget(_G, "WOW_PROJECT_ID")
+    ---@type number
     local camelotProjectId = rawget(_G, "WOW_PROJECT_CAMELOT") or 18
     return projectId == camelotProjectId
 end
@@ -131,7 +393,9 @@ function ns.DetectClientFlavor()
     ns.isForever = false
     ns.clientFamily = "CLASSIC_ERA"
 
+    ---@type number?
     local toc = nil
+    ---@type fun():string, string, string, number, string, string, SSTLuaValue
     local getBuildInfo = rawget(_G, "GetBuildInfo")
     if type(getBuildInfo) == "function" then
         local ok, _, _, _, buildToc = pcall(getBuildInfo)
@@ -140,9 +404,13 @@ function ns.DetectClientFlavor()
         end
     end
 
+    ---@type number?
     local projectId = rawget(_G, "WOW_PROJECT_ID")
+    ---@type number
     local tbcProjectId = rawget(_G, "WOW_PROJECT_BURNING_CRUSADE_CLASSIC") or 5
+    ---@type number
     local wrathProjectId = rawget(_G, "WOW_PROJECT_WRATH_CLASSIC") or 11
+    ---@type number
     local camelotProjectId = rawget(_G, "WOW_PROJECT_CAMELOT") or 18
 
     if ns.HasNativeSwingTimer()
@@ -162,6 +430,7 @@ function ns.DetectClientFlavor()
     else
         ns.isClassicEra = true
         ns.clientFamily = "CLASSIC_ERA"
+        ---@type C_Seasons?
         local cSeasons = rawget(_G, "C_Seasons")
         if type(cSeasons) == "table" and type(cSeasons.GetActiveSeason) == "function" then
             local ok, seasonId = pcall(cSeasons.GetActiveSeason)
@@ -170,6 +439,7 @@ function ns.DetectClientFlavor()
             end
         end
         if not ns.isSoD then
+            ---@type C_Engraving?
             local cEngraving = rawget(_G, "C_Engraving")
             if type(cEngraving) == "table" and type(cEngraving.IsEngravingEnabled) == "function" then
                 local ok, enabled = pcall(cEngraving.IsEngravingEnabled)
@@ -213,10 +483,12 @@ function ns.GetGcdProbeSpellID()
     return 29515
 end
 
+---@return boolean
 local function ShouldCheckSecrets()
     if ns.IsForeverClient() then
         return true
     end
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.HasSecretRestrictions) == "function" then
         local ok, restricted = pcall(cSecrets.HasSecretRestrictions)
@@ -225,6 +497,7 @@ local function ShouldCheckSecrets()
         end
         return true
     end
+    ---@type fun():boolean
     local canSecretsFn = rawget(_G, "canaccesssecrets")
     if type(canSecretsFn) == "function" then
         local ok, allowed = pcall(canSecretsFn)
@@ -240,6 +513,8 @@ local function ShouldCheckSecrets()
         or type(rawget(_G, "scrubsecretvalues")) == "function"
 end
 
+---@param value string
+---@return string
 local function ProbeStringConcat(value)
     return value .. ""
 end
@@ -247,6 +522,7 @@ end
 --- Return true when the caller context currently has permission to read secrets.
 ---@return boolean
 function ns.CanAccessSecrets()
+    ---@type fun():boolean
     local fn = rawget(_G, "canaccesssecrets")
     if type(fn) == "function" then
         local ok, allowed = pcall(fn)
@@ -255,6 +531,7 @@ function ns.CanAccessSecrets()
         end
         return false
     end
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.HasSecretRestrictions) == "function" then
         local ok, restricted = pcall(cSecrets.HasSecretRestrictions)
@@ -269,12 +546,13 @@ end
 --- Return true when a specific value can be safely read and operated on.
 --- On Classic Era, SoD, TBC Anniversary, and Titanforge this is always true.
 ---@secret-guard value accessible
----@param value any
+---@param value SSTLuaValue
 ---@return boolean
 function ns.CanAccessValue(value)
     if value == nil or not ShouldCheckSecrets() then
         return true
     end
+    ---@type fun(value: SSTLuaValue):boolean
     local canVal = rawget(_G, "canaccessvalue")
     if type(canVal) == "function" then
         local ok, allowed = pcall(canVal, value)
@@ -282,6 +560,7 @@ function ns.CanAccessValue(value)
             return false
         end
     end
+    ---@type fun(value: SSTLuaValue):boolean
     local probe = rawget(_G, "issecretvalue")
     if type(probe) == "function" then
         local ok, secret = pcall(probe, value)
@@ -294,7 +573,7 @@ end
 
 --- Return true when a table can be safely indexed and iterated.
 ---@secret-guard tbl accessible
----@param tbl any
+---@param tbl SSTLuaValue
 ---@return boolean
 function ns.CanAccessTable(tbl)
     if type(tbl) ~= "table" then
@@ -303,6 +582,7 @@ function ns.CanAccessTable(tbl)
     if not ShouldCheckSecrets() then
         return true
     end
+    ---@type fun(tbl: SSTLuaValue):boolean
     local canTbl = rawget(_G, "canaccesstable")
     if type(canTbl) == "function" then
         local ok, allowed = pcall(canTbl, tbl)
@@ -318,7 +598,7 @@ end
 
 --- Return true when all supplied values can be safely accessed.
 ---@secret-guard ... accessible
----@param ... any
+---@param ... SSTLuaValue
 ---@return boolean
 function ns.CanAccessAllValues(...)
     local count = select("#", ...)
@@ -332,6 +612,7 @@ function ns.CanAccessAllValues(...)
             break
         end
     end
+    ---@type fun(...: SSTLuaValue):boolean
     local canAll = rawget(_G, "canaccessallvalues")
     if not hasNil and type(canAll) == "function" then
         local ok, allowed = pcall(canAll, ...)
@@ -352,7 +633,7 @@ end
 --- On WoW Forever, uses canaccesstable/canaccessvalue/issecretvalue first and
 --- verifies behaviourally inside pcall (without storing secret keys).
 ---@secret-guard value is-secret
----@param value any # value to inspect
+---@param value SSTLuaValue # value to inspect
 ---@return boolean # true if the value must not be used in addon logic
 function ns.IsSecretValue(value)
     if value == nil or not ShouldCheckSecrets() then
@@ -386,8 +667,8 @@ function ns.IsSecretValue(value)
 end
 
 --- Convert a value to a plain number inside pcall and verify with math.max.
---  @param value (any) Value to convert
---  @return (number|nil)
+---@param value SSTLuaValue # Value to convert
+---@return number?
 local function ToPlainNumber(value)
     if value == nil then
         return nil
@@ -399,7 +680,7 @@ local function ToPlainNumber(value)
     return math.max(number, number)
 end
 
----@param value any
+---@param value SSTLuaValue
 ---@param fallback number?
 ---@return number?
 function ns.SafeNumber(value, fallback)
@@ -431,6 +712,7 @@ function ns.SafeNumber(value, fallback)
     end
     -- Documented sanitizer: replaces a secret value with nil without any
     -- arithmetic. If it is unavailable the conversion guard below still runs.
+    ---@type SSTLuaValue?
     local scrubbed = ns.Scrub(value)
     if scrubbed == nil then
         return fallback
@@ -442,7 +724,7 @@ function ns.SafeNumber(value, fallback)
     return num
 end
 
----@param value any
+---@param value SSTLuaValue
 ---@param fallback string?
 ---@return string?
 function ns.SafeString(value, fallback)
@@ -458,23 +740,26 @@ function ns.SafeString(value, fallback)
     return value
 end
 
----@param ... any
----@return any ...
+---@param ... SSTLuaValue
+---@return SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
 function ns.Scrub(...)
+    ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
+    local a, b, c, d, e, f, g, h, i, j, k = ...
     if not ShouldCheckSecrets() then
-        return ...
+        return a, b, c, d, e, f, g, h, i, j, k
     end
+    ---@type fun(...: SSTLuaValue):SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
     local scrubber = rawget(_G, "scrubsecretvalues")
     if type(scrubber) == "function" then
-        local ok, a, b, c, d, e, f, g, h, i, j, k = pcall(scrubber, ...)
+        ---@type boolean, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local ok, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11 = pcall(scrubber, ...)
         if ok then
-            return a, b, c, d, e, f, g, h, i, j, k
+            return s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11
         end
     end
     -- Fallback when the scrubber is unavailable: replace secrets with nil
     -- individually. Fixed arity (11) covers every payload the addon scrubs;
     -- extra arguments beyond that are not used by any caller.
-    local a, b, c, d, e, f, g, h, i, j, k = ...
     local count = select("#", ...)
     if count >= 1 and ns.IsSecretValue(a) then a = nil end
     if count >= 2 and ns.IsSecretValue(b) then b = nil end
@@ -499,6 +784,7 @@ end
 --  report false, so their behaviour is unchanged.
 ---@return boolean # true only when the client reports the combat log restricted
 function ns.IsRestrictedCombatLog()
+    ---@type table?
     local cCombatLog = rawget(_G, "C_CombatLog")
     if type(cCombatLog) == "table" and type(cCombatLog.IsCombatLogRestricted) == "function" then
         local ok, restricted = pcall(cCombatLog.IsCombatLogRestricted)
@@ -524,12 +810,19 @@ function ns.EnsureSwingRangeTracking()
     if not (ns.HasNativeSwingTimer and ns.HasNativeSwingTimer()) then
         return
     end
+    ---@type table?
     local cSwingTimer = rawget(_G, "C_SwingTimer")
-    if not (cSwingTimer and type(cSwingTimer.EnableRangeCheck) == "function") then
+    if type(cSwingTimer) ~= "table" then
         return
     end
+    if type(cSwingTimer.EnableRangeCheck) ~= "function" then
+        return
+    end
+    ---@type table?
     local enum = rawget(_G, "Enum")
+    ---@type number
     local mhType = (enum and enum.PlayerSwingType and enum.PlayerSwingType.MainHand) or 0
+    ---@type number
     local rangedType = (enum and enum.PlayerSwingType and enum.PlayerSwingType.Ranged) or 2
     pcall(cSwingTimer.EnableRangeCheck, mhType, true)
     local cfg = ns.classConfig
@@ -543,17 +836,22 @@ function ns.ApplyBlizzardSwingTimerVisibility(hideBlizzard)
     if not (ns.HasNativeSwingTimer and ns.HasNativeSwingTimer()) then
         return
     end
+    ---@type table?
     local cCVar = rawget(_G, "C_CVar")
+    ---@type function?
     local setCVar = (type(cCVar) == "table" and type(cCVar.SetCVar) == "function") and cCVar.SetCVar
         or rawget(_G, "SetCVar")
     if type(setCVar) ~= "function" then
         return
     end
+    ---@type SSTSavedDB?
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if hideBlizzard == nil then
         hideBlizzard = (not db) or (db.hideBlizzardSwingBars ~= false)
     end
     if type(db) == "table" and db.blizzardSwingTimerOriginal == nil then
+        ---@type function?
         local getCVar = (type(cCVar) == "table" and type(cCVar.GetCVar) == "function") and cCVar.GetCVar
             or rawget(_G, "GetCVar")
         if type(getCVar) == "function" then
@@ -563,6 +861,7 @@ function ns.ApplyBlizzardSwingTimerVisibility(hideBlizzard)
             end
         end
     end
+    ---@type string
     local cvarVal
     if hideBlizzard then
         cvarVal = "0"
@@ -578,25 +877,40 @@ function ns.ApplyBlizzardSwingTimerVisibility(hideBlizzard)
 end
 
 --- Authoritative GetSpellInfo wrapper for Classic/TBC Anniversary (1.15+).
+---@type table<number|string, SSTSpellInfoCacheEntry>
 local spellInfoCache = {}
+---@type table<number|string, SSTSpellTextureCacheEntry>
 local spellTextureCache = {}
 
 ---@param spellIdentifier number|string # spell ID or localized spell name
----@return (string? name, any rank, (number|string)? icon, number? castTime, number? minRange, number? maxRange, number? spellID)
+---@return (string? name, string? rank, (number|string)? icon, number? castTime, number? minRange, number? maxRange, number? spellID)
 function ns.GetSpellInfo(spellIdentifier)
     if not spellIdentifier then return nil, nil, nil, nil, nil, nil, nil end
+    ---@type (fun(spell: number|string):(string?, string?, (number|string)?, number?, number?, number?, number?, number?))?
     local g = rawget(_G, "GetSpellInfo")
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
+    ---@type (fun(spell: number|string):SSTSpellInfoData)?
     local cFn = cSpell and cSpell.GetSpellInfo or nil
     local cached = spellInfoCache[spellIdentifier]
     if cached and cached.g == g and cached.cFn == cFn then
-        return cached[1], cached[2], cached[3], cached[4], cached[5], cached[6], cached[7]
+        return cached.name, cached.rank, cached.icon, cached.castTime, cached.minRange, cached.maxRange, cached.spellID
     end
 
     if type(g) == "function" then
         local ok, r1, r2, r3, r4, r5, r6, r7 = pcall(g, spellIdentifier)
         if ok and r1 and not ns.IsSecretValue(r1) then
-            spellInfoCache[spellIdentifier] = { g = g, cFn = cFn, r1, r2, r3, r4, r5, r6, r7 }
+            spellInfoCache[spellIdentifier] = {
+                g = g,
+                cFn = cFn,
+                name = r1,
+                rank = r2,
+                icon = r3,
+                castTime = r4,
+                minRange = r5,
+                maxRange = r6,
+                spellID = r7,
+            }
             return r1, r2, r3, r4, r5, r6, r7
         end
     end
@@ -606,7 +920,12 @@ function ns.GetSpellInfo(spellIdentifier)
             spellInfoCache[spellIdentifier] = {
                 g = g,
                 cFn = cFn,
-                info.name, nil, info.iconID, info.castTime, info.minRange, info.maxRange, info.spellID
+                name = info.name,
+                icon = info.iconID,
+                castTime = info.castTime,
+                minRange = info.minRange,
+                maxRange = info.maxRange,
+                spellID = info.spellID,
             }
             return info.name, nil, info.iconID, info.castTime, info.minRange, info.maxRange, info.spellID
         end
@@ -619,8 +938,11 @@ end
 ---@return (string|number)? # FileID or texture path
 function ns.GetSpellTexture(spellIdentifier)
     if not spellIdentifier then return nil end
+    ---@type table?
     local cSpell = rawget(_G, "C_Spell")
+    ---@type (fun(spell: number|string):(number|string?))?
     local cTexFn = cSpell and cSpell.GetSpellTexture or nil
+    ---@type (fun(spell: number|string):(number|string?))?
     local gTexFn = rawget(_G, "GetSpellTexture")
     local cached = spellTextureCache[spellIdentifier]
     if cached and cached.cTexFn == cTexFn and cached.gTexFn == gTexFn then
@@ -650,13 +972,14 @@ function ns.GetSpellTexture(spellIdentifier)
 end
 
 --- Pixel-grid rounding helper (prevents subpixel shimmer).
----@param value any
+---@param value SSTLuaValue
 ---@param customScale number?
----@return any
+---@return SSTLuaValue
 function ns.PixelSnap(value, customScale)
     if type(value) ~= "number" then return value end
     local effScale = customScale
     if type(customScale) ~= "number" or customScale == nil or customScale <= 0 then
+        ---@type table?
         local uip = rawget(_G, "UIParent")
         effScale = (uip and uip.GetEffectiveScale and uip:GetEffectiveScale()) or 1.0
         if type(effScale) ~= "number" or effScale <= 0 then effScale = 1.0 end
@@ -667,7 +990,7 @@ end
 
 --- Classic/TBC-safe UnitCastingInfo wrapper (falls back to UnitChannelInfo).
 ---@param unit string
----@return ((string|number) token, string name, number? startMs, number? endMs, any castId, number? spellId) | (nil, nil, nil, nil, nil, nil)
+---@return ((string|number) token, string name, number? startMs, number? endMs, string? castId, number? spellId) | (nil, nil, nil, nil, nil, nil)
 function ns.GetUnitCastingSpellInfo(unit)
     if type(UnitCastingInfo) ~= "function" or not unit then
         return nil, nil, nil, nil, nil, nil
@@ -685,6 +1008,11 @@ function ns.GetUnitCastingSpellInfo(unit)
     -- raising on a secret value.
     spellName, startTimeMs, endTimeMs, castId, spellId =
         ns.Scrub(spellName, startTimeMs, endTimeMs, castId, spellId)
+    ---@cast spellName string?
+    ---@cast startTimeMs number?
+    ---@cast endTimeMs number?
+    ---@cast castId string?
+    ---@cast spellId number?
     if not spellName then
         return nil, nil, nil, nil, nil, nil
     end
@@ -713,18 +1041,18 @@ end
 --          (boolean|nil) isStealable, (number|nil) shouldConsolidate,
 --          (number|nil) spellID
 --  @usage local name, _, _, _, _, dur, expT, caster, _, _, sId = ns.UnitAura("target", 1, "HARMFUL")
----@param r1 any
----@param r2 any
----@param r3 any
----@param r4 any
----@param r5 any
----@param r6 any
----@param r7 any
----@param r8 any
----@param r9 any
----@param r10 any
----@param r11 any
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@param r1 SSTLuaValue
+---@param r2 SSTLuaValue
+---@param r3 SSTLuaValue
+---@param r4 SSTLuaValue
+---@param r5 SSTLuaValue
+---@param r6 SSTLuaValue
+---@param r7 SSTLuaValue
+---@param r8 SSTLuaValue
+---@param r9 SSTLuaValue
+---@param r10 SSTLuaValue
+---@param r11 SSTLuaValue
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
     if not r1 then return nil end
 
@@ -734,12 +1062,36 @@ local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
     --   C. TBC Anniv:       r3=apps(num),  r4=dispelName,  r10=spellID(num), r11=canApplyAura(bool)
     --   D. Retail:          r3=icon(str),  r4=count,       r11=spellID
     if type(r3) == "string" then
+        ---@cast r1 string
+        ---@cast r2 string?
+        ---@cast r5 string?
+        ---@cast r6 number?
+        ---@cast r7 number?
+        ---@cast r8 string?
+        ---@cast r9 boolean?
+        ---@cast r10 number|boolean?
+        ---@cast r11 number|boolean?
         return r1, r2, r3, tonumber(r4) or 0, r5, r6, r7, r8, r9, r10,
                type(r11) == "number" and r11 or type(r10) == "number" and r10 or nil
     elseif type(r3) == "number" and (type(r10) == "number" or type(r9) == "boolean") then
+        ---@cast r1 string
+        ---@cast r2 (string|number)?
+        ---@cast r4 string?
+        ---@cast r5 number?
+        ---@cast r6 number?
+        ---@cast r7 string?
+        ---@cast r8 boolean?
+        ---@cast r10 number|boolean?
         return r1, nil, r2, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
                type(r10) == "number" and r10 or nil
     else
+        ---@cast r1 string
+        ---@cast r4 string?
+        ---@cast r5 number?
+        ---@cast r6 number?
+        ---@cast r7 string?
+        ---@cast r8 boolean?
+        ---@cast r9 number|boolean?
         return r1, nil, nil, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
                type(r9) == "number" and r9 or nil
     end
@@ -748,14 +1100,16 @@ end
 ---@param unit string
 ---@param index integer
 ---@param filter string?
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 local function UnitAuraClassic(unit, index, filter)
+    ---@type table?
     local cUnitAuras = rawget(_G, "C_UnitAuras")
     if cUnitAuras and cUnitAuras.GetAuraDataByIndex then
         local ok, aura = pcall(cUnitAuras.GetAuraDataByIndex, unit, index, filter)
         if not ok or type(aura) ~= "table" then
             return nil
         end
+        ---@cast aura SSTAuraData
         return aura.name, nil, aura.icon, tonumber(aura.applications) or 0,
                aura.dispelName, ns.SafeNumber(aura.duration), ns.SafeNumber(aura.expirationTime),
                aura.sourceUnit, aura.isStealable, nil, ns.SafeNumber(aura.spellId)
@@ -770,8 +1124,9 @@ end
 ---@param unit string
 ---@param index integer
 ---@param filter string?
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 local function UnitAuraForever(unit, index, filter)
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     if type(cSecrets) == "table" and type(cSecrets.ShouldUnitAuraIndexBeSecret) == "function" then
         local sOk, isSecret = pcall(cSecrets.ShouldUnitAuraIndexBeSecret, unit, index, filter)
@@ -780,12 +1135,14 @@ local function UnitAuraForever(unit, index, filter)
         end
     end
 
+    ---@type table?
     local cUnitAuras = rawget(_G, "C_UnitAuras")
     if cUnitAuras and cUnitAuras.GetAuraDataByIndex then
         local ok, aura = pcall(cUnitAuras.GetAuraDataByIndex, unit, index, filter)
         if not ok or not ns.CanAccessTable(aura) or ns.IsSecretValue(aura) then
             return nil
         end
+        ---@cast aura SSTAuraData
         if not ns.CanAccessAllValues(
             aura.name, aura.icon, aura.spellId, aura.duration, aura.expirationTime, aura.sourceUnit
         ) then
@@ -816,7 +1173,7 @@ end
 ---@param unit string
 ---@param index integer
 ---@param filter ("HELPFUL"|"HARMFUL")?
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 function ns.UnitAura(unit, index, filter)
     if not unit or not index then return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
     if ShouldCheckSecrets() then
@@ -827,14 +1184,14 @@ end
 --- Convenience: ns.UnitBuff(unit, index) = ns.UnitAura(unit, index, "HELPFUL")
 ---@param unit string
 ---@param index integer
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 function ns.UnitBuff(unit, index)
     return ns.UnitAura(unit, index, "HELPFUL")
 end
 --- Convenience: ns.UnitDebuff(unit, index) = ns.UnitAura(unit, index, "HARMFUL")
 ---@param unit string
 ---@param index integer
----@return (string? name, any rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, nil shouldConsolidate, any spellID) | (nil)
+---@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
 function ns.UnitDebuff(unit, index)
     return ns.UnitAura(unit, index, "HARMFUL")
 end
@@ -1124,10 +1481,13 @@ ns.HUNTER_ACTUAL_CAST_SPELL_NAMES["Volley"] = true
 --  Accepts both numeric IDs and localized spell names.
 --  @param spellValue (number|string|nil) Spell ID or name to check
 --  @return (boolean) true if the value matches Auto Shot
----@param spellValue (number|string)?
+---@param spellValue SSTLuaValue?
 ---@return boolean
 function ns.IsAutoShotSpell(spellValue)
     if spellValue == nil then
+        return false
+    end
+    if type(spellValue) ~= "number" and type(spellValue) ~= "string" then
         return false
     end
 
@@ -1145,10 +1505,13 @@ end
 --  red-zone hold that depends on it never engages.
 --  @param spellValue (number|string|nil) Spell ID or localized spell name
 --  @return (boolean) true if the value matches Steady Shot
----@param spellValue (number|string)?
+---@param spellValue SSTLuaValue?
 ---@return boolean
 function ns.IsSteadyShotSpell(spellValue)
     if spellValue == nil then
+        return false
+    end
+    if type(spellValue) ~= "number" and type(spellValue) ~= "string" then
         return false
     end
 
@@ -1164,10 +1527,13 @@ end
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is a hunter cast spell
 --  @see ns.IsAutoShotSpell
----@param spellValue (number|string)?
+---@param spellValue SSTLuaValue?
 ---@return boolean
 function ns.IsHunterCastSpell(spellValue)
     if spellValue == nil then
+        return false
+    end
+    if type(spellValue) ~= "number" and type(spellValue) ~= "string" then
         return false
     end
 
@@ -1180,10 +1546,13 @@ end
 --  Aimed Shot, or Volley — excludes Auto Shot and Multi-Shot).
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is an actual cast spell
----@param spellValue (number|string)?
+---@param spellValue SSTLuaValue?
 ---@return boolean
 function ns.IsHunterActualCastSpell(spellValue)
     if spellValue == nil then
+        return false
+    end
+    if type(spellValue) ~= "number" and type(spellValue) ~= "string" then
         return false
     end
 
@@ -1221,10 +1590,13 @@ end
 --  Accepts numeric IDs and localized names.
 --  @param spellValue (number|string|nil) Spell ID or name
 --  @return (boolean) true if the value is Multi-Shot
----@param spellValue (number|string)?
+---@param spellValue SSTLuaValue?
 ---@return boolean
 function ns.IsMultiShotSpell(spellValue)
     if spellValue == nil then
+        return false
+    end
+    if type(spellValue) ~= "number" and type(spellValue) ~= "string" then
         return false
     end
 
@@ -1342,7 +1714,7 @@ for _, familyKey in ipairs(ns.PALADIN_SEAL_FAMILY_ORDER) do
     end
 end
 
----@param spellId integer
+---@param spellId integer?
 ---@return string?
 function ns.GetPaladinSealFamilyBySpellId(spellId)
     if not spellId then
@@ -1385,11 +1757,13 @@ table.sort(ns.PALADIN_SEAL_COLOR_KEYS)
 -- Next-Melee-Attack abilities stay separated by class. Landed-hit reset
 -- detection is handled in the state module against the active class table.
 
+---@param lookup table<number|string, boolean>
 local function addSpellNamesToLookup(lookup)
     if type(ns.GetSpellInfo) ~= "function" then
         return
     end
 
+    ---@type string[]
     local names = {}
     for spellId in pairs(lookup) do
         if type(spellId) == "number" then
@@ -1434,6 +1808,7 @@ end
 -- Registered with BOTH numeric IDs and localized names so lookups work on
 -- Classic Era (ID-based CLEU) and TBC Anniversary (name-based CLEU).
 ns.RESET_SWING_SPELLS = {}
+---@param ids number[]
 local function registerResetSwingSpells(ids)
     for _, id in ipairs(ids) do
         ns.RESET_SWING_SPELLS[id] = true
@@ -1464,6 +1839,7 @@ registerResetSwingSpells({
 
 -- NO_RESET_SWING_SPELLS: casts that should not reset swing state.
 ns.NO_RESET_SWING_SPELLS = {}
+---@param ids number[]
 local function registerNoResetSwingSpells(ids)
     for _, id in ipairs(ids) do
         ns.NO_RESET_SWING_SPELLS[id] = true
@@ -1737,7 +2113,7 @@ ns.CLASS_UTILITY_SPELLS = {
 -- SavedVariables defaults
 -- ============================================================
 ns.DB_DEFAULTS = {
-    version = 76, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer.lua)
+    version = 76, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer_Migrations.lua)
     showMH = true,
     showOH = true,
     showGlowEffects = true,
@@ -1987,6 +2363,7 @@ ns.DB_DEFAULTS = {
 -- with fallback to "Fonts\FRIZQT__.TTF" on Western clients.
 ---@return string
 function ns.GetDefaultFont()
+    ---@type string?
     local standardFont = rawget(_G, "STANDARD_TEXT_FONT")
     if type(standardFont) == "string" and standardFont ~= "" then
         return standardFont
@@ -2042,6 +2419,11 @@ function ns.BuildTextureLibrary()
     local entries = {}
     local seen = {}
 
+    ---@param category string
+    ---@param label string
+    ---@param path string?
+    ---@param style string?
+    ---@param usage string?
     local function addEntry(category, label, path, style, usage)
         if not path or path == "" or seen[path] then
             return
@@ -2059,7 +2441,9 @@ function ns.BuildTextureLibrary()
     local weakAurasInstalled = IsAddOnInstalled("WeakAuras")
     local platynatorInstalled = IsAddOnInstalled("Platynator")
 
+    ---@type LibStub?
     local libStub = rawget(_G, "LibStub")
+    ---@type SSTSharedMedia?
     local lsm = libStub and libStub("LibSharedMedia-3.0", true)
     if lsm and lsm.List and lsm.Fetch then
         for _, mediaType in ipairs({ "statusbar", "background", "border" }) do
@@ -2208,7 +2592,7 @@ function ns.BuildTextureLibrary()
     return entries
 end
 
----@param texturePath string?
+---@param texturePath (string|number)?
 ---@return string
 function ns.GetTextureDisplayText(texturePath)
     if not texturePath or texturePath == "" then
@@ -2223,6 +2607,7 @@ function ns.GetTextureDisplayText(texturePath)
         return "Target Indicator"
     end
 
+    local displayFallback = tostring(texturePath)
     local library = ns.TEXTURE_LIBRARY or ns.BuildTextureLibrary()
     if library then
         for _, entry in ipairs(library) do
@@ -2230,12 +2615,12 @@ function ns.GetTextureDisplayText(texturePath)
                 if entry.category and entry.label then
                     return string.format("%s / %s", entry.category, entry.label)
                 end
-                return entry.label or texturePath
+                return entry.label or displayFallback
             end
         end
     end
 
-    return texturePath
+    return displayFallback
 end
 
 ---@param texturePath string?
@@ -2250,7 +2635,9 @@ end
 ---@return SSTColor
 function ns.GetPlayerClassColor()
     local class = ns.playerClass
+    ---@type table<string, { r: number?, g: number?, b: number? }>?
     local classColors = rawget(_G, "RAID_CLASS_COLORS")
+    ---@type { r: number?, g: number?, b: number? }?
     local color = class and classColors and classColors[class] or nil
     if color then
         return { r = color.r or 1, g = color.g or 1, b = color.b or 1, a = 1 }
@@ -2262,6 +2649,7 @@ end
 ---@param colorKey string
 ---@return SSTColor?
 function ns.GetBarColor(colorKey)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     local useClassColors = db and db.useClassColors == true
     if useClassColors and (colorKey == "mh" or colorKey == "oh" or colorKey == "ranged") then
@@ -2293,6 +2681,7 @@ end
 
 ---@return number
 function ns.GetBarWidth()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barWidth then
         return db.barWidth
@@ -2302,6 +2691,7 @@ end
 
 ---@return number
 function ns.GetBarHeight()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barHeight then
         return db.barHeight
@@ -2311,6 +2701,7 @@ end
 
 ---@return string
 function ns.GetIndicatorBlendMode()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.indicatorBlendMode and db.indicatorBlendMode ~= "" then
         return db.indicatorBlendMode
@@ -2320,6 +2711,7 @@ end
 
 ---@return string
 function ns.GetBarTextureLayer()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barTextureLayer then
         return db.barTextureLayer
@@ -2329,6 +2721,7 @@ end
 
 ---@return string
 function ns.GetSparkTextureLayer()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkTextureLayer then
         return db.sparkTextureLayer
@@ -2354,9 +2747,13 @@ ns.GLOBAL_SCALE_STEP = 0.1
 --  @usage local s = ns.GetGlobalScale()  -- e.g. 1.5 for 150% size
 ---@return number
 function ns.GetGlobalScale()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     local scale = db and db.globalScale
-    if type(scale) ~= "number" or scale <= 0 then
+    if type(scale) ~= "number" then
+        return 1.0
+    end
+    if scale <= 0 then
         return 1.0
     end
     return math.max(ns.GLOBAL_SCALE_MIN, math.min(scale, ns.GLOBAL_SCALE_MAX))
@@ -2374,6 +2771,7 @@ end
 
 ---@return string
 function ns.GetWeaveSparkTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkTexture then
         return db.weaveSparkTexture
@@ -2383,6 +2781,7 @@ end
 
 ---@return string
 function ns.GetWeaveSparkLayer()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkTextureLayer then
         return db.weaveSparkTextureLayer
@@ -2392,6 +2791,7 @@ end
 
 ---@return string
 function ns.GetWeaveTriangleTopTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleTopTexture then
         return db.weaveTriangleTopTexture
@@ -2401,6 +2801,7 @@ end
 
 ---@return string
 function ns.GetWeaveTriangleBottomTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleBottomTexture then
         return db.weaveTriangleBottomTexture
@@ -2410,6 +2811,7 @@ end
 
 ---@return string
 function ns.GetWeaveTriangleLayer()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleTextureLayer then
         return db.weaveTriangleTextureLayer
@@ -2419,6 +2821,7 @@ end
 
 ---@return string
 function ns.GetWeaveMarkerLayer()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveMarkerLayer then
         return db.weaveMarkerLayer
@@ -2456,6 +2859,7 @@ end
 ---@param abbrev string
 ---@return boolean
 function ns.GetWeaveFamilyEnabled(abbrev)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSpellFamilies and db.weaveSpellFamilies[abbrev] ~= nil then
         return db.weaveSpellFamilies[abbrev] == true
@@ -2466,6 +2870,7 @@ end
 ---@param abbrev string
 ---@param enabled boolean
 function ns.SetWeaveFamilyEnabled(abbrev, enabled)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then
         return
@@ -2481,6 +2886,7 @@ end
 
 ---@return number
 function ns.GetBarBackgroundAlpha()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBackgroundColor and db.barBackgroundColor.a ~= nil then
         return db.barBackgroundColor.a
@@ -2493,6 +2899,7 @@ end
 
 ---@return SSTColor?
 function ns.GetBarBackgroundColor()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBackgroundColor then
         return db.barBackgroundColor
@@ -2502,6 +2909,7 @@ end
 
 ---@return number
 function ns.GetBarBorderSize()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBorderSize ~= nil then
         return db.barBorderSize
@@ -2511,6 +2919,7 @@ end
 
 ---@return SSTColor?
 function ns.GetBarBorderColor()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barBorderColor then
         return db.barBorderColor
@@ -2520,6 +2929,7 @@ end
 
 ---@return number
 function ns.GetSparkAlpha()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkColor and db.sparkColor.a ~= nil then
         return db.sparkColor.a
@@ -2532,6 +2942,7 @@ end
 
 ---@return SSTColor
 function ns.GetSparkColor()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkColor then
         return db.sparkColor
@@ -2541,12 +2952,14 @@ end
 
 ---@return boolean?
 function ns.IsMinimalMode()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     return db and db.minimalMode == true
 end
 
 ---@return boolean?
 function ns.AreBarsLocked()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if ns.combatLocked == true then
         return true
@@ -2569,6 +2982,7 @@ local HUD_GROUP_LOCK_KEYS = {
 ---@param group string
 ---@return boolean?
 function ns.IsHudGroupLocked(group)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if ns.combatLocked == true then
         return true
@@ -2600,6 +3014,7 @@ end
 --  @param locked (boolean) true locks every group
 ---@param locked boolean
 function ns.SetAllHudGroupsLocked(locked)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then return end
     for group, key in pairs(HUD_GROUP_LOCK_KEYS) do
@@ -2615,6 +3030,7 @@ end
 ---@return table
 function ns.SnapshotUnlockedHudGroups()
     local snapshot = {}
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then return snapshot end
     for group, key in pairs(HUD_GROUP_LOCK_KEYS) do
@@ -2627,8 +3043,9 @@ end
 
 --- Re-apply a snapshot from ns.SnapshotUnlockedHudGroups.
 --  @param snapshot (table) lock key -> false pairs to restore
----@param snapshot table?
+---@param snapshot table<string, boolean>?
 function ns.RestoreUnlockedHudGroups(snapshot)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db or type(snapshot) ~= "table" then return end
     for key in pairs(snapshot) do
@@ -2665,12 +3082,13 @@ end
 --  choices the user made inside the session.
 --  @param priorUnlocked (table) snapshot from ns.SnapshotUnlockedHudGroups
 --  @param choices (table|nil) map of lock key -> locked from in-session toggles
----@param priorUnlocked table?
----@param choices table?
+---@param priorUnlocked table<string, boolean>?
+---@param choices table<string, boolean>?
 function ns.SetMoveModeGroupLockChoice(priorUnlocked, choices)
     ns.SetAllHudGroupsLocked(true)
     if priorUnlocked then ns.RestoreUnlockedHudGroups(priorUnlocked) end
     if choices then
+        ---@type SSTSavedDB?
         local db = rawget(_G, "SuperSwingTimerDB")
         if db then
             for key, locked in pairs(choices) do
@@ -2697,6 +3115,7 @@ function ns.GetHudGroupOffset(group)
     if key == nil then
         return 0, 0
     end
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     local positions = db and db.positions
     local pos = positions and positions[key]
@@ -2716,6 +3135,7 @@ end
 function ns.SaveHudGroupOffset(group, x, y)
     local key = HUD_GROUP_POSITION_KEYS[group]
     if key == nil then return end
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if not db then return end
     db.positions = db.positions or {}
@@ -2727,6 +3147,7 @@ end
 
 ---@return string
 function ns.GetBarTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.barTexture and db.barTexture ~= "Interface\\CastingBar\\UI-CastingBar-Fill" then
         return db.barTexture
@@ -2736,6 +3157,7 @@ end
 
 ---@return string
 function ns.GetRangedBarTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.rangedBarTexture and db.rangedBarTexture ~= "Interface\\CastingBar\\UI-CastingBar-Fill" then
         return db.rangedBarTexture
@@ -2745,6 +3167,7 @@ end
 
 ---@return string
 function ns.GetSparkTexture()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkTexture then
         return db.sparkTexture
@@ -2754,6 +3177,7 @@ end
 
 ---@return number
 function ns.GetSparkWidth()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkWidth then
         return db.sparkWidth
@@ -2763,6 +3187,7 @@ end
 
 ---@return number
 function ns.GetSparkHeight()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.sparkHeight then
         return db.sparkHeight
@@ -2798,6 +3223,7 @@ end
 
 ---@return number
 function ns.GetWeaveSparkWidth()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkWidth then
         return db.weaveSparkWidth
@@ -2807,6 +3233,7 @@ end
 
 ---@return number
 function ns.GetWeaveSparkHeight()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkHeight then
         return db.weaveSparkHeight
@@ -2816,6 +3243,7 @@ end
 
 ---@return number
 function ns.GetWeaveSparkAlpha()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveSparkAlpha ~= nil then
         return db.weaveSparkAlpha
@@ -2825,6 +3253,7 @@ end
 
 ---@return number
 function ns.GetWeaveTriangleSize()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleSize then
         return db.weaveTriangleSize
@@ -2834,6 +3263,7 @@ end
 
 ---@return number
 function ns.GetWeaveTriangleGap()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleGap then
         return db.weaveTriangleGap
@@ -2843,6 +3273,7 @@ end
 
 ---@return number
 function ns.GetWeaveTriangleAlpha()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db.weaveTriangleAlpha ~= nil then
         return db.weaveTriangleAlpha

@@ -5,12 +5,12 @@
 ## Overview & Addon Identity
 
 - **Name**: SuperSwingTimer
-- **Current Version**: `v0.4.5` (DB schema migration `v76`)
+- **Current Version**: `v0.4.6` (DB schema migration `v76`)
 - **Author**: AcidBomb
 - **Target Clients**: Classic Era / SoD (`11509`), TBC Anniversary (`20506`), Titanforge WotLK (`38002`), and WoW Forever (`16001`).
 - **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/trap bars, spell-weaving assistance, centered Class Cooldowns HUD, native Forever aura rows, and Obsidian Studio `1080×760` settings dashboard.
 
-## Core File Index (16 Files)
+## Core File Index (17 Files)
 
 | File | Role |
 | :--- | :--- |
@@ -26,7 +26,8 @@
 | [SuperSwingTimer_ClassMods.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_ClassMods.lua) | Class modules, unified 14px power bar, debuff bars, Hunter 2-slot Armed Trap Bar & deadzone cue, buff icons. |
 | [SuperSwingTimer_CooldownHUD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_CooldownHUD.lua) | Centered dynamic Class Cooldowns HUD, 5s ready glow, reactive `C_SpellActivationOverlay` proc glow, secret-safe DurationObject path. |
 | [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `1080×760` 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
-| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, DB migrations (`v76`), event registration and dispatch. |
+| [SuperSwingTimer_Migrations.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Migrations.lua) | SavedVariables migration pipeline (`ns.DB_CURRENT_VERSION = 76`, `ns.MigrateDB`). |
+| [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, calls `ns.MigrateDB()`, event registration and dispatch. |
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |
 | [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/stance rows, 5s curve glow, Cheetah/Pack warning, Maelstrom & Slam rules. |
 | [SuperSwingTimer_Tests.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Tests.lua) | Headless-suite test cases loaded by `run_tests.lua` (not loaded by production TOC). |
@@ -59,7 +60,7 @@
 7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
    - Spark width/height settings are UNSCALED base pixels in the DB (v76); every application site scales via `ns.Scale()` and clamps height to the bar. Stored values never scale.
 8. **Type Coverage Gate** (`wowlua_ls`, since 2026-12-24):
-   - Public `ns.*` surface annotated (`---@param/@return`, tuple-union aura returns, `---@secret-guard`); `missing-param/return-annotation` held at 0, coverage 69.0%, errors 0. Per-file `evaluate` for the loop, one workspace `check .` as the final gate.
+   - Public and local surfaces annotated (`---@param/@return`, tuple-union aura returns, `@class` state/bar/icon tables, `---@secret-guard`); shipped-file coverage **99.7%**, 0 errors, and 0 strict warnings beyond the 7 known baseline `unused-function` notices (whole-workspace `check .` includes unannotated test harnesses; use a shipped-only copy for the addon gate).
 
 ## Topic References
 
