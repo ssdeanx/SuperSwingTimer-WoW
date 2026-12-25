@@ -18,8 +18,13 @@ lua5.1 run_tests.lua      # headless suite (~341 tests); system lua is 5.5 — u
 ```
 
 - Analyzer: `wowlua_ls` only (`luacheck` is retired). Use the LSP tool
-  `lsp_diagnostics <file>` after each edit; save one `wowlua_ls check .`
-  for the final gate before a release.
+  `lsp_diagnostics <file>` after each edit. The final release gate is a
+  **shipped-only** copy, because `wowlua_ls check .` at the repo root also
+  analyzes `run_tests.lua` + `SuperSwingTimer_Tests.lua` (unannotated harness):
+  copy the 14 shipped `.lua` files (per the `.toc`, incl. `Media/`) plus
+  `.wowluarc.json` and `Lib/` into a scratch dir, then run `wowlua_ls check .`
+  there once. Keep the full-workspace check separate — it will report the
+  harness diagnostics and is not the addon gate.
 - After every edit: diagnostics on the touched file, run the suite, compare to
   baseline. Never claim a check passed that you didn't run.
 - Files: 17 first-party files listed in `MEMORY.md`; `run_tests.lua` holds
@@ -37,7 +42,9 @@ lua5.1 run_tests.lua      # headless suite (~341 tests); system lua is 5.5 — u
   `ns.IsSecretValue` / `ns.CanAccessValue` before branching.
 - `OnUpdate` runs every frame: reuse `ns.IteratePlayerAuras` (shared
   snapshot), no per-frame allocations, throwing hooks are quarantined.
-- Migrations are seed-if-unset only — never rewrite a player's values.
+- Migrations are seed-if-unset only — new migrations never rewrite a
+  player's values. Historical ladder entries are excepted (e.g. v58 forced
+  a visible bar texture, v59 forced `useClassColors`); keep those as-is.
 - DB schema `v76`; version bumps move: `.toc`, README, `DB_CURRENT_VERSION`,
   test counts. Behaviour change → update README/MEMORY/CHANGELOG/TOC help.
 - No destructive git ops without permission. Commit only when asked.

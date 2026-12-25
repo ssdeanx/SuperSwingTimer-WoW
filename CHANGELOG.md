@@ -8,7 +8,7 @@
 
 ### Changed
 
-- **Migration split (`SuperSwingTimer_Migrations.lua`).** DB migration pipeline moved out of `SuperSwingTimer.lua` into its own file (`ns.DB_CURRENT_VERSION = 76`, `ns.MigrateDB`). TOC and headless harness load it between Config and main. Schema remains `v76` and migrations remain seed-if-unset only.
+- **Migration split (`SuperSwingTimer_Migrations.lua`).** DB migration pipeline moved out of `SuperSwingTimer.lua` into its own file (`ns.DB_CURRENT_VERSION = 76`, `ns.MigrateDB`). TOC and headless harness load it between Config and main. Schema remains `v76`; migration behavior is unchanged (the extraction preserves the existing ladder, including its historical forced repairs).
 - **Strict typing pass (`wowlua_ls`).** Annotated public and local surfaces across shipped addon files (including `@class` state tables, status-bar/aura/icon classes, rawget aliases, secret guards, and tuple returns); resolved type coverage reached **99.7%** on shipped files, with no errors or strict warnings beyond the known baseline `unused-function` notices, without new suppressions or `any` additions. Runtime behavior unchanged; headless suite **341/341**.
 
 ### Fixed
