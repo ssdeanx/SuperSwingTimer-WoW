@@ -1,17 +1,18 @@
 local _, ns = ...
 
-local CreateFrame = rawget(_G, "CreateFrame")
-local UIParent = rawget(_G, "UIParent")
-local InCombatLockdown = rawget(_G, "InCombatLockdown")
-local UnitAttackSpeed = rawget(_G, "UnitAttackSpeed")
-local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
-local strtrim = rawget(_G, "strtrim")
-local print = rawget(_G, "print") or function () end
-local BackdropTemplateMixin = rawget(_G, "BackdropTemplateMixin")
-local UISpecialFrames = rawget(_G, "UISpecialFrames")
-local debugprofilestart = rawget(_G, "debugprofilestart")
-local debugprofilestop = rawget(_G, "debugprofilestop")
-local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
+local CreateFrame = CreateFrame
+local UIParent = UIParent
+local InCombatLockdown = InCombatLockdown
+local UnitAttackSpeed = UnitAttackSpeed
+local UnitChannelInfo = UnitChannelInfo
+local strtrim = strtrim
+---@type fun(...: SSTLuaValue)
+local print = print or function () end
+local BackdropTemplateMixin = BackdropTemplateMixin
+local UISpecialFrames = UISpecialFrames
+local debugprofilestart = debugprofilestart
+local debugprofilestop = debugprofilestop
+local GetTimePreciseSec = GetTimePreciseSec
 
 local function GetSparkBlendMode()
     -- Keep the main swing spark color-preserving so a white/manual spark does
@@ -31,6 +32,8 @@ local function GetRangedCastWindow()
 end
 
 local ShouldShowHunterCastBar
+---@param _ SSTLuaValue
+---@param force boolean?
 local UpdateHunterMeleeBarAnchor = function (_, force)
     if ns.playerClass ~= "HUNTER" or not ns.mhBar or not ns.rangedBar then
         return
@@ -60,6 +63,8 @@ local function IsHunterMeleeBarVisible()
     return IsHunterMeleeActive()
 end
 
+---@param now number?
+---@return boolean
 local function ShouldKeepHunterRangedTimerActive(now)
     if ns.playerClass ~= "HUNTER" then
         return false
@@ -123,6 +128,9 @@ local function ShouldKeepHunterRangedTimerActive(now)
 end
 ns.ShouldKeepHunterRangedTimerActive = ShouldKeepHunterRangedTimerActive
 
+---@param colorKey string
+---@param fallback SSTColor?
+---@return SSTColor
 local function GetAutoShotWindowColor(colorKey, fallback)
     local color = ns.GetBarColor and ns.GetBarColor(colorKey) or nil
     if color then
@@ -138,6 +146,9 @@ local function GetAutoShotWindowColor(colorKey, fallback)
     }
 end
 
+---@param bar Frame?
+---@param requestedHeight number?
+---@return number
 local function ClampSparkHeightForBar(bar, requestedHeight)
     local targetHeight = tonumber(requestedHeight) or 1
     local barHeight = bar and bar:GetHeight() or targetHeight
@@ -147,6 +158,8 @@ local function ClampSparkHeightForBar(bar, requestedHeight)
     return math.max(1, math.min(targetHeight, barHeight))
 end
 
+---@param mainHeight number?
+---@return number
 local function GetOffHandBarHeight(mainHeight)
     if ns.GetOffHandBarHeight then
         return ns.GetOffHandBarHeight(mainHeight)
@@ -156,6 +169,8 @@ local function GetOffHandBarHeight(mainHeight)
     return math.max(6, baseHeight - 7)
 end
 
+---@param mainHeight number?
+---@return number
 local function GetRogueSliceAndDiceBarHeight(mainHeight)
     if ns.GetRogueSliceAndDiceBarHeight then
         return ns.GetRogueSliceAndDiceBarHeight(mainHeight)
@@ -165,6 +180,8 @@ local function GetRogueSliceAndDiceBarHeight(mainHeight)
     return math.max(3, math.min(4, math.floor((baseHeight * 0.3) + 0.5)))
 end
 
+---@param bar StatusBar
+---@return number
 local function GetBarProgressFraction(bar)
     if not bar or not bar.GetMinMaxValues or not bar.GetValue then
         return 0
@@ -181,6 +198,7 @@ local function GetBarProgressFraction(bar)
         return 0
     end
 
+    ---@type number?
     local value = bar:GetValue()
     if not ns.CanAccessValue(value) or ns.IsSecretValue(value) then
         return 0
@@ -196,17 +214,22 @@ local function GetBarProgressFraction(bar)
     return fraction
 end
 
+---@param bar table
+---@param explicitFraction number?
 local function UpdateSparkPosition(bar, explicitFraction)
     if not bar or not bar.sparkTexture then
         return
     end
 
+    ---@type Frame
     local sparkAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(bar) or bar
     local barWidth = bar:GetWidth() or bar.barWidth or ns.BAR_WIDTH or 0
     local sparkWidth = (bar.sparkTexture.GetWidth and bar.sparkTexture:GetWidth()) or (ns.GetSparkWidth
         and ns.GetSparkWidth())
         or 0
+    ---@type number?
     local sparkPos
+    ---@type Texture?
     local fill = bar.statusBarTexture or (bar.GetStatusBarTexture and bar:GetStatusBarTexture()) or nil
     if fill and sparkAnchor.GetLeft and fill.GetRight and barWidth > 0 then
         local anchorLeft = sparkAnchor:GetLeft()
@@ -224,6 +247,7 @@ local function UpdateSparkPosition(bar, explicitFraction)
         sparkPos = (fraction or 0) * barWidth
     end
 
+    ---@cast sparkPos number
     if sparkWidth > 1 then
         sparkPos = sparkPos + math.min((sparkWidth - 1) * 0.25, 1)
     end
@@ -247,6 +271,9 @@ ns.RefreshBarSparkPosition = UpdateSparkPosition
 
 -- Green means the player stopped before the breakpoint.
 -- Red means the player is still moving through the cast window, or stopped too late.
+---@param t table?
+---@param castWindow number?
+---@return boolean
 local function IsRangedCastWindowSafe(t, castWindow)
     if not t or t.state ~= "swinging" or not t.duration or t.duration <= 0 then
         return false
@@ -268,6 +295,8 @@ local function IsRangedCastWindowSafe(t, castWindow)
     return true
 end
 
+---@param parent Frame
+---@return Frame
 local function CreateOverlayFrame(parent)
     local overlayFrame = CreateFrame("Frame", nil, parent)
     overlayFrame:SetAllPoints(parent)
@@ -277,15 +306,21 @@ local function CreateOverlayFrame(parent)
     return overlayFrame
 end
 
----@param frame table?
----@return table?
+---@param frame Frame?
+---@return Frame?
 function ns.GetOverlayFrame(frame)
     if frame and frame.overlayFrame then
-        return frame.overlayFrame
+        ---@type Frame?
+        local overlayFrame = frame.overlayFrame
+        if overlayFrame then
+            return overlayFrame
+        end
     end
     return frame
 end
 
+---@param bar table?
+---@return boolean
 local function UsesInvertedClassLabelStyle(bar)
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     if not db or db.useClassColors ~= true then
@@ -295,6 +330,8 @@ local function UsesInvertedClassLabelStyle(bar)
     return bar == ns.mhBar or bar == ns.ohBar or bar == ns.rangedBar or bar == ns.hunterCastBar
 end
 
+---@param bar table?
+---@param text SSTLuaValue?
 local function SyncBarLabelText(bar, text)
     if not bar or not bar.labelText then
         return
@@ -324,6 +361,7 @@ local function SyncBarLabelText(bar, text)
     end
 end
 
+---@param bar table?
 local function ApplyBarLabelStyle(bar)
     if not bar or not bar.labelText then
         return
@@ -335,6 +373,7 @@ local function ApplyBarLabelStyle(bar)
         bar.labelText:SetShadowColor(0, 0, 0, 0)
         bar.labelText:SetShadowOffset(0, 0)
         if bar.labelOutlineText then
+            ---@type string?, number?
             local fontPath, fontSize = bar.labelText:GetFont()
             if fontPath and fontSize then
                 bar.labelOutlineText:SetFont(fontPath, fontSize, "OUTLINE")
@@ -351,6 +390,9 @@ local function ApplyBarLabelStyle(bar)
     end
 end
 
+---@param bar table?
+---@param shown boolean?
+---@param forceStyle boolean?
 local function SetBarLabelShown(bar, shown, forceStyle)
     if not bar or not bar.labelText then
         return
@@ -377,6 +419,9 @@ local function SetBarLabelShown(bar, shown, forceStyle)
     ApplyBarLabelStyle(bar)
 end
 
+---@param bar table?
+---@param text SSTLuaValue?
+---@param shown boolean?
 local function SetBarLabelText(bar, text, shown)
     if not bar or not bar.labelText then
         return
@@ -393,6 +438,7 @@ local function SetBarLabelText(bar, text, shown)
     SetBarLabelShown(bar, shown)
 end
 
+---@param bar table?
 local function RestoreBarDefaultLabel(bar)
     if not bar then
         return
@@ -403,7 +449,7 @@ local function RestoreBarDefaultLabel(bar)
 end
 
 ---@param bar table?
----@param text any # secret text passes through to SetText (AllowedWhenTainted)
+---@param text SSTLuaValue? # secret text passes through to SetText (AllowedWhenTainted)
 ---@param shown boolean?
 function ns.SetBarLabelText(bar, text, shown)
     SetBarLabelText(bar, text, shown)
@@ -414,6 +460,7 @@ function ns.RestoreBarDefaultLabel(bar)
     RestoreBarDefaultLabel(bar)
 end
 
+---@param fn fun(bar: Frame)
 local function ForEachAllBar(fn)
     if ns.enemyBar then fn(ns.enemyBar) end
     if ns.mhBar then fn(ns.mhBar) end
@@ -422,7 +469,7 @@ local function ForEachAllBar(fn)
     if ns.hunterCastBar then fn(ns.hunterCastBar) end
     if ns.hunterRangeHelperBar then fn(ns.hunterRangeHelperBar) end
     if ns.rogueEnergyTickBar then fn(ns.rogueEnergyTickBar) end
-    if ns.rogueEnergyTotalBar then fn(ns.rogueEnergyTotalBar) end
+    if ns.rogueEnergyTotalBar then fn((ns.rogueEnergyTotalBar --[[@as Frame]])) end
     if ns.rogueSliceAndDiceBar then fn(ns.rogueSliceAndDiceBar) end
     if ns.playerPowerBar then fn(ns.playerPowerBar) end
 end
@@ -451,10 +498,13 @@ function ns.RefreshBarLabelStyles()
     end
 end
 
+---@param spellId SSTLuaValue?
+---@return boolean
 local function IsHunterCastSpell(spellId)
     return spellId ~= nil and ns.IsHunterCastSpell and ns.IsHunterCastSpell(spellId)
 end
 
+---@return (string|number)?, string?, number?, number?
 local function GetLiveHunterCastInfo()
     if type(ns.GetUnitCastingSpellInfo) ~= "function" then
         return nil, nil, nil, nil
@@ -463,6 +513,8 @@ local function GetLiveHunterCastInfo()
     return ns.GetUnitCastingSpellInfo("player")
 end
 
+---@param now number
+---@return number?, number?
 local function GetHunterHiddenCastWindowFromRangedTimer(now)
     -- NOTE: The hidden cast window depends only on the ranged timer, not melee state.
     -- Hunters can have both MH and ranged swings active simultaneously, and the
@@ -517,6 +569,8 @@ local function GetHunterHiddenCastWindowFromRangedTimer(now)
 end
 ns.GetHunterHiddenCastWindowFromRangedTimer = GetHunterHiddenCastWindowFromRangedTimer
 
+---@param now number?
+---@return boolean
 local function IsStoredHunterCastDisplayStateActive(now)
     if ns.hunterCastActive ~= true or not IsHunterCastSpell(ns.hunterCastSpellId) then
         return false
@@ -526,7 +580,9 @@ local function IsStoredHunterCastDisplayStateActive(now)
         return false
     end
 
+    ---@type number?
     local startTime = ns.hunterCastStartTime
+    ---@type number?
     local duration = ns.hunterCastDuration
     if not startTime or not duration or duration <= 0 then
         return false
@@ -583,8 +639,13 @@ ns.ShouldShowHunterCastBar = ShouldShowHunterCastBar
 -- ============================================================
 -- Bar factory
 -- ============================================================
+---@param frameName string?
+---@param width number?
+---@param height number?
+---@return SSTStatusBar
 local function CreateBar(frameName, width, height)
     local f = CreateFrame("StatusBar", frameName, UIParent)
+    ---@cast f SSTStatusBar
     f:SetSize(ns.Scale(width or ns.BAR_WIDTH), ns.Scale(height or ns.BAR_HEIGHT))
     f:SetPoint("CENTER", UIParent, "CENTER", 0, -100)
     f:SetMovable(true)
@@ -604,7 +665,7 @@ local function CreateBar(frameName, width, height)
     end
 
     local backgroundTexture = f:CreateTexture(nil, "BACKGROUND")
-    backgroundTexture:SetAllPoints(true)
+    backgroundTexture:SetAllPoints(f)
     local backgroundColor = ns.GetBarBackgroundColor and ns.GetBarBackgroundColor()
         or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barBackgroundColor)
     backgroundColor = backgroundColor or { r = 0, g = 0, b = 0, a = 0.5 }
@@ -688,8 +749,10 @@ local function CreateBar(frameName, width, height)
     return f
 end
 
+---@return SSTStatusBar
 local function CreateEnemyBar()
     local f = CreateBar("SuperSwingTimerEnemyBar")
+    ---@type SSTColor?
     local c = ns.GetBarColor and ns.GetBarColor("enemy")
         or (SuperSwingTimerDB and SuperSwingTimerDB.colors and SuperSwingTimerDB.colors.enemy)
     if c then
@@ -707,6 +770,7 @@ end
 -- ============================================================
 -- Ranged bar (preserves v1.x behavior exactly)
 -- ============================================================
+---@return SSTStatusBar
 local function CreateRangedBar()
     local f = CreateBar("SuperSwingTimerRangedBar")
     local overlayFrame = ns.GetOverlayFrame and ns.GetOverlayFrame(f) or f
@@ -748,6 +812,7 @@ local function CreateRangedBar()
     return f
 end
 
+---@return string
 local function GetHunterRangedBarLabel()
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     local label = db and db.hunterRangedBarLabel or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.hunterRangedBarLabel) or ""
@@ -766,6 +831,7 @@ function ns.ApplyHunterRangedBarLabel(labelText)
     end
 end
 
+---@return SSTStatusBar
 local function CreateHunterCastBar()
     local f = CreateBar("SuperSwingTimerHunterCastBar", nil, ns.HUNTER_CAST_BAR_HEIGHT or 15)
     local rangedBar = ns.rangedBar
@@ -848,8 +914,10 @@ end
 -- ============================================================
 -- Melee bars (MH and optional OH)
 -- ============================================================
+---@return SSTStatusBar
 local function CreateMHBar()
     local f = CreateBar("SuperSwingTimerMHBar")
+    ---@type SSTColor?
     local c = ns.GetBarColor and ns.GetBarColor("mh")
         or (SuperSwingTimerDB and SuperSwingTimerDB.colors and SuperSwingTimerDB.colors.mh)
     if c then
@@ -864,6 +932,7 @@ local function CreateMHBar()
     return f
 end
 
+---@return SSTStatusBar
 local function CreateOHBar()
     local mh = ns.mhBar
     local f = ns.ohBar or rawget(_G, "SuperSwingTimerOHBar")
@@ -872,6 +941,7 @@ local function CreateOHBar()
     if not f then
         f = CreateBar("SuperSwingTimerOHBar", offHandWidth, offHandHeight)
     end
+    ---@type SSTColor?
     local c = ns.GetBarColor and ns.GetBarColor("oh")
         or (SuperSwingTimerDB and SuperSwingTimerDB.colors and SuperSwingTimerDB.colors.oh)
     if c then
@@ -898,9 +968,14 @@ end
 -- ============================================================
 -- Cast-zone visual for ranged bar
 -- ============================================================
+---@param castWindow number?
+---@param isSafeStop boolean?
 local function UpdateCastZoneVisual(castWindow, isSafeStop)
     local f = ns.rangedBar
     if not f then return end
+    ---@type Texture?
+    local castOverlay = f.castOverlay
+    if not castOverlay then return end
     local t = ns.timers.ranged
     local duration = t and t.duration or 0
     local barWidth = f:GetWidth() or f.barWidth or ns.BAR_WIDTH or 0
@@ -908,9 +983,9 @@ local function UpdateCastZoneVisual(castWindow, isSafeStop)
     if t and t.state == "swinging" and duration > 0 and castWindow > 0 then
         local width = math.min((castWindow / duration) * barWidth, barWidth)
         if width < 0 then width = 0 end
-        if f.castOverlay._sstZoneW ~= width then
-            f.castOverlay._sstZoneW = width
-            f.castOverlay:SetWidth(width)
+        if castOverlay._sstZoneW ~= width then
+            castOverlay._sstZoneW = width
+            castOverlay:SetWidth(width)
         end
 
         if isSafeStop == nil then
@@ -926,17 +1001,19 @@ local function UpdateCastZoneVisual(castWindow, isSafeStop)
         local zoneG = zoneColor.g or (isSafeStop and 0.78 or 0)
         local zoneB = zoneColor.b or (isSafeStop and 0.25 or 0)
         local zoneA = zoneColor.a ~= nil and zoneColor.a or 0.4
-        if f.castOverlay._sstZoneR ~= zoneR or f.castOverlay._sstZoneG ~= zoneG
-            or f.castOverlay._sstZoneB ~= zoneB or f.castOverlay._sstZoneA ~= zoneA then
-            f.castOverlay._sstZoneR, f.castOverlay._sstZoneG = zoneR, zoneG
-            f.castOverlay._sstZoneB, f.castOverlay._sstZoneA = zoneB, zoneA
-            f.castOverlay:SetColorTexture(zoneR, zoneG, zoneB, zoneA)
+        if castOverlay._sstZoneR ~= zoneR or castOverlay._sstZoneG ~= zoneG
+            or castOverlay._sstZoneB ~= zoneB or castOverlay._sstZoneA ~= zoneA then
+            castOverlay._sstZoneR, castOverlay._sstZoneG = zoneR, zoneG
+            castOverlay._sstZoneB, castOverlay._sstZoneA = zoneB, zoneA
+            castOverlay:SetColorTexture(zoneR, zoneG, zoneB, zoneA)
         end
 
         if f.castThresholdMarker then
             local markerWidth = math.min(3, barWidth)
             local markerLeft = math.max(barWidth - width - (markerWidth * 0.5), 0)
+            ---@type Frame
             local markerAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(f) or f
+            ---@type Texture
             local marker = f.castThresholdMarker
             if marker._sstMarkerLeft ~= markerLeft or marker._sstMarkerW ~= markerWidth or marker._sstMarkerAnchor ~= markerAnchor then
                 marker._sstMarkerLeft = markerLeft
@@ -951,9 +1028,9 @@ local function UpdateCastZoneVisual(castWindow, isSafeStop)
             marker:Show()
         end
     else
-        if f.castOverlay._sstZoneW ~= 0 then
-            f.castOverlay._sstZoneW = 0
-            f.castOverlay:SetWidth(0)
+        if castOverlay._sstZoneW ~= 0 then
+            castOverlay._sstZoneW = 0
+            castOverlay:SetWidth(0)
         end
         if f.castThresholdMarker and f.castThresholdMarker._sstMarkerShown ~= false then
             f.castThresholdMarker._sstMarkerShown = false
@@ -973,7 +1050,7 @@ ns.UpdateCastZoneVisual = UpdateCastZoneVisual
 --  @return (number) g
 --  @return (number) b
 --  @return (number) a
----@param clipSafe boolean?
+---@param clipSafe SSTLuaValue?
 ---@param baseColor SSTColor?
 ---@return number r, number g, number b, number a
 function ns.ResolveHunterCastBarColor(clipSafe, baseColor)
@@ -991,6 +1068,9 @@ function ns.ResolveHunterCastBarColor(clipSafe, baseColor)
     return base.r or 0.35, base.g or 0.65, base.b or 0.95, alpha
 end
 
+---@param spellId SSTLuaValue?
+---@param remainingCastTime number?
+---@param now number?
 local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
     local f = ns.hunterCastBar
     if not f then
@@ -1028,8 +1108,8 @@ local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
     return clipSafe
 end
 
----@param duration number|nil
----@param showVisual boolean|nil
+---@param duration number?
+---@param showVisual boolean?
 local function UpdateHunterCastLatencyVisual(duration, showVisual)
     local f = ns.hunterCastBar
     if not f or not f.latencyOverlay then
@@ -1093,9 +1173,11 @@ local function UpdateHunterCastLatencyVisual(duration, showVisual)
         f.latencyOverlay:SetWidth(width)
     end
     if f.latencyMarker then
+        ---@type Frame
         local markerAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(f) or f
         local markerWidth = math.min(2, barWidth)
         local markerLeft = math.max(barWidth - width - (markerWidth * 0.5), 0)
+        ---@type Texture
         local marker = f.latencyMarker
         if marker._sstMarkerLeft ~= markerLeft or marker._sstMarkerW ~= markerWidth or marker._sstMarkerAnchor ~= markerAnchor then
             marker._sstMarkerLeft = markerLeft
@@ -1131,13 +1213,16 @@ local function UpdateHunterCastBar()
     local castWindow = math.max(GetRangedCastWindow() or 0.5, 0.01)
     -- ns.CAST_WINDOW is a constant defined in Constants.lua
     local elapsedTime
+    ---@type number?
     local duration
     local rangedWindowStart, rangedWindowDuration = GetHunterHiddenCastWindowFromRangedTimer(now)
     local usingStoredHunterCast = false
     local usingLiveHunterCast = false
     local isAutoShotHiddenWindow = false
 
+    ---@type SSTLuaValue?
     local spellId = ns.hunterCastSpellId or ns.currentCastSpellId
+    ---@type number?
     local startTime = nil
     if type(ns.GetUnitCastingSpellInfo) == "function" then
         local liveSpell, liveSpellName, startTimeMs, endTimeMs = GetLiveHunterCastInfo()
@@ -1172,8 +1257,8 @@ local function UpdateHunterCastBar()
 
     if not startTime and IsStoredHunterCastDisplayStateActive(now) then
         usingStoredHunterCast = true
-        spellId = ns.hunterCastSpellId
-        startTime = ns.hunterCastStartTime
+        spellId = ns.hunterCastSpellId --[[@as SSTLuaValue?]]
+        startTime = ns.hunterCastStartTime --[[@as number?]]
         duration = math.max(ns.hunterCastDuration or castWindow, 0.01)
     end
 
@@ -1234,7 +1319,7 @@ local function UpdateHunterCastBar()
         if f._lastRemTenth ~= remTenth or f._lastCastSpellId ~= spellId then
             f._lastRemTenth = remTenth
             f._lastCastSpellId = spellId
-            local spellName = (type(spellId) == "string" and spellId) or (ns.GetSpellInfo and ns.GetSpellInfo(spellId))
+            local spellName = (type(spellId) == "string" and spellId) or (ns.GetSpellInfo and ns.GetSpellInfo(spellId --[[@as number|string]]))
                 or "Cast"
             SetBarLabelText(f, string.format("%s %.1f", spellName or "Cast", remainingTime), true)
         end
@@ -1268,6 +1353,8 @@ end
 -- ============================================================
 -- Bar position save/restore
 -- ============================================================
+---@param slot string
+---@param frame Frame?
 local function SavePosition(slot, frame)
     if not frame then return end
     local point, _, relativePoint, x, y = frame:GetPoint()
@@ -1306,6 +1393,8 @@ local function SavePosition(slot, frame)
     end
 end
 
+---@param slot string
+---@param frame Frame?
 local function RestorePosition(slot, frame)
     if not frame then return end
     local positions = SuperSwingTimerDB and SuperSwingTimerDB.positions
@@ -1402,6 +1491,7 @@ local function HideAllDragOverlays()
 end
 ns.HideAllDragOverlays = HideAllDragOverlays
 
+---@param fn fun(bar: Frame)
 local function ForEachSwingBar(fn)
     if ns.mhBar then fn(ns.mhBar) end
     if ns.ohBar then fn(ns.ohBar) end
@@ -1451,7 +1541,8 @@ function ns.ApplyLockBars()
             -- EnableMouse(true) resets per-button click state; re-apply
             -- right-click passthrough so right-click always passes through
             -- to the game world for normal camera rotation.
-            pcall(bar.SetMouseClickEnabled, bar, "RightButton", false)
+            local setMouseClickEnabled = bar.SetMouseClickEnabled --[[@as fun(self: Frame, button: string, enabled: boolean)]]
+            pcall(setMouseClickEnabled, bar, "RightButton", false)
         end
     end)
     -- Group drag surfaces follow move mode and their own per-group locks.
@@ -1476,7 +1567,10 @@ end
 -- Right-click is not handled here — SetMouseClickEnabled in
 -- ApplyLockBars makes it pass through to the game world.
 -- ============================================================
+---@param frame Frame
+---@param slot string
 local function AttachDrag(frame, slot)
+    ---@param self Frame
     local function StartDrag(self)
         if ns.AreBarsLocked() or self.isMoving then return end
         if type(GetCursorPosition) ~= "function" then return end
@@ -1490,6 +1584,7 @@ local function AttachDrag(frame, slot)
         self.dragData = { cursorX = cursorX / scale, cursorY = cursorY / scale }
     end
 
+    ---@param self Frame
     local function StopDrag(self)
         if not self.isMoving then return end
         self.isMoving = false
@@ -1500,6 +1595,7 @@ local function AttachDrag(frame, slot)
     -- OnUpdate: tracks cursor deltas and repositions frame during drag
     frame:HookScript("OnUpdate", function (self, elapsed)
         if self.isMoving and self.dragData then
+            ---@type (fun(button?: string):boolean)?
             local isMouseDown = rawget(_G, "IsMouseButtonDown")
             if isMouseDown and not isMouseDown("LeftButton") then
                 StopDrag(self)
@@ -1554,6 +1650,11 @@ end
 -- ============================================================
 ns.isMoveModeActive = false
 
+---@param frameType string
+---@param name string?
+---@param parent Frame?
+---@param template string?
+---@return SSTBackdropFrame
 local function CreateBackdropFrame(frameType, name, parent, template)
     if BackdropTemplateMixin then
         if template and template ~= "" then
@@ -1565,8 +1666,12 @@ local function CreateBackdropFrame(frameType, name, parent, template)
     return CreateFrame(frameType, name, parent, template)
 end
 
+---@param frame SSTBackdropFrame
+---@param backdropInfo table?
+---@param backgroundColor number[]?
+---@param borderColor number[]?
 local function SetFrameBackdropSafe(frame, backdropInfo, backgroundColor, borderColor)
-    if not frame or not frame.SetBackdrop then
+    if not frame or not backdropInfo or not frame.SetBackdrop then
         return
     end
     frame:SetBackdrop(backdropInfo)
@@ -1578,6 +1683,9 @@ local function SetFrameBackdropSafe(frame, backdropInfo, backgroundColor, border
     end
 end
 
+---@param bar Frame?
+---@param labelText string?
+---@return Frame?
 local function EnsureDragOverlay(bar, labelText)
     if not bar then return nil end
     if bar._dragOverlay then
@@ -1615,6 +1723,7 @@ local function EnsureDragOverlay(bar, labelText)
 end
 
 local moveHUD = nil
+---@return Frame
 local function EnsureMoveHUD()
     if moveHUD then return moveHUD end
     local f = CreateBackdropFrame("Frame", "SuperSwingTimerMoveHUD", UIParent)
@@ -1831,6 +1940,7 @@ local function ShowBars()
     end
 end
 
+---@param bar SSTStatusBar?
 local function ResetBarDisplay(bar)
     if not bar then
         return
@@ -1904,18 +2014,25 @@ ns.HideBars = HideBars
 -- ============================================================
 -- OnUpdate tick for ranged bar
 -- ============================================================
+---@param elapsed number
 local function UpdateRangedBar(elapsed)
     local t = ns.timers and ns.timers.ranged
     local f = ns.rangedBar
     if not f or not t then return end
 
     if ns.channeling and UnitChannelInfo then
-        local channelName, _, _, startTimeMs, endTimeMs = ns.Scrub(UnitChannelInfo("player"))
+        local rawChannelName, _, _, rawStartMs, rawEndMs = ns.Scrub(UnitChannelInfo("player"))
+        ---@type string?
+        local channelName = rawChannelName --[[@as string?]]
+        ---@type number?
+        local startTimeMs = rawStartMs --[[@as number?]]
+        ---@type number?
+        local endTimeMs = rawEndMs --[[@as number?]]
         if not channelName and ns.channelingSpellId and ns.GetSpellInfo then
             channelName = ns.GetSpellInfo(ns.channelingSpellId)
         end
         channelName = channelName or "Channel"
-        if channelName and startTimeMs and endTimeMs and endTimeMs > startTimeMs then
+        if startTimeMs and endTimeMs and endTimeMs > startTimeMs then
             f._sstResetDone = false
             local channelNow = ns.GetAlignedTime()
             local channelDuration = (endTimeMs - startTimeMs) / 1000
@@ -1925,7 +2042,7 @@ local function UpdateRangedBar(elapsed)
             local remainingChannel = channelDuration - elapsedChannel
             if remainingChannel < 0 then remainingChannel = 0 end
 
-            f.castOverlay:SetWidth(0)
+            if f.castOverlay then f.castOverlay:SetWidth(0) end
             if f.castThresholdMarker then
                 f.castThresholdMarker:Hide()
             end
@@ -2018,6 +2135,8 @@ end
 -- ============================================================
 -- OnUpdate tick for melee bars
 -- ============================================================
+---@param slot string
+---@param frame SSTStatusBar
 local function UpdateMeleeBar(slot, frame)
     local t = ns.timers[slot]
     if not frame then return end
@@ -2054,8 +2173,9 @@ local function UpdateMeleeBar(slot, frame)
             -- the bar instead of pretending the number means something
             -- (SwedgeTimer enemy_swing parity).
             local enemyName = ns.enemyTargetName
-            if (ns.IsSecretValue and ns.IsSecretValue(enemyName))
-                or (type(enemyName) == "string" and enemyName ~= "") then
+            if not ns.CanAccessValue(enemyName) or ns.IsSecretValue(enemyName) then
+                SetBarLabelText(frame, enemyName, true)
+            elseif type(enemyName) == "string" and enemyName ~= "" then
                 SetBarLabelText(frame, enemyName, true)
             else
                 SetBarLabelText(frame, "Enemy", true)
@@ -2225,6 +2345,7 @@ function ns.ApplyBarSize(width, height)
 
     ns.BAR_WIDTH = scaledWidth
     ns.BAR_HEIGHT = scaledHeight
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db then
         db.barWidth = width
@@ -2315,6 +2436,7 @@ function ns.ApplyBarBorderSize(borderSize)
     local scaledBorder = ns.Scale(borderSize)
 
     ForEachAllBar(function(bar)
+        ---@type table<string, Texture>?
         local borderTextures = bar and bar.borderTextures or nil
         if borderTextures then
             local showBorder = borderSize > 0
@@ -2346,7 +2468,7 @@ function ns.ApplyBarBorderSize(borderSize)
     end
 end
 
----@param texturePath string?
+---@param texturePath (string|number)?
 ---@param layer string?
 function ns.ApplyBarTexture(texturePath, layer)
     if not texturePath or texturePath == "" then
@@ -2386,7 +2508,7 @@ function ns.ApplyBarTexture(texturePath, layer)
     end
 end
 
----@param texturePath string?
+---@param texturePath (string|number)?
 ---@param layer string?
 function ns.ApplyRangedBarTexture(texturePath, layer)
     if not texturePath or texturePath == "" then
@@ -2516,6 +2638,7 @@ function ns.ApplyBarBorderColor(color)
 
     SuperSwingTimerDB.barBorderColor = { r = r, g = g, b = b, a = alpha }
     ForEachAllBar(function(bar)
+        ---@type table<string, Texture>?
         local borderTextures = bar and bar.borderTextures or nil
         if borderTextures then
             for _, texture in pairs(borderTextures) do
@@ -2530,7 +2653,7 @@ function ns.ApplyBarBorderColor(color)
     end
 end
 
----@param texturePath string?
+---@param texturePath (string|number)?
 ---@param width number?
 ---@param height number?
 ---@param layer string?
@@ -2602,6 +2725,8 @@ end
 ns.swingFlash = {}
 local SWING_FLASH_BASE_DURATION = 0.15
 
+---@param slot string
+---@return Frame?
 local function GetSwingFlashBar(slot)
     if slot == "mh" then return ns.mhBar end
     if slot == "oh" then return ns.ohBar end
@@ -2613,11 +2738,13 @@ end
 -- Dedicated full-bar ADD overlay (v0.4.0). The old implementation tinted
 -- the 2px spark texture, which sits at the far edge at landing and was
 -- effectively invisible. The overlay covers the whole bar and fades out.
+---@param bar Frame?
+---@return Texture?
 local function GetSwingFlashTexture(bar)
     if not bar then return nil end
     if bar.swingFlashTexture then return bar.swingFlashTexture end
     local tex = bar:CreateTexture(nil, "OVERLAY", nil, 7)
-    tex:SetAllPoints(true)
+    tex:SetAllPoints(bar)
     tex:SetBlendMode("ADD")
     tex:SetColorTexture(1, 1, 1, 0)
     tex:Hide()
@@ -2625,6 +2752,8 @@ local function GetSwingFlashTexture(bar)
     return tex
 end
 
+---@param slot string
+---@return { remaining: number, duration: number }
 local function EnsureSwingFlashSlot(slot)
     if not ns.swingFlash[slot] then
         ns.swingFlash[slot] = { remaining = 0.0, duration = SWING_FLASH_BASE_DURATION }
@@ -2632,6 +2761,7 @@ local function EnsureSwingFlashSlot(slot)
     return ns.swingFlash[slot]
 end
 
+---@return number
 local function GetSwingFlashDuration()
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     local value = db and ns.SafeNumber and ns.SafeNumber(db.swingFlashDuration) or nil
@@ -2641,6 +2771,7 @@ local function GetSwingFlashDuration()
     return value
 end
 
+---@param slot string
 local function TriggerSwingLandingFlash(slot)
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     if db and db.showSwingFlash == false then return end
@@ -2650,6 +2781,7 @@ local function TriggerSwingLandingFlash(slot)
 end
 ns.TriggerSwingLandingFlash = TriggerSwingLandingFlash
 
+---@param elapsed number?
 local function UpdateSwingFlash(elapsed)
     for slot, state in pairs(ns.swingFlash) do
         if state.remaining > 0 then
@@ -2685,6 +2817,8 @@ end
 
 local BAR_ENTRY_FADE_SLOTS = { "mh", "oh", "ranged", "enemy" }
 
+---@param slot string
+---@return Frame?
 local function GetBarForFadeSlot(slot)
     if slot == "mh" then return ns.mhBar
     elseif slot == "oh" then return ns.ohBar
@@ -2694,6 +2828,7 @@ local function GetBarForFadeSlot(slot)
     return nil
 end
 
+---@param elapsed number?
 local function UpdateBarEntryFades(elapsed)
     local db = SuperSwingTimerDB or ns.DB_DEFAULTS
     if db and db.showBarEntryFade == false then return end
@@ -2757,6 +2892,7 @@ local function RenderSwingFlash()
 end
 
 -- GCD ticker bar: thin bar above MH showing 1.5s GCD remaining
+---@return Frame
 local function CreateGcdTickerBar()
     if ns.gcdTickerBar then return ns.gcdTickerBar end
     local f = CreateFrame("StatusBar", "SuperSwingTimerGcdTicker", UIParent)
@@ -2783,6 +2919,7 @@ local function CreateGcdTickerBar()
     return f
 end
 
+---@param elapsed number?
 local function UpdateGcdTicker(elapsed)
     -- Expire the GCD-active flag before any visibility early-return below.
     -- ns.HasActiveTimers keys the update loop on ns.gcdActive, so if the flag is
@@ -2970,6 +3107,7 @@ function ns.ApplyWeaveMarkerLayer(layer)
     if not layer or layer == "" then
         layer = ns.DB_DEFAULTS.weaveMarkerLayer
     end
+    ---@cast layer SSTDrawLayer
     SuperSwingTimerDB.weaveMarkerLayer = layer
     for _, texture in ipairs({ ns.weaveTriangleTop, ns.weaveTriangleBottom }) do
         if texture and texture.SetDrawLayer then
@@ -3004,7 +3142,7 @@ function ns.ApplyWeaveMarkerLayer(layer)
     end
 end
 
----@param texturePath string?
+---@param texturePath (string|number)?
 ---@param width number?
 ---@param height number?
 ---@param layer string?
@@ -3017,6 +3155,7 @@ function ns.ApplyWeaveSparkSettings(texturePath, width, height, layer, alpha)
     if not layer or layer == "" then
         layer = ns.GetWeaveSparkLayer()
     end
+    ---@cast layer SSTDrawLayer
     width = tonumber(width) or ns.DB_DEFAULTS.weaveSparkWidth
     height = tonumber(height) or ns.DB_DEFAULTS.weaveSparkHeight
     alpha = tonumber(alpha)
@@ -3053,6 +3192,7 @@ function ns.ApplyWeaveSparkTextureLayer(layer)
     if not layer or layer == "" then
         layer = ns.DB_DEFAULTS.weaveSparkTextureLayer
     end
+    ---@cast layer SSTDrawLayer
     SuperSwingTimerDB.weaveSparkTextureLayer = layer
     if ns.weaveSpark then
         ns.weaveSpark:SetDrawLayer(layer, 5) -- high sublayer so spark renders above bar fill
@@ -3074,8 +3214,8 @@ function ns.ApplyWeaveSparkAlpha(alpha)
     end
 end
 
----@param topTexture string?
----@param bottomTexture string?
+---@param topTexture (string|number)?
+---@param bottomTexture (string|number)?
 ---@param size number?
 ---@param gap number?
 ---@param layer string?
@@ -3091,6 +3231,7 @@ function ns.ApplyWeaveTriangleSettings(topTexture, bottomTexture, size, gap, lay
     if not layer or layer == "" then
         layer = ns.GetWeaveTriangleLayer()
     end
+    ---@cast layer SSTDrawLayer
     size = tonumber(size) or ns.DB_DEFAULTS.weaveTriangleSize
     gap = tonumber(gap) or ns.DB_DEFAULTS.weaveTriangleGap
     alpha = tonumber(alpha)
@@ -3380,37 +3521,48 @@ function ns.ApplyVisibility()
 end
 
 function ns.ApplyBarColors()
+    ---@type table<string, SSTColor>?
     local colors = SuperSwingTimerDB and SuperSwingTimerDB.colors
     if not colors then return end
 
+    ---@type SSTColor?
     local enemyColor = ns.GetBarColor and ns.GetBarColor("enemy") or colors.enemy
     if ns.enemyBar and enemyColor then
+        ---@type SSTColor
         local c = enemyColor
         ns.enemyBar:SetStatusBarColor(c.r, c.g, c.b, c.a or 1)
         ns.enemyBarBaseColor = { r = c.r, g = c.g, b = c.b, a = c.a or 1 }
     end
+    ---@type SSTColor?
     local mhColor = ns.GetBarColor and ns.GetBarColor("mh") or colors.mh
     if ns.mhBar and mhColor then
+        ---@type SSTColor
         local c = mhColor
         ns.mhBar:SetStatusBarColor(c.r, c.g, c.b, c.a or 1)
         ns.mhBarBaseColor = { r = c.r, g = c.g, b = c.b, a = c.a or 1 }
     end
+    ---@type SSTColor?
     local ohColor = ns.GetBarColor and ns.GetBarColor("oh") or colors.oh
     if ns.ohBar and ohColor then
+        ---@type SSTColor
         local c = ohColor
         ns.ohBar:SetStatusBarColor(c.r, c.g, c.b, c.a or 1)
         ns.ohBarBaseColor = { r = c.r, g = c.g, b = c.b, a = c.a or 1 }
     end
+    ---@type SSTColor?
     local rangedColor = ns.GetBarColor and ns.GetBarColor("ranged") or colors.ranged
     if rangedColor then
+        ---@type SSTColor
         local c = rangedColor
         ns.rangedBarBaseColor = { r = c.r, g = c.g, b = c.b, a = c.a or 1 }
         if ns.rangedBar then
             ns.rangedBar:SetStatusBarColor(c.r, c.g, c.b, c.a or 1)
         end
     end
+    ---@type SSTColor?
     local hunterCastBarColor = ns.GetBarColor and ns.GetBarColor("hunterCastBar") or colors.hunterCastBar
     if ns.hunterCastBar and hunterCastBarColor then
+        ---@type SSTColor
         local c = hunterCastBarColor
         if c.r and c.g and c.b then
             ns.hunterCastBar:SetStatusBarColor(c.r, c.g, c.b, c.a or 1)
@@ -3516,6 +3668,10 @@ end
 local HOOK_QUARANTINE_THROWS = 25
 local hookFailures = {}
 
+---@param hook fun(elapsed: number?)
+---@param elapsed number?
+---@param onTimed boolean?
+---@param hookIndex number
 local function RunHookGuarded(hook, elapsed, onTimed, hookIndex)
     local record = hookFailures[hook]
     if record and record.quarantined then
@@ -3572,6 +3728,7 @@ local function RunHookGuarded(hook, elapsed, onTimed, hookIndex)
     hookFailures[hook] = record
     record.count = record.count + 1
     record.lastError = err
+    ---@type string?
     local hookName = ns.OnUpdateHookNames and ns.OnUpdateHookNames[hook] or nil
     if ns.Diag and ns.Diag.RecordHookFailure then
         pcall(ns.Diag.RecordHookFailure, hookName, err)
@@ -3610,6 +3767,7 @@ function ns.OnUpdate(elapsed)
     local hooks = ns.OnUpdateHooks
     local n = #hooks
     local diag = ns.Diag
+    ---@type boolean?
     local profiling = diag and diag.profile and diag.profile.active
         and debugprofilestart and debugprofilestop
     for i = 1, n do
@@ -3630,6 +3788,7 @@ end
 --  originally the body of ns.OnUpdate before the hook system.
 --  @param elapsed (number) Time since last frame in seconds
 --  @local
+---@param elapsed number
 local function CoreRenderHook(elapsed)
     if ns.isMoveModeActive and (SuperSwingTimerDB and SuperSwingTimerDB.lockBars == true) then
         if ns.StopMoveMode then

@@ -4,6 +4,21 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.4.6 - 2026-12-25
+
+### Changed
+
+- **Migration split (`SuperSwingTimer_Migrations.lua`).** DB migration pipeline moved out of `SuperSwingTimer.lua` into its own file (`ns.DB_CURRENT_VERSION = 76`, `ns.MigrateDB`). TOC and headless harness load it between Config and main. Schema remains `v76` and migrations remain seed-if-unset only.
+- **Strict typing pass (`wowlua_ls`).** Annotated public and local surfaces across shipped addon files (including `@class` state tables, status-bar/aura/icon classes, rawget aliases, secret guards, and tuple returns); resolved type coverage reached **99.7%** on shipped files, with no errors or strict warnings beyond the known baseline `unused-function` notices, without new suppressions or `any` additions. Runtime behavior unchanged; headless suite **341/341**.
+
+### Fixed
+
+- **Defensive nil/secret guards exposed by the typing pass.** Guarded the power-bar value cache with `ns.CanAccessValue`, added nil guards for optional aura names, trap/hook spell tokens, and utility-icon spell IDs, guarded optional texture/glow edges in the Druid Shred cue, collapsed the Hunter missing-aspect combat check to one secret-safe `UnitAffectingCombat` probe, anchored bar/flash textures with explicit `SetAllPoints(parent)`, and made `GetTextureDisplayText` always return a string for numeric texture IDs; valid-path behavior is unchanged, while these paths no longer risk runtime Lua errors/glitches.
+
+### Notes
+
+- DB schema unchanged at `v76`. Version bump only: `.toc`, TOC fallback in `GetDisplayVersion`, README, MEMORY, WIRING, AGENTS, workshop, and docs.
+
 ## v0.4.5 - 2026-12-23
 
 ### Added

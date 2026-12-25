@@ -1,15 +1,17 @@
 ---@diagnostic disable: undefined-field
 local _, ns = ...
 
-local CreateFrame = rawget(_G, "CreateFrame")
-local UIParent = rawget(_G, "UIParent")
-local ColorPickerFrame = rawget(_G, "ColorPickerFrame")
-local GameTooltip = rawget(_G, "GameTooltip")
-local C_Timer = rawget(_G, "C_Timer")
-local BackdropTemplateMixin = rawget(_G, "BackdropTemplateMixin")
-local rawStrtrim = rawget(_G, "strtrim")
-local rawUnitClass = rawget(_G, "UnitClass")
+local CreateFrame = CreateFrame
+local UIParent = UIParent
+local ColorPickerFrame = ColorPickerFrame
+local GameTooltip = GameTooltip
+local C_Timer = C_Timer
+local BackdropTemplateMixin = BackdropTemplateMixin
+local rawStrtrim = strtrim
+local rawUnitClass = UnitClass
 
+---@param text SSTLuaValue?
+---@return string
 local function SafeTrim(text)
     local s = tostring(text or "")
     if type(rawStrtrim) == "function" then
@@ -137,19 +139,25 @@ local testTimer
 -- ============================================================
 -- Low-level frame & DB helpers
 -- ============================================================
+---@return string
 local function GetFontPath()
     if ns.GetDefaultFont then
         local font = ns.GetDefaultFont()
         if font then return font end
     end
-    return rawget(_G, "STANDARD_TEXT_FONT") or "Fonts\\FRIZQT__.TTF"
+    return (rawget(_G, "STANDARD_TEXT_FONT") --[[@as string?]]) or "Fonts\\FRIZQT__.TTF"
 end
 
+---@param fs (FontString|EditBox)?
+---@param size number?
+---@param flags string?
 local function ApplyFont(fs, size, flags)
     if not fs or not fs.SetFont then return end
     fs:SetFont(GetFontPath(), size or 12, flags or "")
 end
 
+---@param template string?
+---@return string?
 local function GetOptionalBackdropTemplate(template)
     if template and template ~= "" then
         return template
@@ -160,10 +168,18 @@ local function GetOptionalBackdropTemplate(template)
     return "BackdropTemplate"
 end
 
+---@param frameType string
+---@param name string?
+---@param parent table?
+---@param template string?
+---@return Frame
 local function CreateOptionalBackdropFrame(frameType, name, parent, template)
     return CreateFrame(frameType, name, parent, GetOptionalBackdropTemplate(template))
 end
 
+---@param frame Frame?
+---@param bgColor number[]?
+---@param borderColor number[]?
 local function PaintFlatBox(frame, bgColor, borderColor)
     if not frame then return end
     if frame.SetBackdrop then
@@ -195,19 +211,25 @@ local function PaintFlatBox(frame, bgColor, borderColor)
     end
 end
 
+---@return SSTSavedDB
 local function EnsureDB()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if type(db) ~= "table" then
         db = {}
         _G.SuperSwingTimerDB = db
     end
+    ---@cast db SSTSavedDB
     if type(db.colors) ~= "table" then
         db.colors = {}
     end
     return db
 end
 
+---@param key string
+---@return SSTLuaValue?
 local function GetDBVal(key)
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if db and db[key] ~= nil then
         return db[key]
@@ -215,23 +237,34 @@ local function GetDBVal(key)
     return ns.DB_DEFAULTS and ns.DB_DEFAULTS[key]
 end
 
+---@param key string
+---@param val SSTLuaValue
+---@return SSTLuaValue
 local function SetDBVal(key, val)
     local db = EnsureDB()
     db[key] = val
     return val
 end
 
+---@param value SSTLuaValue
+---@return SSTLuaValue
 local function DeepCopyTable(value)
     if type(value) ~= "table" then
         return value
     end
+    ---@cast value table<SSTLuaValue, SSTLuaValue>
     local copy = {}
     for k, v in pairs(value) do
-        copy[DeepCopyTable(k)] = DeepCopyTable(v)
+        local newKey = DeepCopyTable(k)
+        ---@cast newKey string|number|boolean|table
+        copy[newKey] = DeepCopyTable(v)
     end
     return copy
 end
 
+---@param color SSTColor?
+---@param fallback SSTColor?
+---@return SSTColor
 local function CopyColor(color, fallback)
     local src = color or fallback or { r = 1, g = 1, b = 1, a = 1 }
     return {
@@ -242,6 +275,8 @@ local function CopyColor(color, fallback)
     }
 end
 
+---@param colorKey string?
+---@return boolean
 local function UsesClassColorToggle(colorKey)
     for _, key in ipairs(BAR_COLOR_KEYS) do
         if key == colorKey then return true end
@@ -250,34 +285,41 @@ local function UsesClassColorToggle(colorKey)
 end
 
 local function SavePreClassColorState()
+    ---@type SSTSavedDB
     local db = EnsureDB()
     if not db then return end
     db._preClassColors = {}
-    local colors = (db and db.colors) or {}
+    local colors = db.colors or {}
     local defaultsColors = (ns and ns.DB_DEFAULTS and ns.DB_DEFAULTS.colors) or {}
+    local savedColors = {}
+    db._preClassColors = savedColors
     for _, key in ipairs(BAR_COLOR_KEYS) do
-        if db._preClassColors then
-            db._preClassColors[key] = CopyColor(colors[key], defaultsColors[key])
-        end
+        savedColors[key] = CopyColor(colors[key], defaultsColors[key])
     end
 end
 
 local function RestoreColorsAfterClassToggleDisabled()
+    ---@type SSTSavedDB
     local db = EnsureDB()
     local saved = db._preClassColors
+    local colors = db.colors or {}
+    db.colors = colors
     if type(saved) == "table" then
         for _, key in ipairs(BAR_COLOR_KEYS) do
             if saved[key] then
-                db.colors[key] = CopyColor(saved[key], ns.DB_DEFAULTS.colors[key])
+                colors[key] = CopyColor(saved[key], ns.DB_DEFAULTS.colors[key])
             end
         end
     else
         for _, key in ipairs(BAR_COLOR_KEYS) do
-            db.colors[key] = CopyColor(nil, ns.DB_DEFAULTS.colors[key])
+            colors[key] = CopyColor(nil, ns.DB_DEFAULTS.colors[key])
         end
     end
 end
 
+---@param step number?
+---@param value SSTLuaValue?
+---@return string
 local function FormatSliderValue(step, value)
     local n = tonumber(value) or 0
     if step and step < 1 then
@@ -286,6 +328,11 @@ local function FormatSliderValue(step, value)
     return tostring(math.floor(n + 0.5))
 end
 
+---@param text SSTLuaValue?
+---@param minVal number
+---@param maxVal number
+---@param step number
+---@return number?
 local function NormalizeSliderValue(text, minVal, maxVal, step)
     local value = tonumber(text)
     if not value then return nil end
@@ -297,6 +344,9 @@ local function NormalizeSliderValue(text, minVal, maxVal, step)
     return value
 end
 
+---@param frame Frame?
+---@param title string?
+---@param text string?
 local function AddControlTooltip(frame, title, text)
     if not frame or not GameTooltip or not frame.HookScript then return end
     frame:HookScript("OnEnter", function(self)
@@ -312,10 +362,14 @@ local function AddControlTooltip(frame, title, text)
     end)
 end
 
+---@param scrollFrame table?
+---@param step number?
 local function EnableScrollFrameMouseWheel(scrollFrame, step)
     if not scrollFrame or not scrollFrame.EnableMouseWheel then return end
     scrollFrame:EnableMouseWheel(true)
-    scrollFrame:SetScript("OnMouseWheel", function(self, delta)
+    ---@param self Frame
+    ---@param delta number
+    local function OnScrollMouseWheel(self, delta)
         if not self.GetVerticalScroll or not self.SetVerticalScroll then return end
         local cur = self:GetVerticalScroll() or 0
         local maxScroll = 0
@@ -326,9 +380,11 @@ local function EnableScrollFrameMouseWheel(scrollFrame, step)
         if nextVal < 0 then nextVal = 0 end
         if nextVal > maxScroll then nextVal = maxScroll end
         self:SetVerticalScroll(nextVal)
-    end)
+    end
+    scrollFrame:SetScript("OnMouseWheel", OnScrollMouseWheel)
 end
 
+---@return string
 local function GetClientLabelText()
     if ns.Diag and ns.Diag.GetClientDisplayLabel then
         return ns.Diag.GetClientDisplayLabel()
@@ -340,6 +396,7 @@ local function GetClientLabelText()
     return "Classic Era"
 end
 
+---@return string
 local function GetPlayerClassToken()
     if ns.playerClass and ns.playerClass ~= "" then
         return ns.playerClass
@@ -367,6 +424,8 @@ local CLASS_ICON_TEXTURE = {
     WARLOCK = "Interface\\Icons\\classicon_warlock",
 }
 
+---@param classToken string?
+---@return string|number?
 local function GetClassIconTexture(classToken)
     if type(classToken) ~= "string" then
         return nil
@@ -380,17 +439,20 @@ end
 --- paints its placeholder swatch instead of a wrong fallback icon. Every
 --- read is pcall'd and secret-checked via ns.IsSecretValue. Lives here in
 --- Config only — the HUD engine file is not touched.
---- @param entry (table) {kind, spellId/spellIDs, altSpellIds, items, itemsByClass, invSlot}
---- @return (string|number|nil)
+---@param entry table?
+---@return string|number?
 local function ResolveDashboardSlotIcon(entry)
     if type(entry) ~= "table" then
         return nil
     end
+    ---@param v SSTLuaValue?
+    ---@return boolean
     local function isSecret(v)
         return ns.IsSecretValue and ns.IsSecretValue(v) == true
     end
     if entry.kind == "item" then
         if type(entry.invSlot) == "number" then
+            ---@type (fun(unit: string, slot: number):(string|number)?)?
             local texFn = rawget(_G, "GetInventoryItemTexture")
             if type(texFn) == "function" then
                 local ok, tex = pcall(texFn, "player", entry.invSlot)
@@ -400,15 +462,19 @@ local function ResolveDashboardSlotIcon(entry)
             end
             return entry.invSlot == 14 and 133448 or 133450
         end
+        ---@type table<SSTLuaValue, SSTLuaValue>?
         local itemsByClass = type(entry.itemsByClass) == "table" and entry.itemsByClass or nil
         local classKey = type(ns.playerClass) == "string" and ns.playerClass or nil
+        ---@type table<SSTLuaValue, SSTLuaValue>?
         local itemIds = entry.items or (itemsByClass and classKey and itemsByClass[classKey] or nil)
         if type(itemIds) == "table" then
             -- Per-client API diff + Blizzard UI source: the bare global
             -- GetItemIcon(itemID) exists on NO client; C_Item.GetItemIconByID
             -- is the documented callable on Era/TBC/Titanforge/Forever. The
             -- legacy global is kept only as a last-resort fallback.
+            ---@type table?
             local cItem = rawget(_G, "C_Item")
+            ---@type (fun(itemID: number):(string|number)?)?
             local getIconByID = (type(cItem) == "table" and type(cItem.GetItemIconByID) == "function")
                 and cItem.GetItemIconByID or rawget(_G, "GetItemIcon")
             local family
@@ -419,6 +485,7 @@ local function ResolveDashboardSlotIcon(entry)
             end
             local ladder = (family and type(itemIds[family]) == "table") and itemIds[family] or nil
             local candidates = ladder or itemIds
+            ---@cast candidates table<number, SSTLuaValue>
             for i = 1, #candidates do
                 local candidate = candidates[i]
                 if type(candidate) == "number" and type(getIconByID) == "function" then
@@ -431,19 +498,25 @@ local function ResolveDashboardSlotIcon(entry)
         end
         return nil
     end
+    ---@param query number|string?
+    ---@return string|number?
     local function tryIcon(query)
         if query == nil or query == "" then
             return nil
         end
+        ---@type table?
         local cSpell = rawget(_G, "C_Spell")
         if type(cSpell) == "table" and type(cSpell.GetSpellTexture) == "function" then
+            ---@type boolean, (string|number)?
             local ok, tex = pcall(cSpell.GetSpellTexture, query)
             if ok and tex ~= nil and not isSecret(tex) then
                 return tex
             end
         end
+        ---@type (fun(spell: number|string):string?, string?, number?, number?, number?, number?, number?)?
         local gsi = rawget(_G, "GetSpellInfo")
         if type(gsi) == "function" then
+            ---@type boolean, string?, string?, number?
             local ok, _, _, icon = pcall(gsi, query)
             if ok and icon ~= nil and not isSecret(icon) then
                 return icon
@@ -451,6 +524,7 @@ local function ResolveDashboardSlotIcon(entry)
         end
         return nil
     end
+    ---@type string|number?
     local icon = tryIcon(entry.spellId or entry.spellID or entry.previewSpellId or entry.knownSpellId)
     if icon == nil and type(entry.spellIDs) == "table" then
         -- Backwards (highest rank first), matching
@@ -466,7 +540,9 @@ local function ResolveDashboardSlotIcon(entry)
         end
     end
     if icon == nil and type(entry.altSpellIds) == "table" then
-        for altId in pairs(entry.altSpellIds) do
+        ---@type table<number, boolean>
+        local altSpellIds = entry.altSpellIds
+        for altId in pairs(altSpellIds) do
             icon = tryIcon(altId)
             if icon ~= nil then
                 break
@@ -477,8 +553,10 @@ local function ResolveDashboardSlotIcon(entry)
 end
 
 local function CloseBlizzardSettingsFrames()
+    ---@type (fun(frame: table):nil)?
     local hideUI = rawget(_G, "HideUIPanel")
     for _, globalName in ipairs({ "SettingsPanel", "InterfaceOptionsFrame" }) do
+        ---@type table?
         local f = rawget(_G, globalName)
         if f then
             if hideUI then pcall(hideUI, f) end
@@ -487,6 +565,7 @@ local function CloseBlizzardSettingsFrames()
     end
 end
 
+---@param classToken string?
 local function RefreshClassBuffIcons(classToken)
     if classToken == "HUNTER" and ns.UpdateHunterBuffIcons then
         ns.UpdateHunterBuffIcons(0)
@@ -661,6 +740,7 @@ local function StopBarTestPreview()
     HideBarPreview()
 end
 
+---@param duration number?
 local function StartBarTestPreview(duration)
     duration = tonumber(duration) or 20
     local now = ns.GetAlignedTime and ns.GetAlignedTime() or 0
@@ -695,6 +775,7 @@ ns.StartBarTestPreview = StartBarTestPreview
 -- ============================================================
 -- Color Picker Helper (Modern + Legacy Compatibility)
 -- ============================================================
+---@param options table?
 local function OpenColorPicker(options)
     if not options or not options.getColor or not options.applyColor then return end
     if not ColorPickerFrame then return end
@@ -702,6 +783,10 @@ local function OpenColorPicker(options)
     local c = options.getColor() or { r = 1, g = 1, b = 1, a = 1 }
     local allowAlpha = options.allowAlpha == true
 
+    ---@param r number?
+    ---@param g number?
+    ---@param b number?
+    ---@param a SSTLuaValue?
     local function Commit(r, g, b, a)
         a = tonumber(a)
         if not allowAlpha then
@@ -723,6 +808,7 @@ local function OpenColorPicker(options)
         hasOpacity = allowAlpha,
         opacity = allowAlpha and (1 - (c.a or 1)) or nil,
         swatchFunc = function()
+            ---@type number, number, number
             local r, g, b = ColorPickerFrame:GetColorRGB()
             local a = allowAlpha
                 and (ColorPickerFrame.GetColorAlpha and ColorPickerFrame:GetColorAlpha() or c.a or 1)
@@ -753,13 +839,15 @@ local function OpenColorPicker(options)
         ColorPickerFrame.previousValues = { r = c.r or 1, g = c.g or 1, b = c.b or 1, a = c.a or 1 }
         ColorPickerFrame.func = info.swatchFunc
         ColorPickerFrame.opacityFunc = info.swatchFunc
-        ColorPickerFrame.cancelFunc = function(prev)
+        ---@param prev SSTLuaValue
+        local function HandleLegacyCancel(prev)
             if type(prev) == "table" then
                 info.cancelFunc(prev)
             else
                 info.cancelFunc(ColorPickerFrame.previousValues)
             end
         end
+        ColorPickerFrame.cancelFunc = HandleLegacyCancel
         if ColorPickerFrame.Show then ColorPickerFrame:Show() end
     end
 end
@@ -767,6 +855,9 @@ end
 -- ============================================================
 -- Texture Library Browser Modal (Obsidian / Cyan Restyle)
 -- ============================================================
+---@param allowedCategories table<string, boolean>?
+---@param allowedUsages table<string, boolean>?
+---@return table[]
 local function GetTextureBrowserEntries(allowedCategories, allowedUsages)
     local library = (ns.TEXTURE_LIBRARY) or (ns.BuildTextureLibrary and ns.BuildTextureLibrary()) or {}
     local entries = {}
@@ -786,6 +877,7 @@ local function GetTextureBrowserEntries(allowedCategories, allowedUsages)
     return entries
 end
 
+---@param frame Frame?
 local function PopulateTextureBrowser(frame)
     if not frame or not frame.scrollChild then return end
     local searchTerm = SafeTrim(frame.searchBox and frame.searchBox:GetText() or ""):lower()
@@ -805,6 +897,7 @@ local function PopulateTextureBrowser(frame)
     frame.rowPool = frame.rowPool or {}
     local y = 0
     for i, entry in ipairs(filtered) do
+        ---@type Frame?
         local btn = frame.rowPool[i]
         if not btn then
             btn = CreateOptionalBackdropFrame("Button", nil, frame.scrollChild)
@@ -871,6 +964,7 @@ local function PopulateTextureBrowser(frame)
     end
 end
 
+---@return Frame
 local function CreateTextureBrowserFrame()
     if textureBrowserFrame then return textureBrowserFrame end
     local f = CreateOptionalBackdropFrame("Frame", "SuperSwingTimerTextureBrowser", UIParent)
@@ -925,12 +1019,18 @@ local function CreateTextureBrowserFrame()
     sbPh:SetPoint("LEFT", sb, "LEFT", 2, 0)
     sbPh:SetText("Search textures...")
     sbPh:SetTextColor(unpack(SST_THEME.textMuted))
-    sb:SetScript("OnTextChanged", function(self)
+    ---@param self Frame
+    local function OnSearchChanged(self)
         local txt = self:GetText() or ""
         sbPh:SetShown(txt == "")
         PopulateTextureBrowser(f)
-    end)
-    sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    end
+    ---@param self Frame
+    local function OnSearchEscape(self)
+        self:ClearFocus()
+    end
+    sb:SetScript("OnTextChanged", OnSearchChanged)
+    sb:SetScript("OnEscapePressed", OnSearchEscape)
     f.searchBox = sb
 
     local catBar = CreateFrame("Frame", nil, f)
@@ -952,14 +1052,18 @@ local function CreateTextureBrowserFrame()
         cb.choice = choice.value
         cb:SetScript("OnClick", function()
             f.selectedCategory = choice.value
-            for _, other in ipairs(f.catButtons) do
-                local active = (other.choice == f.selectedCategory)
+            local catButtons = f.catButtons
+            ---@cast catButtons Frame[]
+            for _, other in ipairs(catButtons) do
+                ---@type Frame
+                local otherFrame = other
+                local active = (otherFrame.choice == f.selectedCategory)
                 PaintFlatBox(
-                    other,
+                    otherFrame,
                     active and SST_THEME.bgCardActive or SST_THEME.bgCard,
                     active and SST_THEME.accentLime or SST_THEME.borderSubtle
                 )
-                other.lbl:SetTextColor(unpack(active and SST_THEME.accentLime or SST_THEME.textSecondary))
+                otherFrame.lbl:SetTextColor(unpack(active and SST_THEME.accentLime or SST_THEME.textSecondary))
             end
             PopulateTextureBrowser(f)
         end)
@@ -994,6 +1098,7 @@ local function CreateTextureBrowserFrame()
     return f
 end
 
+---@param options table
 local function OpenTextureBrowser(options)
     local f = CreateTextureBrowserFrame()
     f.titleText:SetText((options.title or "Select Texture"):upper())
@@ -1010,6 +1115,12 @@ end
 -- ============================================================
 -- Dashboard Widget Primitives (Searchable, Flat-Styled)
 -- ============================================================
+---@param row table
+---@param tabId string?
+---@param searchLabel string?
+---@param isAdvanced boolean?
+---@param classReq boolean?
+---@return table
 local function TagRow(row, tabId, searchLabel, isAdvanced, classReq)
     row._tabId = tabId
     row._searchLabel = (searchLabel or ""):lower()
@@ -1018,6 +1129,10 @@ local function TagRow(row, tabId, searchLabel, isAdvanced, classReq)
     return row
 end
 
+---@param parent Frame
+---@param title string
+---@param subtitle string?
+---@return Frame
 local function CreateSectionBanner(parent, title, subtitle)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(42)
@@ -1057,6 +1172,11 @@ local function CreateSectionBanner(parent, title, subtitle)
     return row
 end
 
+---@param parent Frame
+---@param accentColor number[]?
+---@param title string
+---@param body string?
+---@return Frame
 local function CreateNoticeBox(parent, accentColor, title, body)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
@@ -1090,6 +1210,13 @@ local function CreateNoticeBox(parent, accentColor, title, body)
     return row
 end
 
+---@param parent Frame
+---@param title string
+---@param subtitle string?
+---@param buttonLabel string
+---@param accentColor number[]?
+---@param onClick fun(btn: Frame, row: Frame):nil
+---@return Frame
 local function CreateFlatActionCard(parent, title, subtitle, buttonLabel, accentColor, onClick)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(52)
@@ -1140,6 +1267,13 @@ local function CreateFlatActionCard(parent, title, subtitle, buttonLabel, accent
     return row
 end
 
+---@param parent Frame
+---@param label string
+---@param description string?
+---@param getFn fun():boolean|nil
+---@param setFn fun(value: boolean):nil
+---@param tooltipText string?
+---@return Frame
 local function CreatePillToggleCard(parent, label, description, getFn, setFn, tooltipText)
     local hasDesc = type(description) == "string" and description ~= ""
     local rowHeight = hasDesc and 50 or 38
@@ -1216,6 +1350,7 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
         toggleConsumed = true
         toggleConsumedAt = now
         Toggle()
+        ---@type { After: fun(delay: number, callback: fun()):nil }?
         local timers = rawget(_G, "C_Timer")
         if type(timers) == "table" and type(timers.After) == "function" then
             timers.After(0, function() toggleConsumed = false end)
@@ -1247,14 +1382,14 @@ end
 --- SetVertexColor(1,1,1,1) only — SetColorTexture would REPLACE the texture
 --- with a white square (the SwedgeTimer blank-icon bug); unresolved slots
 --- paint the WHITE8X8 placeholder swatch instead.
---- @param parent Frame
---- @param label string
---- @param description string
---- @param getFn function
---- @param setFn function
---- @param tooltipText string
---- @param iconResolver function|nil Returns texture path/FileDataID or nil
---- @return Frame row
+---@param parent Frame
+---@param label string
+---@param description string?
+---@param getFn fun():boolean|nil
+---@param setFn fun(value: boolean):nil
+---@param tooltipText string?
+---@param iconResolver (fun():(string|number)?)?
+---@return Frame
 local function CreateAbilityToggleCard(parent, label, description, getFn, setFn, tooltipText, iconResolver)
     local hasDesc = type(description) == "string" and description ~= ""
     local rowHeight = hasDesc and 50 or 38
@@ -1349,6 +1484,7 @@ local function CreateAbilityToggleCard(parent, label, description, getFn, setFn,
         toggleConsumed = true
         toggleConsumedAt = now
         Toggle()
+        ---@type { After: fun(delay: number, callback: fun()):nil }?
         local timers = rawget(_G, "C_Timer")
         if type(timers) == "table" and type(timers.After) == "function" then
             timers.After(0, function() toggleConsumed = false end)
@@ -1381,7 +1517,15 @@ end
 --- Value-matching over all defaults only succeeds when the user is already
 --- at the default — exactly when the dot/reset are not needed — and collides
 --- whenever two keys share a default value.
+---@param explicitDefault number?
+---@param dbKey string?
+---@param minVal number
+---@param maxVal number
+---@param step number
+---@return number?
 local function ResolveSliderDefaultValue(explicitDefault, dbKey, minVal, maxVal, step)
+    ---@param v SSTLuaValue?
+    ---@return number?
     local function clampToRange(v)
         return NormalizeSliderValue(v, minVal, maxVal, step)
     end
@@ -1397,6 +1541,17 @@ local function ResolveSliderDefaultValue(explicitDefault, dbKey, minVal, maxVal,
     return nil
 end
 
+---@param parent Frame
+---@param label string
+---@param minVal number
+---@param maxVal number
+---@param step number
+---@param getFn fun():SSTLuaValue
+---@param applyFn fun(value: number):nil
+---@param tooltipText string?
+---@param defaultVal number?
+---@param dbKey string?
+---@return Frame
 local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, getFn, applyFn, tooltipText, defaultVal, dbKey)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
@@ -1497,6 +1652,7 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     ApplyFont(valueBox, 11)
     valueBox:SetTextColor(unpack(SST_THEME.accentLime))
 
+    ---@param val SSTLuaValue?
     local function SyncDisplay(val)
         local n = tonumber(val) or minVal
         local txt = FormatSliderValue(step, n)
@@ -1522,6 +1678,7 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         end
     end
 
+    ---@param value SSTLuaValue?
     local function CommitValue(value)
         local parsed = NormalizeSliderValue(value, minVal, maxVal, step)
         if parsed == nil then return end
@@ -1530,39 +1687,62 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         if applyFn then applyFn(parsed) end
     end
 
-    local defaultOnValueChanged = function(_, value)
+    ---@param _ SSTLuaValue
+    ---@param value number
+    local function defaultOnValueChanged(_, value)
         if slider._syncing then return end
         CommitValue(value)
     end
 
     row.sliderWidget = slider
     row.valueBox = valueBox
-    row.formatValue = function(v) return FormatSliderValue(step, v) end
-    row.GetValue = function(self)
+    ---@param v SSTLuaValue?
+    ---@return string
+    local function FormatRowValue(v)
+        return FormatSliderValue(step, v)
+    end
+    row.formatValue = FormatRowValue
+    ---@param self table
+    ---@return number
+    local function GetRowValue(self)
+        ---@type number
         local v = self.sliderWidget:GetValue()
         if v == 0 and type(self._currentVal) == "number" and self._currentVal ~= 0 then
-            return self._currentVal
+            return self._currentVal --[[@as number]]
         end
         return v
     end
+    row.GetValue = GetRowValue
+    ---@param parsed number
     local function setSliderValueGuarded(parsed)
         slider._syncing = true
         local ok, err = pcall(slider.SetValue, slider, parsed)
         slider._syncing = false
         if not ok then error(err, 0) end
     end
-    row.SetValue = function(self, value)
+    ---@param self table
+    ---@param value SSTLuaValue?
+    local function SetRowValue(self, value)
         local parsed = NormalizeSliderValue(value, minVal, maxVal, step) or minVal
         self._currentVal = parsed
         setSliderValueGuarded(parsed)
         SyncDisplay(parsed)
     end
-    row.SetScript = function(self, scriptType, handler)
+    row.SetValue = SetRowValue
+    ---@param self table
+    ---@param scriptType string
+    ---@param handler SSTLuaValue
+    local function SetRowScript(self, scriptType, handler)
         self.sliderWidget:SetScript(scriptType, handler)
     end
-    row.GetScript = function(self, scriptType)
-        return self.sliderWidget:GetScript(scriptType)
+    row.SetScript = SetRowScript
+    ---@param self table
+    ---@param scriptType string
+    ---@return SSTLuaValue?
+    local function GetRowScript(self, scriptType)
+        return self.sliderWidget:GetScript(scriptType) --[[@as SSTLuaValue?]]
     end
+    row.GetScript = GetRowScript
 
     slider:SetScript("OnValueChanged", defaultOnValueChanged)
 
@@ -1574,7 +1754,10 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         slider:EnableMouseWheel(true)
     end
     local prevOnMouseWheel = slider:GetScript("OnMouseWheel")
-    slider:SetScript("OnMouseWheel", function(self, delta, ...)
+    ---@param self Frame
+    ---@param delta SSTLuaValue?
+    ---@param ... SSTLuaValue
+    local function OnSliderMouseWheel(self, delta, ...)
         -- Chain without double-stepping: WoW scripts have no "consumed"
         -- signal, so if a previous handler exists it owns the wheel event
         -- and our stepping must not also apply. (OptionsSliderTemplate
@@ -1584,8 +1767,10 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
             return
         end
         if type(delta) ~= "number" or delta == 0 then return end
+        ---@type (fun():boolean)?
         local shiftFn = rawget(_G, "IsShiftKeyDown")
         local mult = (type(shiftFn) == "function" and shiftFn() == true) and 5 or 1
+        ---@type number
         local cur = row:GetValue()
         local stepped = cur + ((delta > 0) and step or -step) * mult
         local parsed = NormalizeSliderValue(stepped, minVal, maxVal, step)
@@ -1593,10 +1778,12 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
             row:SetValue(parsed)
             CommitValue(parsed)
         end
-    end)
+    end
+    slider:SetScript("OnMouseWheel", OnSliderMouseWheel)
     -- Right-click resets the slider to its resolved DB default. Track and
     -- fill are mouse-disabled above, so presses on them reach the slider
     -- handler here instead of being captured by a child hit region.
+    ---@param button string?
     local function HandleRightClickReset(button)
         if button == "RightButton" and type(row._defaultVal) == "number" then
             row:SetValue(row._defaultVal)
@@ -1611,19 +1798,27 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
         HandleRightClickReset(button)
     end)
 
-    valueBox:SetScript("OnEnterPressed", function(self)
+    ---@param self Frame
+    local function OnValueEnter(self)
         local parsed = NormalizeSliderValue(self:GetText(), minVal, maxVal, step)
         if parsed ~= nil then
             row:SetValue(parsed)
             CommitValue(parsed)
         end
         self:ClearFocus()
-    end)
-    valueBox:SetScript("OnEscapePressed", function(self)
+    end
+    ---@param self Frame
+    local function OnValueEscape(self)
         self:ClearFocus()
         SyncDisplay(row:GetValue())
-    end)
-    valueBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    end
+    ---@param self Frame
+    local function OnValueFocus(self)
+        self:HighlightText()
+    end
+    valueBox:SetScript("OnEnterPressed", OnValueEnter)
+    valueBox:SetScript("OnEscapePressed", OnValueEscape)
+    valueBox:SetScript("OnEditFocusGained", OnValueFocus)
     valueBox:SetScript("OnEditFocusLost", function() SyncDisplay(row:GetValue()) end)
 
     row.refresh = function()
@@ -1640,6 +1835,13 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     return row
 end
 
+---@param parent Frame
+---@param label string
+---@param options { value: string, label: string }[]
+---@param getFn fun():SSTLuaValue
+---@param applyFn fun(value: string):nil
+---@param tooltipText string?
+---@return Frame
 local function CreateDashboardCycleCard(parent, label, options, getFn, applyFn, tooltipText)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(42)
@@ -1666,6 +1868,8 @@ local function CreateDashboardCycleCard(parent, label, options, getFn, applyFn, 
     valTxt:SetTextColor(unpack(SST_THEME.accentLime))
     btn.valTxt = valTxt
 
+    ---@param val SSTLuaValue
+    ---@return number
     local function FindIndex(val)
         for i, opt in ipairs(options) do
             if opt.value == val then return i end
@@ -1698,6 +1902,11 @@ local function CreateDashboardCycleCard(parent, label, options, getFn, applyFn, 
     return row
 end
 
+---@param parent Frame
+---@param label string
+---@param colorKey string
+---@param options { allowAlpha: boolean?, getColor: (fun():SSTColor?)?, applyColor: (fun(r: number, g: number, b: number, a: number, swatch: Texture?):nil)?, tooltipText: string? }?
+---@return Frame
 local function CreateDashboardColorCard(parent, label, colorKey, options)
     options = options or {}
     local allowAlpha = options.allowAlpha == true
@@ -1735,25 +1944,32 @@ local function CreateDashboardColorCard(parent, label, colorKey, options)
         swatch:SetColorTexture(c.r or 1, c.g or 1, c.b or 1, c.a or 1)
     end
 
+    ---@param r number
+    ---@param g number
+    ---@param b number
+    ---@param a number?
     local function ApplySelectedColor(r, g, b, a)
         local alpha = allowAlpha and (a or 1) or 1
         if options.applyColor then
             options.applyColor(r, g, b, alpha, swatch)
         else
             local db = EnsureDB()
+            ---@type table<string, SSTColor>
+            local colors = db.colors or {}
+            db.colors = colors
             if colorKey ~= "sealTwist" and UsesClassColorToggle(colorKey) then
                 db.useClassColors = false
             end
             local colTbl = { r = r, g = g, b = b, a = alpha }
-            db.colors[colorKey] = colTbl
+            colors[colorKey] = colTbl
             if colorKey == "autoShotUnsafe" then
-                db.colors.clipZone = DeepCopyTable(colTbl)
+                colors.clipZone = DeepCopyTable(colTbl)
             elseif colorKey == "clipZone" then
-                db.colors.autoShotUnsafe = DeepCopyTable(colTbl)
+                colors.autoShotUnsafe = DeepCopyTable(colTbl)
             elseif colorKey == "autoShotSafe" then
-                db.colors.clipSafe = DeepCopyTable(colTbl)
+                colors.clipSafe = DeepCopyTable(colTbl)
             elseif colorKey == "clipSafe" then
-                db.colors.autoShotSafe = DeepCopyTable(colTbl)
+                colors.autoShotSafe = DeepCopyTable(colTbl)
             elseif colorKey == "gcdTickerColor" then
                 db.colors.gcdTickerColor = DeepCopyTable(colTbl)
                 db.colors.gcdTicker = DeepCopyTable(colTbl)
@@ -1785,6 +2001,12 @@ local function CreateDashboardColorCard(parent, label, colorKey, options)
     return row
 end
 
+---@param parent Frame
+---@param label string
+---@param getFn fun():(string|number)?
+---@param applyFn fun(value: string|number):nil
+---@param options table?
+---@return Frame
 local function CreateDashboardTextureCard(parent, label, getFn, applyFn, options)
     options = options or {}
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
@@ -1853,10 +2075,10 @@ end
 -- ============================================================
 -- Legacy Test-Pinned Factory Shims
 -- ============================================================
----@param parent table
----@param label string?
+---@param parent Frame
+---@param label string
 ---@param yOffset number?
----@return table
+---@return Frame
 function ns._CreateSectionHeader(parent, label, yOffset)
     local row = CreateSectionBanner(parent, label, nil)
     row:ClearAllPoints()
@@ -1867,13 +2089,13 @@ function ns._CreateSectionHeader(parent, label, yOffset)
     return row
 end
 
----@param parent table
----@param label string?
----@param buttonText string?
+---@param parent Frame
+---@param label string
+---@param buttonText string
 ---@param yOffset number?
----@param onClick fun()?
+---@param onClick fun():nil
 ---@param tooltipText string?
----@return table
+---@return Frame
 function ns._CreateActionRow(parent, label, buttonText, yOffset, onClick, tooltipText)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, yOffset or 0)
@@ -1906,7 +2128,7 @@ end
 -- ============================================================
 -- Responsive 1080w x 760h Sizing & Public Helpers
 -- ============================================================
----@param targetFrame table?
+---@param targetFrame Frame?
 function ns.ApplyConfigPanelResponsiveSize(targetFrame)
     local f = targetFrame or panel
     if not f or not f.SetSize then return end
@@ -1934,7 +2156,9 @@ function ns.RefreshConfigLockControls()
     if panel.lockBarsQuickRow and panel.lockBarsQuickRow.refresh then
         panel.lockBarsQuickRow.refresh()
     end
-    for _, row in ipairs(panel.hudGroupLockRows or {}) do
+    local lockRows = panel.hudGroupLockRows
+    ---@cast lockRows table[]
+    for _, row in ipairs(lockRows or {}) do
         if row.refresh then row.refresh() end
     end
     local unlocked = not (ns.AreBarsLocked and ns.AreBarsLocked())
@@ -1955,7 +2179,9 @@ end
 
 function ns.RefreshTextureRows()
     if not panel or not panel.textureRows then return end
-    for _, row in ipairs(panel.textureRows) do
+    local textureRows = panel.textureRows
+    ---@cast textureRows table[]
+    for _, row in ipairs(textureRows) do
         if row.refresh then row.refresh() end
     end
 end
@@ -1995,6 +2221,7 @@ end
 -- ============================================================
 -- Blizzard Menu -> Options -> AddOns Landing Canvas
 -- ============================================================
+---@return Frame
 local function CreateBlizzardOptionsCanvas()
     local f = CreateOptionalBackdropFrame("Frame", "SuperSwingTimerBlizzardOptionsPanel", UIParent)
     f.name = "Super Swing Timer"
@@ -2130,6 +2357,11 @@ local function CreateBlizzardOptionsCanvas()
     quickHeader:SetText("QUICK TOGGLES")
 
     local checks = {}
+    ---@param label string
+    ---@param getFn fun():boolean|nil
+    ---@param setFn fun(value: boolean):nil
+    ---@param anchor Frame?
+    ---@return Frame
     local function AddQuickCheck(label, getFn, setFn, anchor)
         local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
         cb:SetSize(24, 24)
@@ -2214,12 +2446,15 @@ local function CreateBlizzardOptionsCanvas()
     end
     f:HookScript("OnShow", RefreshAllChecks)
 
+    ---@type (fun(frame: Frame):nil)?
     local interfaceOptionsAddCategory = rawget(_G, "InterfaceOptions_AddCategory")
     if interfaceOptionsAddCategory then
         interfaceOptionsAddCategory(f)
     else
+        ---@type table?
         local settings = rawget(_G, "Settings")
         if settings and settings.RegisterCanvasLayoutCategory and settings.RegisterAddOnCategory then
+            ---@type table?
             local category = settings.RegisterCanvasLayoutCategory(f, f.name)
             settings.RegisterAddOnCategory(category)
             f.settingsCategory = category
@@ -2233,6 +2468,8 @@ end
 -- ============================================================
 -- Page Content Builders (One Builder Per Sidebar Tab)
 -- ============================================================
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildGeneralTab(addRow, content)
     addRow("general", CreateNoticeBox(
         content,
@@ -2467,6 +2704,8 @@ local function BuildGeneralTab(addRow, content)
     ), "glow effects libcustomglow proc aura")
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildSizingTab(addRow, content)
     addRow("sizing", CreateSectionBanner(content, "CORE BAR DIMENSIONS", "Master scale, bar geometry, and border thickness."), "size scale width height")
 
@@ -2485,7 +2724,7 @@ local function BuildSizingTab(addRow, content)
         function() return GetDBVal("barWidth") or 240 end,
         function(v)
             SetDBVal("barWidth", v)
-            if ns.ApplyBarSize then ns.ApplyBarSize(v, GetDBVal("barHeight") or 15) end
+            if ns.ApplyBarSize then ns.ApplyBarSize(v, (GetDBVal("barHeight") --[[@as number?]]) or 15) end
         end
     , nil, nil, "barWidth"), "bar width")
 
@@ -2494,7 +2733,7 @@ local function BuildSizingTab(addRow, content)
         function() return GetDBVal("barHeight") or 15 end,
         function(v)
             SetDBVal("barHeight", v)
-            if ns.ApplyBarSize then ns.ApplyBarSize(GetDBVal("barWidth") or 240, v) end
+            if ns.ApplyBarSize then ns.ApplyBarSize((GetDBVal("barWidth") --[[@as number?]]) or 240, v) end
         end
     , nil, nil, "barHeight"), "bar height")
 
@@ -2618,6 +2857,8 @@ local function BuildSizingTab(addRow, content)
 
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildVisualsTab(addRow, content)
     panel.textureRows = {}
 
@@ -2899,9 +3140,16 @@ local function BuildVisualsTab(addRow, content)
     , nil, nil, "weaveTriangleAlpha"), "weave triangle alpha", true)
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildColorsTab(addRow, content)
     panel.colorRows = {}
 
+    ---@param label string
+    ---@param key string
+    ---@param allowAlpha boolean?
+    ---@param searchTags string?
+    ---@return Frame
     local function AddColor(label, key, allowAlpha, searchTags)
         local row = CreateDashboardColorCard(content, label, key, { allowAlpha = allowAlpha == true })
         panel.colorRows[#panel.colorRows + 1] = row
@@ -2957,6 +3205,8 @@ local function BuildColorsTab(addRow, content)
     end
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildClassModulesTab(addRow, content)
     local pClass = GetPlayerClassToken()
     addRow("class", CreateNoticeBox(
@@ -3056,15 +3306,19 @@ local function BuildClassModulesTab(addRow, content)
         box:SetMaxLetters(24)
         ApplyFont(box, 11)
         box:SetTextColor(unpack(SST_THEME.accentLime))
-        box:SetText(GetDBVal("hunterRangedBarLabel") or "")
-        box:SetScript("OnEnterPressed", function(self)
+        box:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
+        ---@param self Frame
+        local function OnLabelEnter(self)
             if ns.ApplyHunterRangedBarLabel then ns.ApplyHunterRangedBarLabel(self:GetText()) end
             self:ClearFocus()
-        end)
-        box:SetScript("OnEscapePressed", function(self)
-            self:SetText(GetDBVal("hunterRangedBarLabel") or "")
+        end
+        ---@param self Frame
+        local function OnLabelEscape(self)
+            self:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
             self:ClearFocus()
-        end)
+        end
+        box:SetScript("OnEnterPressed", OnLabelEnter)
+        box:SetScript("OnEscapePressed", OnLabelEscape)
         addRow("class", labelRow, "hunter ranged bar label text custom")
     end
 
@@ -3269,6 +3523,7 @@ local function BuildClassModulesTab(addRow, content)
     -- show_<key> parity): each entry toggles one spell's icon in
     -- db.utilityIconsHidden, keyed by spell ID so it survives rank learning.
     do
+        ---@type table<number, { spellId: number, name: string?, label: string? }>?
         local classSpells = ns.CLASS_UTILITY_SPELLS and ns.CLASS_UTILITY_SPELLS[pClass]
         if ns.isForever == true then
             addRow("class", CreateNoticeBox(
@@ -3279,6 +3534,7 @@ local function BuildClassModulesTab(addRow, content)
             ), "utility icon forever native per spell")
         elseif type(classSpells) == "table" then
             for _, entry in ipairs(classSpells) do
+                ---@cast entry { spellId: number, name: string?, label: string? }
                 local spellId = entry.spellId
                 local spellLabel = entry.name or entry.label or tostring(spellId)
                 local entryRef = entry
@@ -3441,6 +3697,8 @@ local function BuildClassModulesTab(addRow, content)
     ), "druid buff icons")
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildForeverTab(addRow, content)
     local foreverStatus = (ns.isForever and "ACTIVE CLIENT: WoW Forever") or ("DETECTED CLIENT: " .. GetClientLabelText())
     addRow("forever", CreateNoticeBox(
@@ -3532,6 +3790,7 @@ local COOLDOWN_ANCHOR_OPTIONS = {
     { label = "Detached (Free Drag)",       value = "detached"    },
 }
 
+---@param rebuild boolean?
 local function RefreshCooldownHudNow(rebuild)
     if rebuild then
         if ns.RefreshCooldownHUD then ns.RefreshCooldownHUD() end
@@ -3540,6 +3799,8 @@ local function RefreshCooldownHudNow(rebuild)
     end
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildCooldownsTab(addRow, content)
     local hudState = ns.GetCooldownHUDState and ns.GetCooldownHUDState() or {}
     local knownCnt = tonumber(hudState.knownCount) or 0
@@ -3792,12 +4053,16 @@ local function BuildCooldownsTab(addRow, content)
 
     addRow("cooldowns", CreateSectionBanner(content, "CATEGORY FILTERS", "Filter broad ability groups dynamically across specs and racials."), "cooldowns categories offensive defensive utility")
 
+    ---@param catKey string
+    ---@param val boolean
     local function SetCategory(catKey, val)
         local db = EnsureDB()
         db.cooldownHudShowCategories = type(db.cooldownHudShowCategories) == "table" and db.cooldownHudShowCategories or {}
         db.cooldownHudShowCategories[catKey] = val
         RefreshCooldownHudNow(true)
     end
+    ---@param catKey string
+    ---@return boolean
     local function GetCategory(catKey)
         local cats = GetDBVal("cooldownHudShowCategories")
         if type(cats) ~= "table" then return true end
@@ -3856,7 +4121,9 @@ local function BuildCooldownsTab(addRow, content)
             end
         )
         local origSpellRefresh = spellRow.refresh
+        ---@type SSTLuaValue
         local itemKey = item.key
+        ---@type string?
         local itemName = item.name
         spellRow.refresh = function()
             if origSpellRefresh then origSpellRefresh() end
@@ -3890,6 +4157,8 @@ local function BuildCooldownsTab(addRow, content)
     ), "cooldowns reset spell filters")
 end
 
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param content Frame
 local function BuildResetTab(addRow, content)
     local hero = CreateOptionalBackdropFrame("Frame", nil, content)
     hero:SetHeight(148)
@@ -3966,6 +4235,7 @@ end
 -- ============================================================
 -- Standalone Live Diagnostics Pane (Obsidian Terminal View)
 -- ============================================================
+---@param container Frame
 local function BuildDiagnosticsPane(container)
     local pane = CreateFrame("Frame", nil, container)
     pane:SetAllPoints(container)
@@ -4009,7 +4279,11 @@ local function BuildDiagnosticsPane(container)
     editBox:SetAutoFocus(false)
     ApplyFont(editBox, 11)
     editBox:SetTextColor(unpack(SST_THEME.textSecondary))
-    editBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    ---@param self Frame
+    local function OnDiagEscape(self)
+        self:ClearFocus()
+    end
+    editBox:SetScript("OnEscapePressed", OnDiagEscape)
     sf:SetScrollChild(editBox)
 
     panel.diagEditBox = editBox
@@ -4059,6 +4333,7 @@ local function BuildDiagnosticsPane(container)
         ))
     end
 
+    ---@param rawText string?
     local function SetConsoleOutput(rawText)
         local clean = rawText or ""
         if ns.Diag and ns.Diag.StripColors then
@@ -4073,6 +4348,7 @@ local function BuildDiagnosticsPane(container)
         UpdateDiagButtonHighlight()
     end
 
+    ---@param mode string?
     local function RefreshReport(mode)
         if mode then panel.diagMode = mode end
         if not ns.Diag or not ns.Diag.BuildReport then
@@ -4166,6 +4442,7 @@ local TAB_DEFS = {
     { id = "reset",       label = "Reset & Info",      dividerAfter = false },
 }
 
+---@return Frame
 local function BuildConfigPanel()
     if panel then return panel end
 
@@ -4372,6 +4649,12 @@ local function BuildConfigPanel()
         rowsByTab[tabDef.id] = {}
     end
 
+    ---@param tabId string
+    ---@param row Frame?
+    ---@param searchTags string?
+    ---@param isAdvanced boolean?
+    ---@param classReq boolean?
+    ---@return Frame?
     local function AddRow(tabId, row, searchTags, isAdvanced, classReq)
         if not row then return nil end
         TagRow(row, tabId, searchTags or (row.text and row.text.GetText and row.text:GetText()) or "", isAdvanced, classReq)
@@ -4402,7 +4685,9 @@ local function BuildConfigPanel()
         local showAdv = GetDBVal("showAdvanced") == true
 
         -- Update sidebar match counts & active styling
-        for _, tbtn in ipairs(panel.quickTabButtons) do
+        local quickTabButtons = panel.quickTabButtons
+        ---@cast quickTabButtons { tabId: string }[]
+        for _, tbtn in ipairs(quickTabButtons) do
             local tid = tbtn.tabId
             local matches = 0
             if hasQuery then
@@ -4482,6 +4767,7 @@ local function BuildConfigPanel()
     end
     panel.ReflowConfigSections = ReflowDashboard
 
+    ---@param tabId string?
     local function SelectTab(tabId)
         panel.activeTabId = tabId or "general"
         if scrollFrame.SetVerticalScroll then
@@ -4561,13 +4847,19 @@ local function BuildConfigPanel()
     sideFoot:SetTextColor(unpack(SST_THEME.textMuted))
     sideFoot:SetText("SuperSwingTimer\nObsidian Studio UI")
 
-    searchBox:SetScript("OnTextChanged", function(self)
+    ---@param self Frame
+    local function OnSearchTextChanged(self)
         local txt = self:GetText() or ""
         searchPh:SetShown(txt == "")
         clearSearchBtn:SetShown(txt ~= "")
         ReflowDashboard()
-    end)
-    searchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    end
+    ---@param self Frame
+    local function OnSearchEscape(self)
+        self:ClearFocus()
+    end
+    searchBox:SetScript("OnTextChanged", OnSearchTextChanged)
+    searchBox:SetScript("OnEscapePressed", OnSearchEscape)
     clearSearchBtn:SetScript("OnClick", function()
         searchBox:SetText("")
         searchBox:ClearFocus()

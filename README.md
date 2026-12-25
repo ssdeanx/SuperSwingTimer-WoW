@@ -1,4 +1,4 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.5</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.6</span>**</h1>
 
 ---
 
@@ -17,6 +17,12 @@
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
 
 ---
+
+<h2 style="text-align:center;">What's New in v0.4.6</h2>
+
+* **Safer SavedVariables updates.** All saved-settings migrations now live in their own dedicated `SuperSwingTimer_Migrations.lua` module instead of being mixed into the addon's startup code. The upgrade schema is unchanged (`v76`), every migration still only fills in unset defaults, and existing choices are never overwritten. **Why it matters:** updating the addon keeps your bar positions, colors, class settings, and other preferences intact — no reset or reconfiguration needed.
+* **A full cleanup and typing pass across the addon.** Every shipped Lua file was reviewed and annotated so the analyzer can understand the public API, bar/aura/icon state, caches, spell wrappers, and secret-value guards. Resolved type coverage is now **99.7%**, with **0 errors** and no strict warnings beyond the known baseline unused-code notices; the headless suite passes **341/341**. We also tightened nil and secret-value handling around auras, traps, missing spell IDs, and the power bar. **Why it matters:** fewer edge-case Lua errors and safer behavior when the game hides values — especially on WoW Forever's restricted values — while keeping Classic Era, TBC Anniversary, Titanforge, and WoW Forever behavior aligned. TBC Anniversary API assumptions were checked against Blizzard's own `classic_anniversary` interface source.
+* **Smoother, more reliable gameplay — same look and settings.** Fixing every shipped-file error and warning wasn't only cleanup: it caught nil and secret-value paths that could cause Lua errors or stalled/missing bar updates during real combat, especially when auras appear or fade, spells resolve late, or WoW Forever hides restricted values. **Why it matters:** your timers and class helpers keep updating reliably through edge cases, with the same bars, settings, and DB schema (`v76`) — nothing to reconfigure.
 
 <h2 style="text-align:center;">What's New in v0.4.5</h2>
 
@@ -205,7 +211,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.5          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.6          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -247,6 +253,11 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.6</span> (2026-12-25)
+
+* **Migrations split.** DB migration logic moved into `SuperSwingTimer_Migrations.lua` (`ns.DB_CURRENT_VERSION = 76`, `ns.MigrateDB`); `SuperSwingTimer.lua` calls `ns.MigrateDB()`. TOC and harness load it between Config and main. No schema change.
+* **Typing pass.** Completed the `wowlua_ls` strict typing pass across shipped addon files (exported helpers, state tables, caches, status-bar/aura/icon classes, and Forever widgets); resolved type coverage reached **99.7%** with no errors or strict warnings beyond the baseline `unused-function` notices. Runtime behavior unchanged; `lua5.1 run_tests.lua` remains **341/341**.
 
 ### <span style="color:#0cf">v0.4.5</span> (2026-12-23)
 

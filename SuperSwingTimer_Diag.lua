@@ -23,39 +23,127 @@ local table_concat = table.concat
 local string_format = string.format
 local string_match = string.match
 local math_floor = math.floor
+---@type fun():number
 local GetTime = rawget(_G, "GetTime")
+---@type fun():number
 local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
+---@type (fun():string, string, string, number)?
 local GetBuildInfo = rawget(_G, "GetBuildInfo")
+---@type fun():number
 local GetFramerate = rawget(_G, "GetFramerate")
+---@type fun()
 local UpdateAddOnMemoryUsage = rawget(_G, "UpdateAddOnMemoryUsage")
+---@type fun(name: string):number
 local GetAddOnMemoryUsage = rawget(_G, "GetAddOnMemoryUsage")
+---@type fun()
 local UpdateAddOnCPUUsage = rawget(_G, "UpdateAddOnCPUUsage")
+---@type fun(name: string):number
 local GetAddOnCPUUsage = rawget(_G, "GetAddOnCPUUsage")
+---@type fun(start?: number, count1?: number, count2?: number):string
 local debugstack = rawget(_G, "debugstack")
+---@type fun()
 local debugprofilestart = rawget(_G, "debugprofilestart")
+---@type fun():number
 local debugprofilestop = rawget(_G, "debugprofilestop")
+---@type table?
 local SlashCmdList = rawget(_G, "SlashCmdList")
+---@type (fun(frameType: string, name?: string, parent?: table?, template?: string, id?: number): Frame)?
 local CreateFrame = rawget(_G, "CreateFrame")
+---@type UIParent?
 local UIParent = rawget(_G, "UIParent")
+---@type table?
 local C_Timer = rawget(_G, "C_Timer")
+
+---@class SSTDiagTraceEntry
+---@field t number?
+---@field kind string?
+---@field source string?
+---@field message string?
+
+---@class SSTDiagEntry
+---@field message SSTLuaValue?
+---@field stack string?
+---@field source string
+---@field signature string?
+---@field kind string?
+---@field count number
+---@field firstSeen number?
+---@field lastSeen number?
+---@field attributed boolean?
+---@field notified boolean?
+---@field sources table<string, boolean>?
+---@field context SSTDiagTraceEntry[]?
+---@field t number?
+
+---@class SSTDiagCounts
+---@field sstErr number
+---@field extErr number
+---@field sstErrSig number
+---@field sstWarn number
+---@field extWarn number
+---@field sstWarnSig number
+---@field sstTaint number
+---@field extTaint number
+---@field sstTaintSig number
+---@field latestErr SSTDiagEntry?
+---@field latestWarn SSTDiagEntry?
+---@field latestTaint SSTDiagEntry?
+---@field totalSst number
+---@field totalExt number
+---@field totalWarn number
+---@field totalTaint number
+---@field totalErr number
+
+---@class SSTDiagCheckDef
+---@field id string
+---@field label string
+---@field run fun():string, string?
+
+---@class SSTDiagCheck
+---@field id string
+---@field label string?
+---@field status string
+---@field detail string
+
+---@class SSTDiagHookStats
+---@field name string?
+---@field total number
+---@field count number
+---@field max number
+---@field skipped number?
+
+---@class SSTDiagProfile
+---@field active boolean?
+---@field startedAt number?
+---@field endsAt number
+---@field endedAt number?
+---@field seconds number?
+---@field frames number
+---@field hooks table<integer, SSTDiagHookStats>
+
+---@class SSTDiagExportFrame : Frame
+---@field editBox EditBox
 
 local D = {}
 ns.Diag = D
 
 D.addonName = addonName or "SuperSwingTimer"
 D.maxErrors = 60
+---@type SSTDiagEntry[]
 D.errors = {}
 D.errorTotal = 0
 D.errorUnique = 0
 D.lastErrorAt = nil
 D.installed = false
 D.fallbackSlashRegistered = false
+---@type SSTDiagProfile?
 D.profile = nil
 D._chatAlertCount = 0
 -- Bounded structured trace ring: timestamped events (captures, hook
 -- quarantines, profile start/stop) so an error entry can carry the moments
 -- just before it failed. Append-only; zero cost when nothing is traced.
 D.maxTrace = 300
+---@type SSTDiagTraceEntry[]
 D.trace = {}
 
 local COLORS = {
@@ -93,6 +181,8 @@ local function now()
     return 0
 end
 
+---@param level number?
+---@return string?
 local function safeStack(level)
     if type(debugstack) ~= "function" then return nil end
     local ok, stack = pcall(debugstack, level or 3)
@@ -101,11 +191,16 @@ local function safeStack(level)
 end
 D.Stack = safeStack
 
+---@param text SSTLuaValue
+---@return string
 local function firstLine(text)
     text = tostring(text or "unknown error")
     return string_match(text, "^[^\n]*") or text
 end
 
+---@param message SSTLuaValue?
+---@param stack string?
+---@return string
 local function signatureFor(message, stack)
     -- The first line of a WoW Lua error already contains file:line plus the
     -- failing expression, so it is the most stable dedupe key. Messages that
@@ -129,12 +224,18 @@ end
 -- @param stack (string|nil) Stack trace
 -- @param source (string|nil) "lua" | "warning" | "taint" | "init" | "slash" | "diag"
 -- @return (table) stored entry
+---@param sourceKey string?
+---@return string
 local function entryKindForSource(sourceKey)
     if sourceKey == "warning" then return "warning" end
     if sourceKey == "taint" then return "taint" end
     return "error"
 end
 
+---@param message SSTLuaValue?
+---@param stack string?
+---@param source string?
+---@return boolean
 local function isAttributed(message, stack, source)
     if source == "init" or source == "slash" or source == "diag" or source == "glow" or source == "cooldown" then
         return true
@@ -151,6 +252,9 @@ end
 
 local CHAT_ALERT_CAP = 8
 
+---@param kind string?
+---@param useColor boolean?
+---@return string
 local function formatKindTag(kind, useColor)
     if kind == "taint" then
         return useColor and (COLORS.fail .. "[TAINT]" .. COLORS.reset) or "[TAINT]"
@@ -165,6 +269,7 @@ end
 -- counts/results can never serve stale error data. Declared before Record
 -- because Record is where captures happen.
 local captureVersion = 0
+---@type SSTDiagCounts?
 local countsCache = nil
 local countsCacheVersion = -1
 local countsCacheAt = -1
@@ -190,6 +295,8 @@ function D.Trace(kind, source, message)
 end
 
 --- Copy of the last n trace entries (for freezing into an error entry).
+---@param n number?
+---@return table[]
 local function traceTail(n)
     local ring = D.trace
     local out = {}
@@ -201,6 +308,10 @@ local function traceTail(n)
     return out
 end
 
+---@param message SSTLuaValue?
+---@param stack string?
+---@param source string?
+---@return table?
 local function recordImpl(message, stack, source)
     local text = tostring(message or "unknown error")
     local sig = signatureFor(text, stack)
@@ -293,7 +404,7 @@ local recordActive = false
 
 --- Guarded capture entry point. A throw inside the capture path must never
 --- propagate into the (possibly foreign) error handler chain.
----@param message any
+---@param message SSTLuaValue?
 ---@param stack string?
 ---@param source string?
 ---@return table?
@@ -308,7 +419,7 @@ function D.Record(message, stack, source)
 end
 
 ---@param hookName string?
----@param err any
+---@param err SSTLuaValue
 ---@return table?
 function D.RecordHookFailure(hookName, err)
     local label = hookName and ("update hook [" .. tostring(hookName) .. "]") or "update hook"
@@ -323,7 +434,9 @@ end
 ---@return boolean
 function D.Install(forceRewrap)
     if D.installed and not forceRewrap then return true end
+    ---@type (fun():function)?
     local getHandler = rawget(_G, "geterrorhandler")
+    ---@type (fun(errFunc: function))?
     local setHandler = rawget(_G, "seterrorhandler")
     if type(getHandler) ~= "function" or type(setHandler) ~= "function" then
         return false
@@ -338,6 +451,7 @@ function D.Install(forceRewrap)
         return true
     end
 
+    ---@param message SSTLuaValue
     local function wrapper(message)
         if D._activeErrorMessage ~= message then
             local prev = D._activeErrorMessage
@@ -360,6 +474,7 @@ end
 
 ---@return boolean
 function D.EnsureInstalled()
+    ---@type (fun():function)?
     local getHandler = rawget(_G, "geterrorhandler")
     if type(getHandler) ~= "function" then return false end
     local ok, current = pcall(getHandler)
@@ -370,12 +485,16 @@ function D.EnsureInstalled()
     return D.Install(true)
 end
 
+---@param field string
+---@return SSTLuaValue?
 local function getMetadata(field)
+    ---@type table?
     local cAddOns = rawget(_G, "C_AddOns")
     if type(cAddOns) == "table" and type(cAddOns.GetAddOnMetadata) == "function" then
         local ok, value = pcall(cAddOns.GetAddOnMetadata, D.addonName, field)
         if ok and value ~= nil then return value end
     end
+    ---@type (fun(index: string, field: string):string?)?
     local legacy = rawget(_G, "GetAddOnMetadata")
     if type(legacy) == "function" then
         local ok, value = pcall(legacy, D.addonName, field)
@@ -397,7 +516,9 @@ local function projectName()
             if toc == 16001 then return "WoW Forever" end
         end
     end
+    ---@type number?
     local id = rawget(_G, "WOW_PROJECT_ID")
+    ---@type number
     local camelot = rawget(_G, "WOW_PROJECT_CAMELOT") or 18
     if id ~= nil and id == camelot then
         return "WoW Forever"
@@ -411,6 +532,7 @@ local function projectName()
         { "WOW_PROJECT_MISTS_CLASSIC", "Mists Classic" },
     }
     for _, project in ipairs(projects) do
+        ---@type number?
         local value = rawget(_G, project[1])
         if value ~= nil and value == id then
             return project[2]
@@ -444,7 +566,11 @@ end
 -- Checks
 -- Each check returns: status ("ok"|"warn"|"fail"|"skip"), detail
 -- ============================================================
+---@type SSTDiagCheckDef[]
 local CHECKS = {}
+---@param id string
+---@param label string
+---@param run fun():string, string?
 local function addCheck(id, label, run)
     CHECKS[#CHECKS + 1] = { id = id, label = label, run = run }
 end
@@ -457,6 +583,7 @@ end
 -- bounded by captureVersion + the TTL below.
 local SNAPSHOT_TTL = 0.25
 
+---@return SSTDiagCounts
 local function collectCaptureCounts()
     -- Bounded by BOTH version and TTL: version invalidates instantly on any
     -- capture-path mutation, and the TTL bounds staleness from mutations that
@@ -473,6 +600,7 @@ local function collectCaptureCounts()
         sstTaint = 0, extTaint = 0, sstTaintSig = 0,
         latestErr = nil, latestWarn = nil, latestTaint = nil,
     }
+    ---@cast c SSTDiagCounts
     for _, entry in ipairs(D.errors) do
         local kind = entry.kind or entryKindForSource(entry.source)
         local n = entry.count or 1
@@ -514,6 +642,9 @@ local function collectCaptureCounts()
     return c
 end
 
+---@param entry SSTDiagEntry?
+---@param maxLen number?
+---@return string
 local function shortSnippet(entry, maxLen)
     if not entry then return "" end
     local msg = firstLine(entry.message)
@@ -531,8 +662,10 @@ addCheck("client", "client", function()
         if ok then version, build, toc = v, b, t end
     end
     if not version then return "skip", "GetBuildInfo unavailable" end
+    ---@type (fun():string)?
     local localeFn = rawget(_G, "GetLocale")
     local locale = type(localeFn) == "function" and select(2, pcall(localeFn)) or "?"
+    ---@type number?
     local projId = rawget(_G, "WOW_PROJECT_ID")
     return "ok", string_format("%s.%s | %s | toc %s | family=%s sod=%s proj=%s locale=%s",
         tostring(version), tostring(build or "?"), projectName(), tostring(toc or "?"),
@@ -542,6 +675,7 @@ end)
 
 addCheck("addon", "addon", function()
     local version = getMetadata("Version")
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     local scale = (type(ns.GetGlobalScale) == "function" and ns.GetGlobalScale()) or (type(db) == "table" and db.globalScale) or 1
     local locked = (type(ns.AreBarsLocked) == "function" and ns.AreBarsLocked()) or (type(db) == "table" and db.locked == true)
@@ -561,10 +695,12 @@ addCheck("addon", "addon", function()
 end)
 
 addCheck("libs", "libs", function()
+    ---@type LibStub?
     local libStub = rawget(_G, "LibStub")
     if libStub == nil then
         return "warn", "LibStub missing (glow disabled)"
     end
+    ---@type boolean, table?, number?
     local ok, lib, minor = pcall(libStub, "LibCustomGlow-1.0", true)
     if not ok then return "warn", "LibStub lookup failed" end
     local libStubMinor = (type(libStub) == "table" and libStub.minor) or "?"
@@ -575,6 +711,7 @@ addCheck("libs", "libs", function()
 end)
 
 addCheck("db", "db", function()
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if type(db) ~= "table" then return "fail", "SuperSwingTimerDB missing" end
     local current = ns.DB_CURRENT_VERSION
@@ -600,6 +737,7 @@ addCheck("class", "class", function()
 end)
 
 addCheck("aura", "aura", function()
+    ---@type table?
     local cUnitAuras = rawget(_G, "C_UnitAuras")
     local modern = type(cUnitAuras) == "table" and type(cUnitAuras.GetAuraDataByIndex) == "function"
     local legacy = type(rawget(_G, "UnitAura")) == "function"
@@ -612,7 +750,7 @@ addCheck("aura", "aura", function()
     -- foreign addons) can interleave inside the window. The OnUpdate
     -- dispatcher cross-checks its samples (UI.lua RunHookGuarded) because
     -- hooks DO run arbitrary code inside their timed windows.
-    if modern and type(debugprofilestart) == "function" and type(debugprofilestop) == "function" then
+    if modern and cUnitAuras and type(debugprofilestart) == "function" and type(debugprofilestop) == "function" then
         local ok = pcall(debugprofilestart)
         if ok then
             for _ = 1, 10 do
@@ -632,11 +770,13 @@ addCheck("secrets", "secrets", function()
     -- Report whether the client is handing the addon restricted values and
     -- whether the guard detects them. This is the in-game proof that the
     -- Forever gate is engaging instead of failing open.
+    ---@type (fun(value: SSTLuaValue):boolean)?
     local probe = rawget(_G, "issecretvalue")
     if type(probe) ~= "function" then
         return "skip", "issecretvalue not exposed"
     end
 
+    ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
     local buildFlag = "?"
     if type(cSecrets) == "table" and type(cSecrets.HasSecretRestrictions) == "function" then
@@ -645,6 +785,8 @@ addCheck("secrets", "secrets", function()
     end
 
     local samples = {}
+    ---@param label string
+    ---@param fn fun():SSTLuaValue
     local function sample(label, fn)
         local ok, value = pcall(fn)
         if not ok then
@@ -658,20 +800,24 @@ addCheck("secrets", "secrets", function()
         end
     end
 
+    ---@type (fun():secret<number>, secret<number>?)?
     local getRangedHaste = rawget(_G, "GetRangedHaste")
     if type(getRangedHaste) == "function" then
         sample("rangedHaste", function() return getRangedHaste() end)
     end
+    ---@type (fun(unit: UnitToken):secret<number>, secret<number>?, secret<number>?)?
     local unitAttackSpeed = rawget(_G, "UnitAttackSpeed")
     if type(unitAttackSpeed) == "function" then
         sample("attackSpeed", function() return (select(2, unitAttackSpeed("player"))) end)
     end
+    ---@type (fun(unitToken: UnitTokenPvPRestrictedForAddOns, powerType?: Enum.PowerType, unmodified?: boolean):secret<number>)?
     local unitPower = rawget(_G, "UnitPower")
     if type(unitPower) == "function" then
         sample("power", function() return unitPower("player") end)
     end
 
     local detail = string_format("restrictions=%s | %s", buildFlag, table_concat(samples, " "))
+    ---@type table?
     local cSec = rawget(_G, "C_Secrets")
     local extra = {}
     if ns.CanAccessSecrets then
@@ -701,6 +847,8 @@ addCheck("timers", "timers", function()
     if type(timers) ~= "table" then
         return "warn", "ns.timers not initialized"
     end
+    ---@param label string
+    ---@param t table?
     local function fmtTimer(label, t)
         if type(t) ~= "table" then return label .. "=nil" end
         return string_format("%s=%s(%.2fs)", label, tostring(t.state or "?"), tonumber(t.duration) or 0)
@@ -784,8 +932,10 @@ addCheck("distance", "hunter range", function()
     if ns.playerClass ~= "HUNTER" then
         return "skip", "not a Hunter"
     end
+    ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     local enabled = not (db and db.showHunterRangeHelper == false)
+    ---@type table?
     local bar = ns.hunterRangeHelperBar
     local visible = false
     if bar and bar.GetAlpha then
@@ -801,6 +951,7 @@ addCheck("distance", "hunter range", function()
             band = value
         end
     end
+    ---@type table?
     local cSwingTimer = rawget(_G, "C_SwingTimer")
     local swingRangeApi = type(cSwingTimer) == "table" and type(cSwingTimer.IsTargetWithinSwingRange) == "function"
     local detail = string_format(
@@ -850,8 +1001,12 @@ addCheck("ranged", "ranged", function()
     end
 
     local currentTime = ns.GetAlignedTime()
+    ---@param ts number?
     local function age(ts)
-        if type(ts) ~= "number" or ts <= 0 then
+        if type(ts) ~= "number" then
+            return "never"
+        end
+        if ts <= 0 then
             return "never"
         end
         return string_format("%.1fs", currentTime - ts)
@@ -905,6 +1060,7 @@ addCheck("timing", "timing", function()
 end)
 
 addCheck("events", "events", function()
+    ---@type table?
     local frame = ns.eventFrame
     if not frame or type(frame.IsEventRegistered) ~= "function" then
         return "skip", "event frame not exposed"
@@ -932,6 +1088,7 @@ addCheck("events", "events", function()
     if #missing > 0 then
         return "fail", "missing " .. table_concat(missing, ", ")
     end
+    ---@type (fun():function)?
     local getHandler = rawget(_G, "geterrorhandler")
     local okErr, curErr = false, nil
     if type(getHandler) == "function" then
@@ -949,6 +1106,7 @@ addCheck("events", "events", function()
 end)
 
 addCheck("render", "render", function()
+    ---@type table?
     local frame = ns.eventFrame
     local loopOn = frame and type(frame.GetScript) == "function" and frame:GetScript("OnUpdate") ~= nil
     local active = type(ns.HasActiveTimers) == "function" and ns.HasActiveTimers() or false
@@ -965,10 +1123,12 @@ addCheck("cooldownHud", "cooldownHud", function()
     if type(ns.GetCooldownHUDState) ~= "function" then
         return "skip", "Cooldown HUD not loaded"
     end
+    ---@type SSTSavedDB
     local db = rawget(_G, "SuperSwingTimerDB") or {}
     if db.showCooldownHud == false then
         return "skip", "disabled in config"
     end
+    ---@type table
     local st = ns.GetCooldownHUDState()
     if not st.initialized then
         return "warn", "container not initialized yet"
@@ -981,6 +1141,7 @@ addCheck("cooldownHud", "cooldownHud", function()
     if type(st.knownEntries) == "table" then
         local cap = math.min(#st.knownEntries, 6)
         for i = 1, cap do
+            ---@type table?
             local entry = st.knownEntries[i]
             if type(entry) == "table" then
                 knownLabels[#knownLabels + 1] = tostring(entry.name or entry.key or entry.spellID or "?")
@@ -1063,6 +1224,7 @@ addCheck("glow", "glow", function()
 end)
 
 addCheck("sod", "sod", function()
+    ---@type table?
     local tracked = rawget(ns, "SOD_TRACKED_SPELLS")
     if not tracked then return "warn", "SoD module not loaded" end
     if ns.isSoD == true then return "ok", "loaded (active season)" end
@@ -1070,8 +1232,12 @@ addCheck("sod", "sod", function()
 end)
 
 addCheck("slash", "slash", function()
+    ---@type table?
     local list = rawget(_G, "SlashCmdList")
-    if type(list) ~= "table" or type(list["SUPERSWINGTIMER"]) ~= "function" then
+    if type(list) ~= "table" then
+        return "fail", "slash handler missing"
+    end
+    if type(list["SUPERSWINGTIMER"]) ~= "function" then
         return "fail", "slash handler missing"
     end
     return "ok", "/sst /super /superswingtimer /swang"
@@ -1120,6 +1286,7 @@ addCheck("taints", "taints", function()
     return "ok", "0 ADDON_ACTION_BLOCKED/FORBIDDEN"
 end)
 
+---@return SSTDiagCheck[]
 local function runChecks()
     -- Deliberately NOT cached across calls: check results embed live state
     -- (timers, casting, combat, target, profiling) that changes with no
@@ -1142,11 +1309,15 @@ local function runChecks()
     return results
 end
 
+---@param check SSTDiagCheck
+---@return string
 local function formatCheck(check)
     return string_format("%s %-12s %s", STATUS_TAG[check.status] or STATUS_TAG.skip,
         check.label or check.id or "?", check.detail or "")
 end
 
+---@param results SSTDiagCheck[]
+---@return integer, integer, integer, integer
 local function countCheckStatuses(results)
     local okCount, warnCount, failCount, skipCount = 0, 0, 0, 0
     for _, check in ipairs(results) do
@@ -1163,7 +1334,11 @@ local function countCheckStatuses(results)
     return okCount, warnCount, failCount, skipCount
 end
 
+---@param results SSTDiagCheck[]
+---@param counts SSTDiagCounts
+---@return string
 local function summaryLine(results, counts)
+    ---@type table<string, SSTDiagCheck>
     local byId = {}
     for _, check in ipairs(results) do byId[check.id] = check end
 
@@ -1197,6 +1372,9 @@ local function summaryLine(results, counts)
     return table_concat(parts, "  |  ")
 end
 
+---@param entry SSTDiagEntry
+---@param showExternal boolean?
+---@return string
 local function errorLine(entry, showExternal)
     local when = tonumber(entry.lastSeen) or 0
     local age = math.max(0, now() - when)
@@ -1223,6 +1401,8 @@ end
 --- Build the diagnostic report as text.
 -- @param mode (string|nil) "compact" | "full" | "errors"
 -- @return (string) report text, (table) lines
+---@param e SSTDiagTraceEntry
+---@return string
 local function formatTraceLine(e)
     local age = math.max(0, now() - (tonumber(e.t) or 0))
     local ageText = age < 60 and string_format("%.0fs ago", age)
@@ -1254,6 +1434,7 @@ function D.BuildReport(mode)
     local counts = collectCaptureCounts()
     local lines = {}
 
+    ---@param line string
     local function push(line) lines[#lines + 1] = line end
 
     push(string_format("%sSST diag%s  %s  |  %s  |  family %s", COLORS.accent, COLORS.reset,
@@ -1355,7 +1536,7 @@ function D.BuildReport(mode)
     return table_concat(lines, "\n"), lines
 end
 
----@param message any
+---@param message SSTLuaValue
 function D.Print(message)
     print(COLORS.accent .. "SST|r " .. tostring(message))
 end
@@ -1528,9 +1709,13 @@ function D.ShowExport(text)
         return
     end
 
+    ---@type SSTDiagExportFrame?
     local frame = D.exportFrame or rawget(_G, "SuperSwingTimerDiagExportFrame")
     if not frame then
-        frame = CreateFrame("Frame", "SuperSwingTimerDiagExportFrame", UIParent)
+        ---@type Frame
+        local created = CreateFrame("Frame", "SuperSwingTimerDiagExportFrame", UIParent)
+        ---@cast created SSTDiagExportFrame
+        frame = created
         frame:SetSize(660, 440)
         frame:SetPoint("CENTER")
         frame:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1555,6 +1740,7 @@ function D.ShowExport(text)
         hint:SetText("Ctrl+A, then Ctrl+C to copy")
 
         local editBox = CreateFrame("EditBox", nil, frame)
+        ---@cast editBox EditBox
         editBox:SetMultiLine(true)
         editBox:SetSize(620, 350)
         editBox:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -58)
@@ -1564,6 +1750,7 @@ function D.ShowExport(text)
         frame.editBox = editBox
 
         local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+        ---@cast close Button
         close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
         frame:SetScript("OnShow", function(self)
             self.editBox:SetFocus()
@@ -1621,6 +1808,7 @@ function D.StartProfile(seconds)
 end
 
 function D.StopProfile()
+    ---@type SSTDiagProfile?
     local profile = D.profile
     if not profile or not profile.active then return end
     profile.active = false
@@ -1635,7 +1823,9 @@ function D.StopProfile()
                 -- by hook FUNCTION. Resolve the name at report time so a
                 -- late-named hook still prints its label instead of hook#N.
                 local hooks = ns.OnUpdateHooks
+                ---@type function?
                 local hookFn = type(hooks) == "table" and hooks[index] or nil
+                ---@type string?
                 local byFn = hookFn and ns.OnUpdateHookNames and ns.OnUpdateHookNames[hookFn] or nil
                 name = byFn or ("hook#" .. tostring(index))
             end
@@ -1835,26 +2025,35 @@ end
 function D.RegisterSlashFallback()
     if D.fallbackSlashRegistered then return end
     if type(SlashCmdList) ~= "table" then return end
+    ---@cast SlashCmdList table
     _G.SLASH_SUPERSWINGTIMER1 = "/sst"
     _G.SLASH_SUPERSWINGTIMER2 = "/super"
     _G.SLASH_SUPERSWINGTIMER3 = "/superswingtimer"
     _G.SLASH_SUPERSWINGTIMER4 = "/swang"
     _G.SLASH_SUPERSWINGTIMER5 = "/stt"
-    SlashCmdList["SUPERSWINGTIMER"] = function(message)
+    ---@param message string?
+    local function onSlash(message)
         if D.HandleSlash(message) then return end
         D.Print("still initializing. Try |cffffffff/sst diag|r.")
     end
+    ---@type table
+    local slashList = SlashCmdList
+    slashList["SUPERSWINGTIMER"] = onSlash
     D.fallbackSlashRegistered = true
 end
 
 -- ============================================================
 -- Event capture: warnings and tainted/blocked actions
 -- ============================================================
+---@type Frame?
 local eventFrame
+---@return Frame?
 local function ensureEventFrame()
     if eventFrame then return eventFrame end
     if type(CreateFrame) ~= "function" or not UIParent then return nil end
-    eventFrame = rawget(_G, "SuperSwingTimerDiagFrame")
+    ---@type Frame?
+    local cached = rawget(_G, "SuperSwingTimerDiagFrame")
+    eventFrame = cached
     if not eventFrame then
         eventFrame = CreateFrame("Frame", "SuperSwingTimerDiagFrame", UIParent)
     end
@@ -1866,13 +2065,20 @@ local function ensureEventFrame()
     }) do
         pcall(eventFrame.RegisterEvent, eventFrame, ev)
     end
-    eventFrame:SetScript("OnEvent", function(_, event, ...)
+    ---@param _ Frame
+    ---@param event string
+    ---@param ... SSTLuaValue
+    local function onDiagEvent(_, event, ...)
         if event == "LUA_WARNING" then
+            ---@type SSTLuaValue, SSTLuaValue
             local arg1, arg2 = ...
+            ---@type SSTLuaValue
             local warning = (arg2 ~= nil and tostring(arg2) ~= "") and arg2 or arg1
             pcall(D.Record, warning, safeStack(3), "warning")
         elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+            ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
             local arg1, arg2, arg3 = ...
+            ---@type SSTLuaValue, SSTLuaValue
             local culprit, action = arg1, arg2
             if type(arg1) == "boolean" and arg2 ~= nil then
                 culprit, action = arg2, arg3
@@ -1892,7 +2098,8 @@ local function ensureEventFrame()
             end
             if D._glowRefresh then D._glowRefresh() end
         end
-    end)
+    end
+    eventFrame:SetScript("OnEvent", onDiagEvent)
     return eventFrame
 end
 

@@ -2,17 +2,62 @@ local _, ns = ...
 
 local math_max = math.max
 local math_min = math.min
+---@type fun():number
 local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
+---@type fun():number
 local GetTime = rawget(_G, "GetTime")
+---@type fun():number, number, number, number
 local GetNetStats = rawget(_G, "GetNetStats")
+---@type fun(unit: UnitToken):secret<number>
 local UnitSpellHaste = rawget(_G, "UnitSpellHaste")
+---@type fun():number
 local GetSpellHaste = rawget(_G, "GetSpellHaste")
+---@type fun(unit: UnitTokenPvPRestrictedForAddOns):secret<string>, secret<string>, secret<number>, secret<number>, secret<number>, boolean, secret<string>, secret<boolean>?, secret<number>, number?, number
 local UnitCastingInfo = rawget(_G, "UnitCastingInfo")
+---@type fun(unit: UnitTokenPvPRestrictedForAddOns):secret<string>, secret<string>, secret<number>, secret<number>, secret<number>, boolean, secret<boolean>?, secret<number>, boolean, number, number?
 local UnitChannelInfo = rawget(_G, "UnitChannelInfo")
+---@type fun(spellID: number, isPet?: boolean):boolean
 local IsSpellKnownOrOverridesKnown = rawget(_G, "IsSpellKnownOrOverridesKnown")
+---@type fun(spellID: number, isPet?: boolean):boolean
 local IsSpellKnown = rawget(_G, "IsSpellKnown")
+---@type fun(spellID: number):boolean
 local IsPlayerSpell = rawget(_G, "IsPlayerSpell")
 
+---@class SSTWeaveSpellGroup
+---@field abbrev string
+---@field label string
+---@field ids number[]
+---@field castTime number?
+
+---@class SSTWeaveSpellInfo
+---@field spellId number
+---@field spellName string?
+---@field iconTexture (number|string)?
+---@field castTime number
+---@field abbrev string
+---@field label string
+
+---@class SSTWeaveState
+---@field spellCatalogDirty boolean?
+---@field trackedSpellCatalog SSTWeaveSpellInfo[]
+---@field trackedSpellLookup table<number|string, SSTWeaveSpellInfo>
+---@field trackedSpellNameLookup table<string, SSTWeaveSpellInfo>?
+---@field defaultSpellId number?
+---@field currentSpellId number?
+---@field lastSpellId number?
+---@field currentSpellName string?
+---@field isCasting boolean?
+---@field spellCastTime number?
+---@field baseSpellCastTime number?
+---@field spellExpirationTime number?
+---@field castStartTime number?
+---@field castStartSwingFraction number?
+---@field castSwingStart number?
+---@field castSwingDuration number?
+---@field spellHaste number?
+---@field cachedLatency number?
+
+---@return number
 local function GetClock()
 	if ns.GetAlignedTime then
 		return ns.GetAlignedTime()
@@ -28,6 +73,8 @@ GetClock()
 -- Forever uses its own secret-safe reader (ns.GetForeverPlayerAura, defined in
 -- SuperSwingTimer_Forever.lua). Every other client keeps its existing reader
 -- unchanged.
+---@param spellID number
+---@return table?
 local function GetPlayerBuffAura(spellID)
 	if (ns.IsForeverClient and ns.IsForeverClient() or ns.isForever) and ns.GetForeverPlayerAura then
 		return ns.GetForeverPlayerAura(spellID)
@@ -114,7 +161,10 @@ end
 -- Cast time in milliseconds via direct probes. ns.GetSpellInfo's 4th slot is
 -- powerCost on the legacy tuple and castTime (seconds) on the C_Spell-backed
 -- tuple, so it can never be read as castTimeMs (the shipped weave math did).
+---@param spellId number
+---@return number?
 local function GetSpellCastTimeMs(spellId)
+	---@type (fun(spell: number|string):string, string, number, number, number, number, number, number)?
 	local legacyFn = rawget(_G, "GetSpellInfo")
 	if type(legacyFn) == "function" then
 		local ok, _, _, _, _, _, _, castTimeMs = pcall(legacyFn, spellId)
@@ -125,7 +175,9 @@ local function GetSpellCastTimeMs(spellId)
 			end
 		end
 	end
+	---@type table?
 	local cSpell = rawget(_G, "C_Spell")
+	---@type (fun(spell: number|string):{ castTime: number? })?
 	local cFn = type(cSpell) == "table" and cSpell.GetSpellInfo or nil
 	if type(cFn) == "function" then
 		local ok, info = pcall(cFn, spellId)
@@ -139,6 +191,8 @@ local function GetSpellCastTimeMs(spellId)
 	return nil
 end
 
+---@param spellInfo SSTWeaveSpellInfo?
+---@return number?
 local function GetEffectiveSpellCastTime(spellInfo)
 	if not spellInfo then
 		return nil
@@ -310,6 +364,8 @@ ns.GetEffectiveSpellCastTime = GetEffectiveSpellCastTime
 ns.GetLiveSpellHasteMultiplier = GetLiveSpellHasteMultiplier
 ns.GetLatencySeconds = GetLatencySeconds
 
+---@param group SSTWeaveSpellGroup
+---@return SSTWeaveSpellInfo?
 local function ResolveSpellInfo(group)
 	local hasKnownCheck =
 		type(IsSpellKnownOrOverridesKnown) == "function"
@@ -318,6 +374,9 @@ local function ResolveSpellInfo(group)
 
 	-- A secret boolean must never be compared: treat any secret read as
 	-- "probe unavailable" (nil) and fall through to the next probe.
+	---@param probeFn (fun(spellID: number, isPet?: boolean):boolean)?
+	---@param spellId number
+	---@return boolean?
 	local function ReadKnown(probeFn, spellId)
 		if type(probeFn) ~= "function" then
 			return nil
@@ -332,6 +391,8 @@ local function ResolveSpellInfo(group)
 		return known == true
 	end
 
+	---@param spellId number
+	---@return boolean
 	local function IsKnownSpellRank(spellId)
 		local known = ReadKnown(IsSpellKnownOrOverridesKnown, spellId)
 		if known ~= nil then
@@ -394,6 +455,9 @@ end
 local weaveDisplayColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 }
 local weaveDisplayResult = {}
 
+---@param spellInfo SSTWeaveSpellInfo?
+---@param safe boolean?
+---@return SSTColor
 local function GetSpellFamilyColor(spellInfo, safe)
 	local baseColor
 	if spellInfo and spellInfo.abbrev and ns.WEAVE_SPELL_FAMILY_COLORS then
@@ -495,6 +559,8 @@ function ns.RefreshWeavingState()
 	end
 end
 
+---@param spellValue number|string?
+---@return SSTWeaveSpellInfo?
 local function GetTrackedSpellInfo(spellValue)
 	local state = ns.weaveState
 	if not state or not spellValue then
@@ -505,6 +571,7 @@ local function GetTrackedSpellInfo(spellValue)
 		or (state.trackedSpellNameLookup and state.trackedSpellNameLookup[spellValue])
 end
 
+---@return SSTWeaveSpellInfo?
 local function GetDefaultSpellInfo()
 	local state = ns.weaveState
 	if not state then
@@ -532,6 +599,8 @@ local function GetDefaultSpellInfo()
 	return state.trackedSpellCatalog[1]
 end
 
+---@param value SSTLuaValue
+---@return number
 local function ClampFraction(value)
 	if type(value) ~= "number" then
 		return 0
@@ -540,6 +609,7 @@ local function ClampFraction(value)
 	return math_max(0, math_min(value, 1))
 end
 
+---@return number?, number?
 local function GetLivePlayerCastTiming()
 	if type(UnitCastingInfo) == "function" then
 		local _, _, _, startTimeMs, endTimeMs = ns.Scrub(UnitCastingInfo("player"))
@@ -558,6 +628,8 @@ local function GetLivePlayerCastTiming()
 	return nil, nil
 end
 
+---@param state SSTWeaveState?
+---@param spellInfo SSTWeaveSpellInfo?
 local function CaptureWeaveCastTiming(state, spellInfo)
 	if not state or not spellInfo then
 		return
@@ -578,6 +650,7 @@ local function CaptureWeaveCastTiming(state, spellInfo)
 			and (castStartTime + effectiveCastTime) or nil
 	end
 
+	---@type { state: string?, duration: number?, lastSwing: number }?
 	local timer = ns.timers and ns.timers.mh
 	if timer and timer.state == "swinging" and timer.duration and timer.duration > 0 then
 		-- Hold the swing anchor for the whole cast: after a swing rollover the
@@ -601,12 +674,15 @@ local function CaptureWeaveCastTiming(state, spellInfo)
 	end
 end
 
+---@param spellInfo SSTWeaveSpellInfo?
+---@return table?
 local function BuildDisplayInfo(spellInfo)
 	if not spellInfo then
 		return nil
 	end
 
 	local state = ns.weaveState
+	---@type { state: string?, duration: number?, lastSwing: number }?
 	local timer = ns.timers and ns.timers.mh
 	if not timer or timer.state ~= "swinging" or not timer.duration or timer.duration <= 0 then
 		return nil
@@ -672,10 +748,14 @@ local function BuildDisplayInfo(spellInfo)
 	-- captured at cast start: the live swing may already have rolled over.
 	local anchorStart = state.castSwingStart
 	local anchorDuration = state.castSwingDuration
+	---@type number
 	local projAnchorStart = timer.lastSwing
+	---@type number
 	local projAnchorDuration = timer.duration
 	if isCasting and type(anchorStart) == "number"
 		and type(anchorDuration) == "number" and anchorDuration > 0 then
+		---@cast anchorStart number
+		---@cast anchorDuration number
 		projAnchorStart = anchorStart
 		projAnchorDuration = anchorDuration
 		currentSwingFraction = ClampFraction((now - anchorStart) / anchorDuration)
@@ -755,9 +835,9 @@ end
 --  Routes UNIT_SPELLCAST_START/SUCCEEDED/STOP/FAILED events to
 --  update the tracked spell state and capture cast timing.
 ---@param event string
----@param unit any
----@param castGUIDOrSpellName any
----@param spellId any
+---@param unit string?
+---@param castGUIDOrSpellName string?
+---@param spellId number?
 function ns.HandleWeavingSpellcast(event, unit, castGUIDOrSpellName, spellId)
 	-- Classic/BCC spellcast events prefer castGUID + spellID, but keep support for
 	-- older spellName payloads by falling back when no spellID is present.

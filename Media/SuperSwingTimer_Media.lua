@@ -21,7 +21,9 @@ ns.Media.statusbar = {
 }
 
 -- Register into LibSharedMedia if it is present (optional, never required).
+---@type LibStub?
 local libStub = rawget(_G, "LibStub")
+---@type table?
 local LSM = libStub and libStub("LibSharedMedia-3.0", true)
 if LSM and LSM.Register then
     for name, path in pairs(ns.Media.statusbar) do

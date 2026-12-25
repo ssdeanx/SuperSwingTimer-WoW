@@ -48,6 +48,8 @@ ns.OnUpdateHookNames = ns.OnUpdateHookNames or setmetatable({}, { __mode = "k" }
 --         end, 1)
 --  @see ns.OnUpdateHooks
 --  @see ns.OnUpdate (main dispatcher in UI.lua)
+---@param hook fun(elapsed: number)
+---@param index number?
 local function RegisterOnUpdateHook(hook, index)
     if type(hook) ~= "function" then
         return
@@ -66,6 +68,9 @@ ns.RegisterOnUpdateHook = RegisterOnUpdateHook
 --  @param name (string) Short label shown by /sst diag profile
 --  @param hook (function) Callback receiving (elapsed)
 --  @param index (number|nil) Optional 1-based insertion position
+---@param name string
+---@param hook fun(elapsed: number)
+---@param index number?
 local function RegisterNamedOnUpdateHook(name, hook, index)
     if type(hook) == "function" and type(name) == "string" then
         ns.OnUpdateHookNames[hook] = name
