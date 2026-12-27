@@ -27,14 +27,15 @@ end
 local LOGO_128_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_128.tga"
 local LOGO_64_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_64.tga"
 
-local DASHBOARD_WIDTH = 1240
-local DASHBOARD_HEIGHT = 780
+local DASHBOARD_WIDTH = 860
+local DASHBOARD_HEIGHT = 1080
 local HEADER_HEIGHT = 64
-local SIDEBAR_WIDTH = 216
-local CONTENT_PADDING_X = 20
+local SIDEBAR_WIDTH = 196
+local CONTENT_PADDING_X = 16
 local CONTENT_PADDING_TOP = 12
 local ROW_GAP = 6
 local SECTION_GAP = 10
+local SECTION_TOP_GAP = 16
 local SCROLLBAR_GUTTER = 28
 
 local SST_THEME = {
@@ -1135,19 +1136,22 @@ end
 ---@return Frame
 local function CreateSectionBanner(parent, title, subtitle)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
-    row:SetHeight(42)
-    row.layoutHeight = 42
+    row:SetHeight(46)
+    row.layoutHeight = 46
     row.isHeader = true
+    row.isFullWidth = true
+    PaintFlatBox(row, SST_THEME.bgHeader, SST_THEME.borderSubtle)
 
     local bar = row:CreateTexture(nil, "ARTWORK")
-    bar:SetSize(3, 26)
-    bar:SetPoint("LEFT", row, "LEFT", 0, 0)
+    bar:SetWidth(3)
+    bar:SetPoint("TOPLEFT", row, "TOPLEFT", 1, -1)
+    bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 1, 1)
     bar:SetColorTexture(unpack(SST_THEME.accentLime))
     row.accentBadge = bar
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 10, -4)
-    lbl:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -6)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -12, 0)
     lbl:SetJustifyH("LEFT")
     ApplyFont(lbl, 13, "OUTLINE")
     lbl:SetTextColor(unpack(SST_THEME.textPrimary))
@@ -1156,12 +1160,35 @@ local function CreateSectionBanner(parent, title, subtitle)
 
     local sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
-    sub:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    sub:SetPoint("RIGHT", row, "RIGHT", -12, 0)
     sub:SetJustifyH("LEFT")
     ApplyFont(sub, 10)
     sub:SetTextColor(unpack(SST_THEME.textMuted))
     sub:SetText(subtitle or "")
     row.subtext = sub
+
+    return row
+end
+
+---@param parent Frame
+---@param title string
+---@return Frame
+local function CreateSubSectionHeader(parent, title)
+    local row = CreateOptionalBackdropFrame("Frame", nil, parent)
+    row:SetHeight(24)
+    row.layoutHeight = 24
+    row.isHeader = true
+    row.isSubHeader = true
+    row.isFullWidth = true
+
+    local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("LEFT", row, "LEFT", 2, 1)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -8, 1)
+    lbl:SetJustifyH("LEFT")
+    ApplyFont(lbl, 10, "OUTLINE")
+    lbl:SetTextColor(unpack(SST_THEME.textSecondary))
+    lbl:SetText(title or "")
+    row.text = lbl
 
     local line = row:CreateTexture(nil, "ARTWORK")
     line:SetHeight(1)
@@ -1278,7 +1305,7 @@ end
 ---@return Frame
 local function CreatePillToggleCard(parent, label, description, getFn, setFn, tooltipText)
     local hasDesc = type(description) == "string" and description ~= ""
-    local rowHeight = hasDesc and 50 or 38
+    local rowHeight = hasDesc and 62 or 38
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(rowHeight)
     row.layoutHeight = rowHeight
@@ -1287,12 +1314,13 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     if hasDesc then
-        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -9)
+        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -9)
     else
-        lbl:SetPoint("LEFT", row, "LEFT", 14, 0)
+        lbl:SetPoint("LEFT", row, "LEFT", 12, 0)
     end
-    lbl:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -70, 0)
     lbl:SetJustifyH("LEFT")
+    if type(lbl.SetMaxLines) == "function" then lbl:SetMaxLines(1) end
     ApplyFont(lbl, 12)
     lbl:SetTextColor(unpack(SST_THEME.textPrimary))
     lbl:SetText(label)
@@ -1301,8 +1329,9 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
     if hasDesc then
         local desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         desc:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
-        desc:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+        desc:SetPoint("RIGHT", row, "RIGHT", -70, 0)
         desc:SetJustifyH("LEFT")
+        if type(desc.SetMaxLines) == "function" then desc:SetMaxLines(2) end
         ApplyFont(desc, 10)
         desc:SetTextColor(unpack(SST_THEME.textMuted))
         desc:SetText(description)
@@ -1310,8 +1339,8 @@ local function CreatePillToggleCard(parent, label, description, getFn, setFn, to
     end
 
     local pill = CreateOptionalBackdropFrame("Button", nil, row)
-    pill:SetSize(60, 22)
-    pill:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+    pill:SetSize(52, 22)
+    pill:SetPoint("RIGHT", row, "RIGHT", -10, 0)
 
     local stateTxt = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     stateTxt:SetPoint("CENTER")
@@ -1394,7 +1423,7 @@ end
 ---@return Frame
 local function CreateAbilityToggleCard(parent, label, description, getFn, setFn, tooltipText, iconResolver)
     local hasDesc = type(description) == "string" and description ~= ""
-    local rowHeight = hasDesc and 50 or 38
+    local rowHeight = hasDesc and 56 or 38
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(rowHeight)
     row.layoutHeight = rowHeight
@@ -1403,7 +1432,7 @@ local function CreateAbilityToggleCard(parent, label, description, getFn, setFn,
 
     local icon = row:CreateTexture(nil, "ARTWORK")
     icon:SetSize(24, 24)
-    icon:SetPoint("TOPLEFT", row, "TOPLEFT", 10, hasDesc and -13 or -7)
+    icon:SetPoint("LEFT", row, "LEFT", 8, 0)
     if type(icon.SetTexCoord) == "function" then
         icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     end
@@ -1411,12 +1440,13 @@ local function CreateAbilityToggleCard(parent, label, description, getFn, setFn,
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     if hasDesc then
-        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 44, -9)
+        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 38, -9)
     else
-        lbl:SetPoint("LEFT", row, "LEFT", 44, 0)
+        lbl:SetPoint("LEFT", row, "LEFT", 38, 0)
     end
-    lbl:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -70, 0)
     lbl:SetJustifyH("LEFT")
+    if type(lbl.SetMaxLines) == "function" then lbl:SetMaxLines(1) end
     ApplyFont(lbl, 12)
     lbl:SetTextColor(unpack(SST_THEME.textPrimary))
     lbl:SetText(label)
@@ -1425,8 +1455,9 @@ local function CreateAbilityToggleCard(parent, label, description, getFn, setFn,
     if hasDesc then
         local desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         desc:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
-        desc:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+        desc:SetPoint("RIGHT", row, "RIGHT", -70, 0)
         desc:SetJustifyH("LEFT")
+        if type(desc.SetMaxLines) == "function" then desc:SetMaxLines(2) end
         ApplyFont(desc, 10)
         desc:SetTextColor(unpack(SST_THEME.textMuted))
         desc:SetText(description)
@@ -1434,8 +1465,8 @@ local function CreateAbilityToggleCard(parent, label, description, getFn, setFn,
     end
 
     local pill = CreateOptionalBackdropFrame("Button", nil, row)
-    pill:SetSize(60, 22)
-    pill:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+    pill:SetSize(52, 22)
+    pill:SetPoint("RIGHT", row, "RIGHT", -10, 0)
 
     local stateTxt = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     stateTxt:SetPoint("CENTER")
@@ -1558,13 +1589,12 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
     row.layoutHeight = 64
-    row.isFullWidth = true
     row:EnableMouse(true)
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -8)
-    lbl:SetPoint("RIGHT", row, "RIGHT", -84, 0)
+    lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -8)
+    lbl:SetPoint("RIGHT", row, "RIGHT", -72, 0)
     lbl:SetJustifyH("LEFT")
     ApplyFont(lbl, 12)
     lbl:SetTextColor(unpack(SST_THEME.textPrimary))
@@ -1572,8 +1602,8 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     row.text = lbl
 
     local slider = CreateFrame("Slider", nil, row, "OptionsSliderTemplate")
-    slider:SetPoint("TOPLEFT", row, "TOPLEFT", 14, -30)
-    slider:SetPoint("TOPRIGHT", row, "TOPRIGHT", -86, -30)
+    slider:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -30)
+    slider:SetPoint("TOPRIGHT", row, "TOPRIGHT", -72, -30)
     slider:SetHeight(16)
     slider:SetMinMaxValues(minVal, maxVal)
     slider:SetValueStep(step)
@@ -1635,15 +1665,15 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     local resetDot = row:CreateTexture(nil, "ARTWORK")
     resetDot:SetTexture("Interface\\Buttons\\WHITE8X8")
     resetDot:SetSize(6, 6)
-    resetDot:SetPoint("TOPRIGHT", row, "TOPRIGHT", -82, -10)
+    resetDot:SetPoint("TOPRIGHT", row, "TOPRIGHT", -68, -10)
     resetDot:SetVertexColor(unpack(SST_THEME.accentLime))
     resetDot:Hide()
     row._resetDot = resetDot
     row._defaultVal = ResolveSliderDefaultValue(defaultVal, dbKey, minVal, maxVal, step)
 
     local boxWrap = CreateOptionalBackdropFrame("Frame", nil, row)
-    boxWrap:SetSize(60, 22)
-    boxWrap:SetPoint("RIGHT", row, "RIGHT", -12, -4)
+    boxWrap:SetSize(52, 22)
+    boxWrap:SetPoint("RIGHT", row, "RIGHT", -10, -4)
     PaintFlatBox(boxWrap, SST_THEME.bgInput, SST_THEME.borderSubtle)
 
     local valueBox = CreateFrame("EditBox", nil, boxWrap)
@@ -1849,6 +1879,7 @@ local function CreateDashboardCycleCard(parent, label, options, getFn, applyFn, 
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(42)
     row.layoutHeight = 42
+    row.isFullWidth = true
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2131,7 +2162,7 @@ function ns._CreateActionRow(parent, label, buttonText, yOffset, onClick, toolti
 end
 
 -- ============================================================
--- Responsive 1080w x 760h Sizing & Public Helpers
+-- Responsive 860w x 1080h Sizing & Public Helpers
 -- ============================================================
 ---@param targetFrame Frame?
 function ns.ApplyConfigPanelResponsiveSize(targetFrame)
@@ -2277,7 +2308,7 @@ local function CreateBlizzardOptionsCanvas()
     slashDesc:SetJustifyH("LEFT")
     ApplyFont(slashDesc, 11)
     slashDesc:SetTextColor(unpack(SST_THEME.textSecondary))
-    slashDesc:SetText("Type /sst in chat anytime to open the 1240x780 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
+    slashDesc:SetText("Type /sst in chat anytime to open the 860x1080 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
 
     local openBtn = CreateOptionalBackdropFrame("Button", nil, f)
     openBtn:SetSize(270, 36)
@@ -4021,7 +4052,7 @@ local function BuildCooldownsTab(addRow, content)
         local spellRow = CreateAbilityToggleCard(
             content,
             string.format("%s  %s", item.name, statusTag),
-            string.format("Category: %s  •  Toggle off to suppress this ability even when known.", catTag),
+            string.format("Category: %s  •  Toggle off to hide", catTag),
             function()
                 local dis = GetDBVal("cooldownHudDisabledSpells")
                 return not (type(dis) == "table" and dis[item.key] == true)
@@ -4062,6 +4093,7 @@ local function BuildCooldownsTab(addRow, content)
         addRow("cooldowns", spellRow, "cooldown ability " .. tostring(item.name) .. " " .. tostring(item.category) .. " " .. (item.isKnown and "known" or "unlearned"))
     end
 
+    addRow("cooldowns", CreateSubSectionHeader(content, "MAIN HUD — ROTATION SPELLS (" .. classLabel:upper() .. ")"), "main hud rotation spells")
     for _, item in ipairs(catalog) do
         if (item.category or "offensive") == "offensive" then
             AddCatalogSpellRow(item)
@@ -4105,6 +4137,7 @@ local function BuildCooldownsTab(addRow, content)
         function(v) SetCategory("utility", v) end
     ), "cooldowns category utility interrupt racial")
 
+    addRow("cooldowns", CreateSubSectionHeader(content, "COOLDOWN HUD — MAJOR COOLDOWN SPELLS (" .. classLabel:upper() .. ")"), "cooldown hud major cooldown spells")
     for _, item in ipairs(catalog) do
         if (item.category or "offensive") ~= "offensive" then
             AddCatalogSpellRow(item)
@@ -4191,6 +4224,9 @@ local function BuildCooldownsTab(addRow, content)
                 "On WoW Forever the Class Utility row uses the native AuraContainer (drag it via Lock Class Utility HUD above). Use the Forever & SoD tab to toggle native aura rows."
             ), "utility icon forever native per spell")
         elseif type(classSpells) == "table" then
+            if #classSpells > 0 then
+                addRow("cooldowns", CreateSubSectionHeader(content, "CLASS UTILITY HUD — SPELLS (" .. classLabel:upper() .. ")"), "class utility hud spells", true)
+            end
             for _, entry in ipairs(classSpells) do
                 ---@cast entry { spellId: number, name: string?, label: string? }
                 local spellId = entry.spellId
@@ -4341,7 +4377,7 @@ local function BuildDiagnosticsPane(container)
     EnableScrollFrameMouseWheel(sf, 40)
 
     local editBox = CreateFrame("EditBox", "SuperSwingTimerDiagEditBox", sf)
-    editBox:SetWidth(532)
+    editBox:SetWidth(DASHBOARD_WIDTH - SIDEBAR_WIDTH - 76)
     editBox:SetHeight(800)
     editBox:SetMultiLine(true)
     editBox:SetAutoFocus(false)
@@ -4410,7 +4446,7 @@ local function BuildDiagnosticsPane(container)
         editBox:SetText(clean)
         local lineCount = 1
         for _ in clean:gmatch("\n") do lineCount = lineCount + 1 end
-        editBox:SetHeight(math.max(400, lineCount * 14 + 32))
+        editBox:SetHeight(math.max(900, lineCount * 14 + 32))
         if sf.SetVerticalScroll then sf:SetVerticalScroll(0) end
         UpdateDiagKPIs()
         UpdateDiagButtonHighlight()
@@ -4496,7 +4532,7 @@ local function BuildDiagnosticsPane(container)
 end
 
 -- ============================================================
--- Dashboard Panel Construction (1080w x 760h Sidebar Studio)
+-- Dashboard Panel Construction (860w x 1080h Sidebar Studio)
 -- ============================================================
 local TAB_DEFS = {
     { id = "general",     label = "Overview & Bars",   dividerAfter = false },
@@ -4696,7 +4732,7 @@ local function BuildConfigPanel()
     panel.scrollFrame = scrollFrame
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(DASHBOARD_WIDTH - SIDEBAR_WIDTH - CONTENT_PADDING_X * 2 - SCROLLBAR_GUTTER, 900)
+    content:SetSize(DASHBOARD_WIDTH - SIDEBAR_WIDTH - 44, 900)
     scrollFrame:SetScrollChild(content)
     panel.scrollChild = content
 
@@ -4800,12 +4836,16 @@ local function BuildConfigPanel()
 
         local yCursor = -CONTENT_PADDING_TOP
         local shownCount = 0
-        local contentW = math.max(content:GetWidth() or (DASHBOARD_WIDTH - SIDEBAR_WIDTH - CONTENT_PADDING_X * 2 - SCROLLBAR_GUTTER), 300)
-        local COL_GAP = 10
+        local rawW = content.GetWidth and content:GetWidth() or 0
+        local fallbackW = DASHBOARD_WIDTH - SIDEBAR_WIDTH - 44
+        local contentW = (type(rawW) == "number" and rawW > 100) and rawW or fallbackW
+        local COL_GAP = 8
         local colW = math.floor((contentW - COL_GAP) / 2)
         local colIdx = 0
         local rowTopY = yCursor
         local rowMaxH = 0
+        ---@type Frame?
+        local leftRow = nil
         for _, r in ipairs(allRows) do
             local visible = (r._tabId == activeTab)
             if hasQuery then
@@ -4819,29 +4859,44 @@ local function BuildConfigPanel()
                 local rh = r.layoutHeight or (r.GetHeight and r:GetHeight()) or 40
                 if r.isFullWidth or r.isHeader then
                     if colIdx == 1 then
+                        if leftRow then
+                            leftRow:SetHeight(leftRow.layoutHeight or rowMaxH)
+                            leftRow = nil
+                        end
                         yCursor = rowTopY - rowMaxH - ROW_GAP
                         colIdx = 0
                         rowMaxH = 0
                     end
+                    if r.isHeader and shownCount > 0 then
+                        yCursor = yCursor - (r.isSubHeader and 8 or SECTION_TOP_GAP)
+                    end
                     r:ClearAllPoints()
                     r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, yCursor)
                     r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, yCursor)
+                    r:SetHeight(rh)
                     r:Show()
                     yCursor = yCursor - rh - (r.isHeader and SECTION_GAP or ROW_GAP)
                 else
                     if colIdx == 0 then
                         rowTopY = yCursor
                         rowMaxH = rh
+                        leftRow = r
                         r:ClearAllPoints()
                         r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, rowTopY)
                         r:SetWidth(colW)
+                        r:SetHeight(rh)
                         r:Show()
                         colIdx = 1
                     else
                         rowMaxH = math.max(rowMaxH, rh)
+                        if leftRow then
+                            leftRow:SetHeight(rowMaxH)
+                            leftRow = nil
+                        end
                         r:ClearAllPoints()
                         r:SetPoint("TOPLEFT", content, "TOPLEFT", colW + COL_GAP, rowTopY)
-                        r:SetWidth(colW)
+                        r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, rowTopY)
+                        r:SetHeight(rowMaxH)
                         r:Show()
                         yCursor = rowTopY - rowMaxH - ROW_GAP
                         colIdx = 0
@@ -4854,6 +4909,9 @@ local function BuildConfigPanel()
             end
         end
         if colIdx == 1 then
+            if leftRow then
+                leftRow:SetHeight(leftRow.layoutHeight or rowMaxH)
+            end
             yCursor = rowTopY - rowMaxH - ROW_GAP
         end
 

@@ -20,7 +20,7 @@ Hunter cast bar independent coloring, `0.85` darker bar background alpha,
 hit-only swing landing flash, 3-HUD organization (**Main HUD** rotation,
 6-icon-default **Cooldown HUD** with 2–12 slider, movable **Class Utility
 HUD** on WoW Forever), all 4 Hunter traps (`immolation`/`explosive`/
-`freezing`/`frost`) with Forever shared-cooldown handling, `1240×780`
+`freezing`/`frost`) with Forever shared-cooldown handling, `860×1080`
 2-column class-filtered dashboard, DB schema `v77`, and a full dual-linter
 pass (`types/wow_luals_meta.lua` for `luals` with `"diagnostics.disable": []`).
 In-place gates: `lua5.1 run_tests.lua` **347/347**, `wowlua_ls check .`

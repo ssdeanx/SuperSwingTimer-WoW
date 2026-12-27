@@ -4,25 +4,7 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
-## v0.4.7 - 2026-12-27
-
-### Added
-
-- **Wider `1240×780` 2-Column Class-Filtered Dashboard (`SuperSwingTimer_Config.lua`).** Expanded `DASHBOARD_WIDTH` from `1080` to `1240` and `DASHBOARD_HEIGHT` from `760` to `780` (with responsive scaling preserved). `ReflowDashboard()` now arranges standard setting cards (`CreatePillToggleCard`, `CreateDashboardSliderCard`, `CreateDashboardCycleCard`, `CreateAbilityToggleCard`) in a 2-column grid while keeping section banners, notice boxes, action cards, color swatches, and texture browsers full-width (`isFullWidth = true`). `BuildClassModulesTab` now loads only the active character's class section and class-relevant controls (eliminating clutter from other classes and removing the duplicate Rogue Combo Point row).
-- **Three-HUD Organization & Adjustable 6-Icon Cooldown HUD (`SuperSwingTimer_Config.lua`, `SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_Constants.lua`).** Renamed the Cooldowns tab to **HUD & Cooldowns** and structured it into 3 explicit sections:
-  1. **1. Main HUD — Rotation Abilities** (anchored below Power Bar; defaults to 6 icons per row via `cooldownHudMaxPerRow = 6`; lists only `category == "offensive"` abilities for the active class).
-  2. **2. Cooldown HUD — Major Cooldowns** (movable split group labeled `COOLDOWN HUD` in Move Mode; defaults to 6 icons per row via new `cooldownHudUtilityMaxPerRow = 6` with an adjustable 2–12 slider in the dashboard and `LAYOUT_POLL_KEYS` self-healing; lists major cooldowns, defensives, interrupts, racials, trinkets, and consumables).
-  3. **3. Class Utility HUD — Long Buffs & Utilities** (long-duration class buffs, Hunter traps, and class utilities for the active class).
-- **All 4 Hunter Traps Supported (`SuperSwingTimer_ClassMods.lua`).** Expanded `ARMED_TRAP_SLOTS` from 2 (`fire`, `frost`) to all 4 (`immolation`, `explosive`, `freezing`, `frost`) with dedicated `TRAP_KNOWN_IDS`, `TRAP_DEFAULT_SPELL`, `TRAP_EFFECT_SCAN`, and `HUNTER_TRAP_PLACED_DURATIONS` entries. On WoW Forever (where all 4 traps share the same cooldown and only one trap is armed at a time), arming a new trap clears any prior slot while all 4 icons render their live shared cooldown sweep; on Classic/TBC/Titanforge, each school tracks independently. Legacy `"fire"` and `"frost"` aliases are preserved in `ArmHunterTrap`, `ClearHunterArmedTrap`, and `RestoreHunterArmedTraps`.
-- **Movable Class Utility HUD on WoW Forever (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_Forever.lua`, `SuperSwingTimer_ClassMods.lua`).** `ns.IsHudGroupDraggable("classUtility")` now returns `true` on all clients including WoW Forever. Added `ns.RefreshForeverUtilityAnchor()` in `SuperSwingTimer_Forever.lua` and wired `WireUtilityGroupDrag` (`OnUpdate` and `StopDrag`) to update both the native Forever `utilityContainer` and Hunter trap icons live while dragging in Move Mode.
-
-### Changed
-
-- **Reclassified Rotation Abilities to Main HUD (`SuperSwingTimer_CooldownHUD.lua`).** Moved Warrior (`quick_strike`, `victory_rush`, `spearing_strike`, `thunder_clap`), Hunter (`raptor_strike`), and Paladin (`holy_wrath`) from `"utility"` to `"offensive"` so they appear in the Main Rotation HUD instead of the Cooldown HUD. Preserved Hunter `summon_hawk` (`UpdateHawkButton` / `GetHunterHawkSlot`) in `"offensive"` untouched.
-- **Darker Bar Background Alpha (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_UI.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Config.lua`).** Increased `DB_DEFAULTS.barBackgroundAlpha` and `barBackgroundColor.a` from `0.4` to `0.85` (and updated `CreateBar`, `CreatePlayerPowerBar`, debuff bars, Shield Block bar, and dashboard getter fallbacks to `0.85`).
-- **Swing Flash Only on Successful Strike / Ranged Land (`SuperSwingTimer_State.lua`, `SuperSwingTimer_UI.lua`).** Updated `ns.FireSwingLanding(slot, succeeded)` and `HandleCLEU`: `SWING_DAMAGE`, `RANGE_DAMAGE`, and `SPELL_DAMAGE` (queued melee / ranged reset spells) trigger `TriggerSwingLandingFlash`, whereas `SWING_MISSED` and `SPELL_MISSED` no longer flash. Parented the flash overlay to `GetOverlayFrame(bar)` at `OVERLAY, 7` (`ADD` blend, `0.70` peak alpha).
-
-### Fixed
+# i
 
 - **Spark Sync & Combat-End Stuck Spark (`SuperSwingTimer_UI.lua`).** Rewrote `UpdateSparkPosition(bar, explicitFraction)` to compute position directly from `explicitFraction` (falling back to `GetBarProgressFraction(bar)` only when `nil`) instead of querying 1-frame-lagged `fill:GetRight() - sparkAnchor:GetLeft()` frame geometry. Removed the rightward `(sparkWidth - 1) * 0.25` bias, initialized `sparkTexture` hidden in `CreateBar()`, and explicitly hid both `sparkTexture` and `swingFlashTexture` in `ResetBarDisplay(bar)` so sparks never remain stuck on screen when combat ends or progress is `0`.
 - **Hunter Cast Bar Own Coloring (`SuperSwingTimer_UI.lua`).** `ns.ResolveHunterCastBarColor` and `ApplyHunterCastBarColor` now always paint the cast bar's own configured `hunterCastBar` color (cached per-frame via `_lastCastColorR/G/B/A`), preventing the ranged bar's green/red safe-zone tint from bleeding onto the Hunter cast bar or Auto Shot bar.
@@ -35,7 +17,7 @@
 ### Notes
 
 - **DB Schema `v77` (`SuperSwingTimer_Migrations.lua`, `SuperSwingTimer_Constants.lua`).** `ns.DB_CURRENT_VERSION = 77` seeds `cooldownHudUtilityMaxPerRow = 6` and `barBackgroundAlpha = 0.85` only when unset (preserving all player-customized values).
-- **Tests (`SuperSwingTimer_Tests.lua`).** Updated pinned assertions for `1240×780` dashboard, `0.85` background alpha, movable Forever Class Utility HUD, Hunter cast bar color independence, and `raptor_strike` Main HUD classification; added 6 new `SST-V047` unit tests (**347/347** passing).
+- **Tests (`SuperSwingTimer_Tests.lua`).** Updated pinned assertions for `860×1080` dashboard, `0.85` background alpha, movable Forever Class Utility HUD, Hunter cast bar color independence, and `raptor_strike` Main HUD classification; added 6 new `SST-V047` unit tests (**347/347** passing).
 
 ## v0.4.6 - 2026-12-25
 

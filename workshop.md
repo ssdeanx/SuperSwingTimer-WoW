@@ -183,7 +183,7 @@ repo, so workshop files are never addon code:
   **Cooldown HUD** with 2–12 slider, movable **Class Utility HUD** on WoW
   Forever via `ns.RefreshForeverUtilityAnchor()`), all 4 Hunter traps
   (`immolation`/`explosive`/`freezing`/`frost`) with Forever shared-cooldown
-  support, `1240×780` 2-column class-filtered dashboard, DB schema `v77`,
+  support, `860×1080` 2-column class-filtered dashboard, DB schema `v77`,
   **347/347** headless tests, and dual-linter clean (`wowlua_ls` 0 errors /
   8 baseline `unused-function` / 99.7% coverage; `lua-language-server` 0
   errors / 0 warnings with `"diagnostics.disable": []` and

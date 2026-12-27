@@ -8,7 +8,7 @@
 - **Current Version**: `v0.4.7` (DB schema migration `v77`)
 - **Author**: AcidBomb
 - **Target Clients**: Classic Era / SoD (`11509`), TBC Anniversary (`20506`), Titanforge WotLK (`38002`), and WoW Forever (`16001`).
-- **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/4-trap bars, spell-weaving assistance, 3-HUD system (Main rotation HUD, 6-icon Cooldown HUD, movable Class Utility HUD), native Forever aura rows, and Obsidian Studio `1240×780` 2-column class-filtered settings dashboard.
+- **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/4-trap bars, spell-weaving assistance, 3-HUD system (Main rotation HUD, 6-icon Cooldown HUD, movable Class Utility HUD), native Forever aura rows, and Obsidian Studio `860×1080` 2-column class-filtered settings dashboard.
 
 ## Core File Index (17 Files)
 
@@ -25,7 +25,7 @@
 | [SuperSwingTimer_UI.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_UI.lua) | Primary swing bars, Hunter 15px Auto Shot cast bar, spark position, Move Mode, scaling. |
 | [SuperSwingTimer_ClassMods.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_ClassMods.lua) | Class modules, unified 14px power bar, debuff bars, Hunter 4-slot Armed Trap Bar (Immolation/Explosive/Freezing/Frost) & deadzone cue, movable Class Utility HUD, buff icons. |
 | [SuperSwingTimer_CooldownHUD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_CooldownHUD.lua) | Centered dynamic Main HUD (rotation) & 6-icon-default Cooldown HUD (major cooldowns), 5s ready glow, reactive `C_SpellActivationOverlay` proc glow, secret-safe DurationObject path. |
-| [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `1240×780` 2-column class-filtered 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
+| [SuperSwingTimer_Config.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Config.lua) | Obsidian Studio `860×1080` 2-column class-filtered 9-tab dashboard, Blizzard AddOns launcher, `/sst` slash commands. |
 | [SuperSwingTimer_Migrations.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Migrations.lua) | SavedVariables migration pipeline (`ns.DB_CURRENT_VERSION = 77`, `ns.MigrateDB`). |
 | [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, calls `ns.MigrateDB()`, event registration and dispatch. |
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |

@@ -131,6 +131,7 @@ function FontString:GetStringHeight() end
 ---@field backgroundTexture Texture?
 ---@field layoutHeight number?
 ---@field isHeader boolean?
+---@field isSubHeader boolean?
 ---@field isFullWidth boolean?
 ---@field text FontString?
 ---@field subtext FontString?

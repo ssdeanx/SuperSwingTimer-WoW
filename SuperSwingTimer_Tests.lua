@@ -2304,20 +2304,20 @@ local function RegisterSSTTests()
         local origGetWidth = UIParent.GetWidth
         local origGetHeight = UIParent.GetHeight
 
-        -- Simulate spacious 1440p/1200p screen: keeps logical 1240x780 at 1.0 scale
+        -- Simulate spacious 1440p/1200p screen: keeps logical 860x1080 at 1.0 scale
         UIParent.GetWidth = function() return 1920 end
         UIParent.GetHeight = function() return 1200 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 1240, "Dashboard logical width must be 1240")
-        AreEqual(p:GetHeight(), 780, "Dashboard logical height must be 780")
+        AreEqual(p:GetWidth(), 860, "Dashboard logical width must be 860")
+        AreEqual(p:GetHeight(), 1080, "Dashboard logical height must be 1080")
         AreEqual(p:GetScale(), 1.0, "Dashboard scale must be 1.0 on tall viewport")
 
         -- Simulate 1080p UIScale=1.0 screen (virtual height 768): scales to fit cleanly
         UIParent.GetWidth = function() return 1366 end
         UIParent.GetHeight = function() return 768 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 1240, "Logical width remains 1240 on 768h screen")
-        AreEqual(p:GetHeight(), 780, "Logical height remains 780 on 768h screen")
+        AreEqual(p:GetWidth(), 860, "Logical width remains 860 on 768h screen")
+        AreEqual(p:GetHeight(), 1080, "Logical height remains 1080 on 768h screen")
         local scaledH768 = p:GetHeight() * (p:GetScale() or 1)
         IsTrue(scaledH768 <= 748, "Scaled dashboard height must fit inside 768h viewport")
         IsTrue(scaledH768 >= 550, "Scaled dashboard height must stay readable")
@@ -2481,8 +2481,8 @@ local function RegisterSSTTests()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
         local p = ns.panel
         IsTrue(p ~= nil, "Config dashboard must exist")
-        AreEqual(p:GetWidth(), 1240, "Dashboard width must be 1240")
-        AreEqual(p:GetHeight(), 780, "Dashboard height must be 780")
+        AreEqual(p:GetWidth(), 860, "Dashboard width must be 860")
+        AreEqual(p:GetHeight(), 1080, "Dashboard height must be 1080")
 
         local expectedTabs = {
             "general", "sizing", "visuals", "colors",
