@@ -227,9 +227,10 @@ RegisterSlashCommands = function ()
             end
         end
     end
-    ---@type table
     local slashList = SlashCmdList
-    slashList["SUPERSWINGTIMER"] = handleSlash
+    if type(slashList) == "table" then
+        slashList["SUPERSWINGTIMER"] = handleSlash
+    end
 end
 
 RegisterSlashCommands()
@@ -399,9 +400,10 @@ frame:RegisterEvent("ADDON_LOADED")
 ---@param ... SSTLuaValue
 local function OnEvent(_, event, ...)
     if event == "ADDON_LOADED" then
-        ---@type string
+        ---@type SSTLuaValue
         local name = ...
-        if name == addonName then
+        local nameStr = name --[[@as string?]]
+        if nameStr == addonName then
             ---@param err SSTLuaValue
             ---@return string
             local function onInitError(err)
@@ -411,7 +413,7 @@ local function OnEvent(_, event, ...)
                 end
                 return stack or tostring(err)
             end
-            ---@type boolean, string
+            ---@type boolean, string?
             local initOk, initErr = xpcall(OnAddonLoaded, onInitError)
             if not initOk then
                 local handler = geterrorhandler()
@@ -426,8 +428,11 @@ local function OnEvent(_, event, ...)
             ns.HandlePlayerSwing(...)
         end
     elseif event == "PLAYER_SWING_RANGE_UPDATE" then
-        ---@type number?, boolean?, boolean?
-        local swingType, isInRange, checksRange = ...
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawType, rawInRange, rawChecks = ...
+        local swingType = rawType --[[@as number?]]
+        local isInRange = rawInRange --[[@as boolean?]]
+        local checksRange = rawChecks --[[@as boolean?]]
         if not ns.IsSecretValue(swingType) and swingType ~= nil then
             ns.swingRangeCache = ns.swingRangeCache or {}
             if not ns.IsSecretValue(checksRange) and not ns.IsSecretValue(isInRange) and checksRange then
@@ -446,15 +451,21 @@ local function OnEvent(_, event, ...)
         -- the restricted combat log is replaced by UNIT_COMBAT for swing
         -- resolution. The payload is (unitTarget, event, flagText, amount,
         -- schoolMask) and `amount` is a secret value, so `amount` is skipped.
-        ---@type string?, string?, string?, SSTLuaValue, number?
-        local unitTarget, combatEvent, flagText, _, schoolMask = ...
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawTarget, rawEvent, rawFlag, _, rawMask = ...
+        local unitTarget = rawTarget --[[@as string?]]
+        local combatEvent = rawEvent --[[@as string?]]
+        local flagText = rawFlag --[[@as string?]]
+        local schoolMask = rawMask --[[@as number?]]
         if ns.HandleUnitCombat then
             ns.HandleUnitCombat(unitTarget, combatEvent, flagText, schoolMask)
         end
     elseif event == "UNIT_SPELLCAST_SENT" then
         if ns.playerClass == "HUNTER" and ns.NoteTrapCastSent then
-            ---@type string?, SSTLuaValue, SSTLuaValue, number?
-            local sentUnit, _, _, sentSpellId = ...
+            ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue, SSTLuaValue
+            local rawUnit, _, _, rawSpellId = ...
+            local sentUnit = rawUnit --[[@as string?]]
+            local sentSpellId = rawSpellId --[[@as number?]]
             -- Spellcast args are SecretWhenUnitSpellCastRestricted on
             -- Forever: compare through SafeString, never raw.
             if ns.SafeString and ns.SafeString(sentUnit) == "player" then
@@ -468,8 +479,10 @@ local function OnEvent(_, event, ...)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         ns.HandleSpellcastSucceeded(...)
         if ns.RecordHunterHawkCast then
-            ---@type string?, SSTLuaValue, number?
-            local castUnit, _, castSpellId = ...
+            ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+            local rawUnit, _, rawSpellId = ...
+            local castUnit = rawUnit --[[@as string?]]
+            local castSpellId = rawSpellId --[[@as number?]]
             if ns.SafeString and ns.SafeString(castUnit) == "player" then
                 ns.RecordHunterHawkCast(castSpellId)
             end
@@ -612,8 +625,9 @@ local function OnEvent(_, event, ...)
             ns.ApplyVisibility()
         end
     elseif event == "UNIT_ATTACK_SPEED" then
-        ---@type string?
-        local unit = ...
+        ---@type SSTLuaValue
+        local rawUnit = ...
+        local unit = rawUnit --[[@as string?]]
         if unit == "player" then
             ns.SyncMeleeTimerSpeed("mh", nil, true)
             ns.SyncMeleeTimerSpeed("oh", nil, true)
@@ -621,8 +635,9 @@ local function OnEvent(_, event, ...)
             ns.SyncMeleeTimerSpeed("enemy", nil, true)
         end
     elseif event == "UNIT_AURA" then
-        ---@type string?
-        local unit = ...
+        ---@type SSTLuaValue
+        local rawUnit = ...
+        local unit = rawUnit --[[@as string?]]
         if unit == "target" and ns.InvalidateTargetAuraSnapshot then
             ns.InvalidateTargetAuraSnapshot()
         end
@@ -684,8 +699,10 @@ local function OnEvent(_, event, ...)
         end
     elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT"
         or event == "UNIT_DISPLAYPOWER" or event == "UNIT_MAXPOWER" then
-        ---@type string?, string?
-        local unit, powerType = ...
+        ---@type SSTLuaValue, SSTLuaValue
+        local rawUnit, rawPower = ...
+        local unit = rawUnit --[[@as string?]]
+        local powerType = rawPower --[[@as string?]]
         if unit == "player" then
             if ns.playerClass == "ROGUE" and ns.HandleRogueEnergyPowerUpdate and (powerType == nil or powerType == "ENERGY") then
                 ns.HandleRogueEnergyPowerUpdate(unit, powerType)
@@ -700,8 +717,9 @@ local function OnEvent(_, event, ...)
             end
         end
     elseif event == "UNIT_RANGEDDAMAGE" then
-        ---@type string?
-        local unit = ...
+        ---@type SSTLuaValue
+        local rawUnit = ...
+        local unit = rawUnit --[[@as string?]]
         if unit == "player" then
             ns.SyncRangedTimerSpeed(nil, true)
         end
@@ -720,8 +738,10 @@ local function OnEvent(_, event, ...)
         if ns.playerClass == "HUNTER" and ns.HandleTrapCooldownEvent then
             -- Payload: (spellID, baseSpellID, category, ...) - override
             -- spells report the base ID second.
-            ---@type number?, number?
-            local trapSpellId, trapBaseSpellId = ...
+            ---@type SSTLuaValue, SSTLuaValue
+            local rawTrapId, rawBaseId = ...
+            local trapSpellId = rawTrapId --[[@as number?]]
+            local trapBaseSpellId = rawBaseId --[[@as number?]]
             ns.HandleTrapCooldownEvent(trapSpellId, trapBaseSpellId)
         end
         if ns.playerClass == "HUNTER" and ns.GetAutoShotCooldown then
@@ -771,8 +791,9 @@ local function OnEvent(_, event, ...)
             ns.HandleWeaponSlotChanged()
         end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-        ---@type number?
-        local slot = ...
+        ---@type SSTLuaValue
+        local rawSlot = ...
+        local slot = rawSlot --[[@as number?]]
         ns.UpdateOHBar()
         ns.SanityCheckTimers(true)
         -- Invalidate cached ranged speed on weapon swap so the hunter bar
@@ -785,8 +806,10 @@ local function OnEvent(_, event, ...)
             end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        ---@type boolean?, boolean?
-        local isInitialLogin, isReloadingUi = ...
+        ---@type SSTLuaValue, SSTLuaValue
+        local rawInitial, rawReload = ...
+        local isInitialLogin = rawInitial --[[@as boolean?]]
+        local isReloadingUi = rawReload --[[@as boolean?]]
         ns.playerInCombat = false
         ns.OnPlayerEnteringWorld(isInitialLogin, isReloadingUi)
         if ns.playerClass == "HUNTER" and ns.RestoreHunterArmedTraps then

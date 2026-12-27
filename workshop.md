@@ -45,17 +45,22 @@ Root: `./` — Path A, existing directory, local-only. This file is the map
 SuperSwingTimer is a WoW addon (Lua 5.1). The workshop root is the addon
 repo, so workshop files are never addon code:
 
-- Never reference `desks/`, `bench/`, `workshop.md`, `CAIRN.md`, or
+- Never reference `desks/`, `bench/`, `types/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-12-25, v0.4.6): `lua5.1 run_tests.lua` →
-  **341/341**; shipped-file `wowlua_ls check .` → **0 errors**, 7 baseline
+- Gates (verified 2026-12-27, v0.4.7): `lua5.1 run_tests.lua` →
+  **347/347**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
   `unused-function` warnings (non-signals, see below), type coverage
-  **99.7%** (hints 855 hidden; `missing-*-annotation` at 0);
-  `git diff --check` → clean. Use `wowlua_ls` for every Lua syntax/lint
-  check, never `luac` or `luajit`. The system `lua` on this machine is
-  5.5, which lacks the global `unpack` and fails 12 config tests: always
-  run the suite with `lua5.1`.
+  **99.7%** (hints 778 hidden; `missing-*-annotation` at 0); in-place
+  `lua-language-server --check . --checklevel=Warning` → **0 errors, 0
+  warnings** (with `"diagnostics": { "disable": [] }` empty and
+  `types/wow_luals_meta.lua` in `workspace.library`); `git diff --check` →
+  clean. Never copy files outside the repo to lint and never disable
+  diagnostics in `.luarc.json` or `.wowluarc.json`. Use `wowlua_ls` and
+  `lua-language-server` for Lua syntax/lint checks, never `luac` or
+  `luajit`. The system `lua` on this machine is 5.5, which lacks the
+  global `unpack` and fails 12 config tests: always run the suite with
+  `lua5.1`.
 - **Analyzer workflow (2026-11-27): use the LSP tools, not the batch CLI.**
   `wowlua_ls check .` re-analyzes the whole workspace on every call — one
   to two seconds per run plus a full cross-file harvest, and it is the
@@ -70,10 +75,11 @@ repo, so workshop files are never addon code:
     same speed.
   Reserve `wowlua_ls check .` for one final confirmation before a release
   commit, never as the inner loop.
-- **Analyzer policy:** `wowlua_ls` (server or CLI) is the only analyzer
-  for this repo. `luacheck` is retired — it does not model the WoW API,
-  secrets, or flavors, and its output was pure churn. Never add it back
-  to a gate, a doc, or a report.
+- **Analyzer policy:** `wowlua_ls` (server or CLI) and
+  `lua-language-server` (`luals`) are the analyzers for this repo (run
+  in-place, with `"diagnostics": { "disable": [] }` empty). `luacheck` is
+  retired — it does not model the WoW API, secrets, or flavors, and its
+  output was pure churn. Never add it back to a gate, a doc, or a report.
 - **A whole-file pass is the unit of work, not a whole-tree pass.** Fix a
   file, read its diagnostics, move on; a repo-wide run only re-reports
   noise you already triaged and hides which case actually regressed.
@@ -170,30 +176,22 @@ repo, so workshop files are never addon code:
 - **v0.4.4 is the last committed release** at HEAD `e670ce4` (2026-12-21,
   "feat: v0.4.4 class/hud fixes"). DB schema `75`; version surfaces
   aligned across TOC, Constants fallback, harness mock, and test assertion.
-- **v0.4.6 is uncommitted on top of it** (2026-12-25, migration split + diag/type pass
-  2026-12-24): the shared player-aura snapshot (one helpful-aura scan per
-  TTL window serving every tracked-icon getter, plus the ten remaining
-  direct scans migrated with secret-gated fallbacks and Lightning Shield's
-  charge count taken from the matched slot), the one-second trap spellbook
-  probe cache, the 1080x760 logo-palette dashboard rebuild (slider-by-key
-  reset defaults, StatusBar fills, wheel/right-click reset, ability icons,
-  header class icon), the enterprise diagnostics rebuild (single-snapshot
-  reporting, trace ring with pre-error context, `/sst diag trace`, honest
-  profiler rates + precise-clock timer cross-check, re-entrancy-guarded
-  capture, lazy handler re-chain), the review-fix set (cast-fraction
-  millisecond units on every supported client, trap-cache lookup failures,
-  class-utility placeholder in move mode, cooldown anchor before drag,
-  trinket/consumable icon projection, slider steps reaching 15px, trace-age
-  single rounding, skipped-sample wording, `/sst reset` vs. move-mode lock
-  restore, same-dispatch toggle dedupe, trace pcall decoupling, spark scale
-  agreement on all four application sites, duplicate Forever slider removed,
-  seven slider fallback corrections, secret charge badge visibility on Forever, profiler tamper test clock sync, trap candidate loop continuing past failed probes, utility placeholder following live drag offsets), and the `wowlua_ls` type pass
-  (coverage 63.8% → 99.7%, 0 errors, only baseline `unused-function`
-  warnings, zero new suppressions).
-  Suite 321 → 341. DB schema `v76` (spark/weave-spark texture to
-  `WHITE8X8`, unset width seeds to 4, unset height seeds to bar height).
-  Version bumped in TOC, Constants fallback, harness mock, and test
-  assertion. The in-game CPU drop on Forever is still unverified.
+- **v0.4.7 is uncommitted on top of it** (2026-12-27; includes v0.4.5,
+  v0.4.6 migration split, and v0.4.7): spark sync & combat-end hide, Hunter
+  cast bar independent color, `0.85` darker bar background alpha, hit-only
+  swing landing flash, 3-HUD organization (**Main HUD** rotation, 6-icon
+  **Cooldown HUD** with 2–12 slider, movable **Class Utility HUD** on WoW
+  Forever via `ns.RefreshForeverUtilityAnchor()`), all 4 Hunter traps
+  (`immolation`/`explosive`/`freezing`/`frost`) with Forever shared-cooldown
+  support, `860×1080` 2-column class-filtered dashboard, DB schema `v77`,
+  **347/347** headless tests, and dual-linter clean (`wowlua_ls` 0 errors /
+  8 baseline `unused-function` / 99.7% coverage; `lua-language-server` 0
+  errors / 0 warnings with `"diagnostics.disable": []` and
+  `types/wow_luals_meta.lua`). Earlier v0.4.5/v0.4.6 work included the
+  shared player-aura snapshot, 1s trap spellbook cache, diagnostics rebuild,
+  and `SuperSwingTimer_Migrations.lua` split. The in-game CPU drop on
+  Forever and v0.4.7 visual/Forever checks still need operator in-game
+  verification.
 - **History, before v0.4.4 was committed:** v0.4.2 was the last committed
   release at `5216303`, and v0.4.3 and v0.4.4 were uncommitted on top of it.
   v0.4.3 (2026-12-20)
@@ -219,7 +217,7 @@ repo, so workshop files are never addon code:
 - In-game verification is `/sst diag` (plus `/sst diag cooldownHud`,
   `/sst diag auraGroup`); the operator no longer uses WoWUnit in-game.
   `SuperSwingTimer_Tests.lua` is not in the production TOC and is only
-  the input to the headless suite (`lua5.1 run_tests.lua`, 341 tests).
+  the input to the headless suite (`lua5.1 run_tests.lua`, 347 tests).
 - No CI. The operator zips and uploads manually.
 - The operator verifies in-game before releasing; code reading alone
   never establishes runtime/API behavior.

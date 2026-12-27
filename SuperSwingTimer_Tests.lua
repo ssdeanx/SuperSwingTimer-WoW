@@ -1,4 +1,3 @@
----@diagnostic disable: undefined-global
 -- ============================================================
 -- File role: WoWUnit in-game test suite for SuperSwingTimer
 -- Depends on: WoWUnit addon (optional, skipped cleanly)
@@ -167,7 +166,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.6", 1, true) ~= nil, "TOC Version must be v0.4.6")
+        IsTrue(content:find("## Version: v0.4.7", 1, true) ~= nil, "TOC Version must be v0.4.7")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -1133,11 +1132,12 @@ local function RegisterSSTTests()
         ns.GetAlignedTime = function() return tNow end
         ns.ClearHunterArmedTrap()
 
-        local okFire = ns.HandleHunterTrapSpellcast("player", "Cast-1", 14305) -- Immolation Trap r5
+        local okFire = ns.HandleHunterTrapSpellcast("player", "Cast-1", 14305)  -- Immolation Trap r5
         local okFrost = ns.HandleHunterTrapSpellcast("player", "Cast-2", 14311) -- Freezing Trap r3
         local bothActive = ns.HasActiveHunterArmedTrap(tNow + 10)
-        local fireRem = ns.hunterArmedTraps and ns.hunterArmedTraps.fire and (ns.hunterArmedTraps.fire.expiresAt - tNow)
-        local frostRem = ns.hunterArmedTraps and ns.hunterArmedTraps.frost and (ns.hunterArmedTraps.frost.expiresAt - tNow)
+        local fireRem = ns.hunterArmedTraps and ns.hunterArmedTraps.immolation and (ns.hunterArmedTraps.immolation.expiresAt - tNow)
+        local frostRem = ns.hunterArmedTraps and ns.hunterArmedTraps.freezing and
+            (ns.hunterArmedTraps.freezing.expiresAt - tNow)
 
         -- Secret spellID payload must safely no-op without throwing
         local secretID = {}
@@ -2205,7 +2205,8 @@ local function RegisterSSTTests()
         IsTrue(st.frame ~= nil and st.frame:IsShown(), "HUD container stays shown in move mode with the HUD disabled")
         IsTrue(st.frame ~= nil and st.frame._dragOverlay ~= nil and st.frame._dragOverlay:IsShown(),
             "main group handle is shown in move mode with the HUD disabled")
-        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown(), "utility container stays shown in move mode with the HUD disabled")
+        IsTrue(st.utilityFrame ~= nil and st.utilityFrame:IsShown(),
+            "utility container stays shown in move mode with the HUD disabled")
         IsTrue(st.utilityOverlay ~= nil and st.utilityOverlay:IsShown(),
             "utility group handle is shown in move mode with the HUD disabled")
 
@@ -2248,7 +2249,8 @@ local function RegisterSSTTests()
         -- even when no utility render follows the stop.
         ns.StartMoveMode()
         ns.SyncUtilityGroupMoveState()
-        IsTrue(type(ns.SyncUtilityGroupMoveState) == "function", "SyncUtilityGroupMoveState is exported for move-mode exit")
+        IsTrue(type(ns.SyncUtilityGroupMoveState) == "function",
+            "SyncUtilityGroupMoveState is exported for move-mode exit")
         local overlay = ns.GetUtilityGroupOverlay()
         if overlay ~= nil then
             IsTrue(overlay:IsShown(), "class utility handle shows in move mode")
@@ -2302,20 +2304,20 @@ local function RegisterSSTTests()
         local origGetWidth = UIParent.GetWidth
         local origGetHeight = UIParent.GetHeight
 
-        -- Simulate spacious 1440p/1200p screen: keeps logical 1080x760 at 1.0 scale
+        -- Simulate spacious 1440p/1200p screen: keeps logical 860x1080 at 1.0 scale
         UIParent.GetWidth = function() return 1920 end
         UIParent.GetHeight = function() return 1200 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 1080, "Dashboard logical width must be 1080")
-        AreEqual(p:GetHeight(), 760, "Dashboard logical height must be 760")
+        AreEqual(p:GetWidth(), 860, "Dashboard logical width must be 860")
+        AreEqual(p:GetHeight(), 1080, "Dashboard logical height must be 1080")
         AreEqual(p:GetScale(), 1.0, "Dashboard scale must be 1.0 on tall viewport")
 
         -- Simulate 1080p UIScale=1.0 screen (virtual height 768): scales to fit cleanly
         UIParent.GetWidth = function() return 1366 end
         UIParent.GetHeight = function() return 768 end
         ns.ApplyConfigPanelResponsiveSize(p)
-        AreEqual(p:GetWidth(), 1080, "Logical width remains 1080 on 768h screen")
-        AreEqual(p:GetHeight(), 760, "Logical height remains 760 on 768h screen")
+        AreEqual(p:GetWidth(), 860, "Logical width remains 860 on 768h screen")
+        AreEqual(p:GetHeight(), 1080, "Logical height remains 1080 on 768h screen")
         local scaledH768 = p:GetHeight() * (p:GetScale() or 1)
         IsTrue(scaledH768 <= 748, "Scaled dashboard height must fit inside 768h viewport")
         IsTrue(scaledH768 >= 550, "Scaled dashboard height must stay readable")
@@ -2444,7 +2446,8 @@ local function RegisterSSTTests()
         if tabBtn and tabBtn.refresh then
             tabBtn.refresh()
             local r, g = tabBtn.label:GetTextColor()
-            IsTrue(r ~= nil and r > 0.9 and g ~= nil and g > 0.9, "Active tab text should use the logo white primary text")
+            IsTrue(r ~= nil and r > 0.9 and g ~= nil and g > 0.9,
+                "Active tab text should use the logo white primary text")
             Exists(tabBtn.activeBorder, "Active tab should have active bottom border texture")
         end
     end
@@ -2478,8 +2481,8 @@ local function RegisterSSTTests()
         if not ns.panel and ns.InitConfig then ns.InitConfig() end
         local p = ns.panel
         IsTrue(p ~= nil, "Config dashboard must exist")
-        AreEqual(p:GetWidth(), 1080, "Dashboard width must be 1080")
-        AreEqual(p:GetHeight(), 760, "Dashboard height must be 760")
+        AreEqual(p:GetWidth(), 860, "Dashboard width must be 860")
+        AreEqual(p:GetHeight(), 1080, "Dashboard height must be 1080")
 
         local expectedTabs = {
             "general", "sizing", "visuals", "colors",
@@ -2509,13 +2512,18 @@ local function RegisterSSTTests()
         p.searchBox:SetText("seal")
         p.ReflowConfigSections()
 
-        local colorsMatch, classMatch = 0, 0
+        local colorsMatch, generalMatch = 0, 0
         for _, tb in ipairs(p.quickTabButtons or {}) do
             if tb.tabId == "colors" then colorsMatch = tb.matchCount or 0 end
-            if tb.tabId == "class" then classMatch = tb.matchCount or 0 end
         end
         IsTrue(colorsMatch >= 10, "Search 'seal' should match seal colors on colors tab")
-        IsTrue(classMatch >= 5, "Search 'seal' should match Paladin seal options on class tab")
+
+        p.searchBox:SetText("bar")
+        p.ReflowConfigSections()
+        for _, tb in ipairs(p.quickTabButtons or {}) do
+            if tb.tabId == "general" then generalMatch = tb.matchCount or 0 end
+        end
+        IsTrue(generalMatch >= 3, "Search 'bar' should match bar options on general tab")
 
         p.searchBox:SetText("")
         p.ReflowConfigSections()
@@ -3563,7 +3571,7 @@ local function RegisterSSTTests()
 
         ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.01)
         AreEqual(meleeCalls, 1, 'the landing callback runs when the swing lands')
-        AreEqual(flashCalls, 1, 'the landing flash runs when the swing lands')
+        AreEqual(flashCalls, 0, 'timer-only fallback does not flash without hit confirmation')
 
         ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.5)
         AreEqual(meleeCalls, 1, 'the landing callbacks must fire exactly once per swing')
@@ -4582,16 +4590,21 @@ local function RegisterSSTTests()
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.SHAMAN, 324) ~= nil, "Lightning Shield in CLASS_UTILITY_SPELLS")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 403215), "Forever utility flattens Commanding rank")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.WARRIOR, 6673), "Forever utility flattens Battle Shout")
-        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165), "Forever utility includes Aspect of the Hawk in Class Utility")
-        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324), "Forever utility includes Lightning Shield on left side")
-        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 52127), "Forever utility includes Water Shield on left side")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.HUNTER, 13165),
+            "Forever utility includes Aspect of the Hawk in Class Utility")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 324),
+            "Forever utility includes Lightning Shield on left side")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.SHAMAN, 52127),
+            "Forever utility includes Water Shield on left side")
         IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PALADIN, 25780), "Forever utility has Righteous Fury")
-        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PRIEST, 1243), "Forever utility has priest Fortitude (caster-ready)")
+        IsTrue(flatContains(ns.FOREVER_UTILITY_SPELLS.PRIEST, 1243),
+            "Forever utility has priest Fortitude (caster-ready)")
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.MAGE, 1459) ~= nil, "Arcane Intellect in Mage CLASS_UTILITY_SPELLS")
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.DRUID, 16864) ~= nil, "Omen of Clarity in Druid CLASS_UTILITY_SPELLS")
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PRIEST, 14752) ~= nil, "Divine Spirit in Priest CLASS_UTILITY_SPELLS")
         IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PRIEST, 15473) ~= nil, "Shadowform in Priest CLASS_UTILITY_SPELLS")
-        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PALADIN, 1038) ~= nil, "Blessing of Salvation in Paladin CLASS_UTILITY_SPELLS")
+        IsTrue(entryWith(ns.CLASS_UTILITY_SPELLS.PALADIN, 1038) ~= nil,
+            "Blessing of Salvation in Paladin CLASS_UTILITY_SPELLS")
     end
 
     function ForeverAura:RoguePoolBand_FamilyValues()
@@ -4631,19 +4644,19 @@ local function RegisterSSTTests()
     function ForeverAura:ConsumableClassifier_States()
         local carried, idx = ns.ClassifyConsumableStates({
             { count = 0, startTime = 100, duration = 60, readable = true },
-            { count = 2, startTime = 0, duration = 0, readable = true },
+            { count = 2, startTime = 0,   duration = 0,  readable = true },
         })
         AreEqual(carried, "carried", "First carried wins over earlier cooldown")
         AreEqual(idx, 2, "Carried index is the carried ladder slot")
         local cdState, cdIdx = ns.ClassifyConsumableStates({
-            { count = 0, startTime = 0, duration = 0, readable = true },
+            { count = 0, startTime = 0,   duration = 0,  readable = true },
             { count = 0, startTime = 100, duration = 60, readable = true },
         })
         AreEqual(cdState, "cooldown", "Live cooldown keeps slot visible at zero count")
         AreEqual(cdIdx, 2, "Cooldown index")
         local unkState = ns.ClassifyConsumableStates({
             { count = nil, startTime = 0, duration = 0, readable = false },
-            { count = 0, startTime = 0, duration = 0, readable = true },
+            { count = 0,   startTime = 0, duration = 0, readable = true },
         })
         AreEqual(unkState, "unknown", "Unreadable read paints unknown face")
         local hiddenState = ns.ClassifyConsumableStates({
@@ -4651,8 +4664,8 @@ local function RegisterSSTTests()
         })
         AreEqual(hiddenState, nil, "All-zero readable ladder hides the slot")
         local cdBeatsUnknown = ns.ClassifyConsumableStates({
-            { count = nil, startTime = 0, duration = 0, readable = false },
-            { count = 0, startTime = 100, duration = 60, readable = true },
+            { count = nil, startTime = 0,   duration = 0,  readable = false },
+            { count = 0,   startTime = 100, duration = 60, readable = true },
         })
         AreEqual(cdBeatsUnknown, "cooldown", "Live cooldown beats an unknown sibling read")
     end
@@ -4709,14 +4722,15 @@ local function RegisterSSTTests()
         SuperSwingTimerDB = { colors = { clipSafe = safeDefault, clipZone = zoneDefault } }
 
         local r, g, b, a = ns.ResolveHunterCastBarColor(true, base)
-        AreEqual(r, safeDefault.r, "safe verdict paints the safe tint")
-        AreEqual(g, safeDefault.g, "safe verdict paints the safe tint (g)")
-        AreEqual(b, safeDefault.b, "safe verdict paints the safe tint (b)")
-        AreEqual(a, safeDefault.a, "safe verdict paints the safe tint (a)")
-        r, g, b = ns.ResolveHunterCastBarColor(false, base)
-        AreEqual(r, zoneDefault.r, "clipping verdict paints the clip tint")
-        AreEqual(g, zoneDefault.g, "clipping verdict paints the clip tint (g)")
-        AreEqual(b, zoneDefault.b, "clipping verdict paints the clip tint (b)")
+        AreEqual(r, base.r, "safe verdict keeps cast bar base colour (r)")
+        AreEqual(g, base.g, "safe verdict keeps cast bar base colour (g)")
+        AreEqual(b, base.b, "safe verdict keeps cast bar base colour (b)")
+        AreEqual(a, base.a, "safe verdict keeps cast bar base colour (a)")
+        r, g, b, a = ns.ResolveHunterCastBarColor(false, base)
+        AreEqual(r, base.r, "clipping verdict keeps cast bar base colour (r)")
+        AreEqual(g, base.g, "clipping verdict keeps cast bar base colour (g)")
+        AreEqual(b, base.b, "clipping verdict keeps cast bar base colour (b)")
+        AreEqual(a, base.a, "clipping verdict keeps cast bar base colour (a)")
         r, g, b, a = ns.ResolveHunterCastBarColor(nil, base)
         AreEqual(r, base.r, "unknown verdict keeps the base colour")
         AreEqual(g, base.g, "unknown verdict keeps the base colour (g)")
@@ -4842,8 +4856,10 @@ local function RegisterSSTTests()
         AreEqual(ns.TrapCooldownVerdict(1060, 1010, 1011, false), "expired", "Out-of-combat sighting is taken away")
         AreEqual(ns.TrapCooldownVerdict(nil, 1010, 1011, true), "sprung", "Unknown expiry still springs in combat")
         AreEqual(ns.TrapCooldownVerdict(1060, nil, 1011, true), "wait", "Missing sighting waits forever")
-        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1019.9), "keep", "Fresh cast SENT in confirm window keeps the trap")
-        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1010), "sprung", "Old cast SENT does not block the spring verdict")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1019.9), "keep",
+            "Fresh cast SENT in confirm window keeps the trap")
+        AreEqual(ns.TrapCooldownVerdict(1060, 1020, 1021, true, 1010), "sprung",
+            "Old cast SENT does not block the spring verdict")
     end
 
     function ForeverAura:HunterTrapPersistence_ReloadRoundTrip()
@@ -5641,15 +5657,14 @@ local function RegisterSSTTests()
         AreEqual(cx, -30, "class utility x offset persisted")
         AreEqual(cy, 40, "class utility y offset persisted")
 
-        -- The Forever class-utility row is the native aura container and
-        -- cannot be dragged, so bulk lock writes must leave its key alone.
+        -- Class Utility HUD is draggable on Forever too (repositioned via Move Mode).
         local prevForever = ns.isForever
         SuperSwingTimerDB.classUtilityHudLocked = nil
         ns.isForever = true
-        IsFalse(ns.IsHudGroupDraggable("classUtility"), "class utility is not draggable on Forever")
+        IsTrue(ns.IsHudGroupDraggable("classUtility"), "class utility is draggable on Forever")
         IsTrue(ns.IsHudGroupDraggable("utility"), "utility group stays draggable on Forever")
         ns.SetAllHudGroupsLocked(false)
-        AreEqual(SuperSwingTimerDB.classUtilityHudLocked, nil, "bulk unlock skips the Forever class utility key")
+        IsFalse(SuperSwingTimerDB.classUtilityHudLocked, "bulk unlock frees the Forever class utility key")
         IsFalse(SuperSwingTimerDB.utilityHudLocked, "bulk unlock still frees the utility group")
         ns.isForever = prevForever
 
@@ -5680,8 +5695,12 @@ local function RegisterSSTTests()
         IsTrue(type(db.colors) == "table" and type(db.colors.druidComboPoints) == "table",
             "v72 seeds colors.druidComboPoints")
 
-        local custom = { version = 71, showDruidComboPoints = false, comboPointStyle = "pips",
-            colors = { druidComboPoints = { r = 0.1, g = 0.2, b = 0.3, a = 0.9 } } }
+        local custom = {
+            version = 71,
+            showDruidComboPoints = false,
+            comboPointStyle = "pips",
+            colors = { druidComboPoints = { r = 0.1, g = 0.2, b = 0.3, a = 0.9 } }
+        }
         ns.MigrateDB(custom)
         AreEqual(custom.showDruidComboPoints, false, "v72 preserves custom showDruidComboPoints")
         AreEqual(custom.comboPointStyle, "pips", "v72 preserves custom comboPointStyle")
@@ -5728,11 +5747,19 @@ local function RegisterSSTTests()
         IsTrue(type(ns.DB_DEFAULTS.utilityIconsHidden) == "table",
             "DB_DEFAULTS carries utilityIconsHidden so Reset Defaults clears it")
 
-        local custom = { version = 73, utilityHudLocked = false, classUtilityHudLocked = false,
-            cooldownHudLocked = false, cooldownHudMatchBarWidth = true, cooldownHudZoomIcons = false,
-            cooldownHudBorderSize = 2, utilityIconSpacing = 7, foreverAuraIconSpacing = 5,
+        local custom = {
+            version = 73,
+            utilityHudLocked = false,
+            classUtilityHudLocked = false,
+            cooldownHudLocked = false,
+            cooldownHudMatchBarWidth = true,
+            cooldownHudZoomIcons = false,
+            cooldownHudBorderSize = 2,
+            utilityIconSpacing = 7,
+            foreverAuraIconSpacing = 5,
             utilityIconsHidden = { [5384] = true },
-            positions = { utilityHud = { x = 5, y = 6 }, classUtilityHud = { x = -3, y = 2 } } }
+            positions = { utilityHud = { x = 5, y = 6 }, classUtilityHud = { x = -3, y = 2 } }
+        }
         ns.MigrateDB(custom)
         AreEqual(custom.utilityHudLocked, false, "v74 preserves custom utilityHudLocked")
         AreEqual(custom.classUtilityHudLocked, false, "v74 preserves custom classUtilityHudLocked")
@@ -6614,7 +6641,6 @@ local function RegisterSSTTests()
         ns.RefreshCooldownHUD()
     end
 
-
     -- ============================================================
     -- SST-AuditV041: v0.4.1 audit fix pins (H1-H7, M1-M18, cheap lows).
     -- Behavioral where the seam is reachable headless; source-content
@@ -6878,7 +6904,8 @@ local function RegisterSSTTests()
         if setMockTime then setMockTime(119.0) end
         local c1, cr1, cs1 = ns.GetHunterHawkSlot(1)
         local c2 = ns.GetHunterHawkSlot(2)
-        IsTrue(c1 == true and math.abs(cr1 - 4) < 1e-9 and cs1 == 105.0, 'expired hawk #1 promotes hawk #2 to slot 1 at 4s')
+        IsTrue(c1 == true and math.abs(cr1 - 4) < 1e-9 and cs1 == 105.0,
+            'expired hawk #1 promotes hawk #2 to slot 1 at 4s')
         IsFalse(c2 == true, 'slot 2 clears once only 1 hawk remains')
 
         if ns.ResetHunterHawkCasts then ns.ResetHunterHawkCasts() end
@@ -6949,7 +6976,7 @@ local function RegisterSSTTests()
         AreEqual(catByKey.rapid_fire, "utility", "Rapid Fire splits to Utility HUD")
         AreEqual(catByKey.bestial_wrath, "utility", "Bestial Wrath splits to Utility HUD")
         AreEqual(catByKey.volley, "utility", "Volley splits to Utility HUD")
-        AreEqual(catByKey.raptor_strike, "utility", "Raptor Strike splits to Utility HUD")
+        AreEqual(catByKey.raptor_strike, "offensive", "Raptor Strike stays in main offensive HUD")
 
         local expectedSplits = {
             WARRIOR = {
@@ -7223,10 +7250,8 @@ local function RegisterSSTTests()
         IsTrue(fv:find('scanUnanswerable', 1, true) ~= nil, 'stance scan tracks unanswerable rows')
         IsTrue(fv:find('ns.SafeNumber(spellID)', 1, true) ~= nil, 'stance spellID is SafeNumber-read')
         -- H5: Forever-dead controls gated with honest wording; Forever slider stays.
-        IsTrue(cf:find('Per-Spell Utility Icons (Classic/Titanforge)', 1, true) ~= nil,
+        IsTrue(cf:find('Class Utility Spells (WoW Forever)', 1, true) ~= nil,
             'per-spell utility toggles are Forever-gated')
-        IsTrue(cf:find('class utility group lock forever native', 1, true) ~= nil,
-            'class-utility lock row is Forever-gated')
         IsTrue(cf:find('class utility icon spacing forever native', 1, true) ~= nil,
             'utility icon spacing slider is Forever-gated')
         IsTrue(cf:find('Forever Aura Icon Spacing (px)', 1, true) ~= nil,
@@ -7241,13 +7266,17 @@ local function RegisterSSTTests()
             'totem cooldown swipe uses Cooldown:SetCooldownFromDurationObject')
         IsTrue(cm:find('entry.cooldown.SetTimerDuration', 1, true) == nil,
             'totem cooldown swipe no longer calls non-existent Cooldown:SetTimerDuration')
-        IsTrue(cd:find('u:SetPoint("CENTER", UIParent, "CENTER", 280 + (offsetX or 0), -50 + (offsetY or 0))', 1, true) ~= nil,
+        IsTrue(
+            cd:find('u:SetPoint("CENTER", UIParent, "CENTER", 280 + (offsetX or 0), -50 + (offsetY or 0))', 1, true) ~=
+            nil,
             'utility split HUD is its own standalone UIParent group with offsetX')
-        IsTrue(cd:find('local utilPerRow = math_max(6, perRow)', 1, true) ~= nil,
-            'utility split HUD uses at least 6 columns per row')
+        IsTrue(cd:find('cooldownHudUtilityMaxPerRow', 1, true) ~= nil,
+            'cooldown HUD uses adjustable cooldownHudUtilityMaxPerRow setting')
         IsTrue(cm:find('groupFrame:SetPoint("CENTER", UIParent, "CENTER", anchorX, anchorY)', 1, true) ~= nil,
             'Class Utility group anchors directly to UIParent, never to swing bars')
-        IsTrue(fv:find('state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)', 1, true) ~= nil,
+        IsTrue(
+            fv:find('state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)', 1, true) ~=
+            nil,
             'Forever Class Utility container anchors directly to UIParent, never to swing bars')
         IsTrue(ui:find('ns.IsSecretValue(enemyName)', 1, true) ~= nil,
             'enemy fallback label checks IsSecretValue before string comparison')
@@ -7283,7 +7312,9 @@ local function RegisterSSTTests()
         IsTrue(cm:find('SetPoint("BOTTOMRIGHT", foreverUtil', 1, true) == nil,
             'trap icons never anchor to Forever native AuraContainer')
         local trapStart = cm:find('local function EnsureTrapIcon(slot)', 1, true)
-        IsTrue(trapStart ~= nil and cm:sub(trapStart, trapStart + 250):find('CreateFrame("Frame", nil, UIParent)', 1, true) ~= nil,
+        IsTrue(
+            trapStart ~= nil and
+            cm:sub(trapStart, trapStart + 350):find('CreateFrame("Frame", nil, UIParent)', 1, true) ~= nil,
             'trap icons parent to UIParent instead of mhBar')
         IsTrue(cm:find('IsTrapSlotKnown', 1, true) ~= nil,
             'trap icons show in Class Utility whenever the Hunter knows traps')
@@ -7381,8 +7412,14 @@ local function RegisterSSTTests()
     function AuditV042:PauseShift_MovesLandingFields()
         local mh, oh = ns.timers.mh, ns.timers.oh
         local prev = {
-            mhState = mh.state, mhLast = mh.lastSwing, mhLand = mh.landingExpectedAt, mhNative = mh.nativeSwingUntil,
-            ohState = oh.state, ohLast = oh.lastSwing, ohLand = oh.landingExpectedAt, ohNative = oh.nativeSwingUntil,
+            mhState = mh.state,
+            mhLast = mh.lastSwing,
+            mhLand = mh.landingExpectedAt,
+            mhNative = mh.nativeSwingUntil,
+            ohState = oh.state,
+            ohLast = oh.lastSwing,
+            ohLand = oh.landingExpectedAt,
+            ohNative = oh.nativeSwingUntil,
             pause = ns.pauseSwingTime,
         }
         mh.state = 'swinging'; mh.lastSwing = 100.0; mh.landingExpectedAt = 102.6; mh.nativeSwingUntil = 102.6
@@ -7394,8 +7431,10 @@ local function RegisterSSTTests()
         IsTrue(math.abs(mh.nativeSwingUntil - 107.6) < 1e-9, 'MH nativeSwingUntil shifts with the pause')
         AreEqual(oh.landingExpectedAt, nil, 'nil OH landing stays nil')
         AreEqual(oh.nativeSwingUntil, nil, 'nil OH native window stays nil')
-        mh.state, mh.lastSwing, mh.landingExpectedAt, mh.nativeSwingUntil = prev.mhState, prev.mhLast, prev.mhLand, prev.mhNative
-        oh.state, oh.lastSwing, oh.landingExpectedAt, oh.nativeSwingUntil = prev.ohState, prev.ohLast, prev.ohLand, prev.ohNative
+        mh.state, mh.lastSwing, mh.landingExpectedAt, mh.nativeSwingUntil = prev.mhState, prev.mhLast, prev.mhLand,
+            prev.mhNative
+        oh.state, oh.lastSwing, oh.landingExpectedAt, oh.nativeSwingUntil = prev.ohState, prev.ohLast, prev.ohLand,
+            prev.ohNative
         ns.pauseSwingTime = prev.pause
     end
 
@@ -7428,9 +7467,16 @@ local function RegisterSSTTests()
         local t = ns.timers.ranged
         local prevGetAutoShot = ns.GetAutoShotCooldown
         local prev = {
-            state = t.state, last = t.lastSwing, dur = t.duration, speed = t.speed, land = t.landingExpectedAt,
-            native = t.nativeSwingUntil, nextCheck = t.nextSpeedCheckAt,
-            winStart = t.hiddenCastWindowStart, winDur = t.hiddenCastWindowDuration, haste = t.hastePercent,
+            state = t.state,
+            last = t.lastSwing,
+            dur = t.duration,
+            speed = t.speed,
+            land = t.landingExpectedAt,
+            native = t.nativeSwingUntil,
+            nextCheck = t.nextSpeedCheckAt,
+            winStart = t.hiddenCastWindowStart,
+            winDur = t.hiddenCastWindowDuration,
+            haste = t.hastePercent,
         }
         ns.GetAutoShotCooldown = function() return 1005.0, 3.0 end
         t.state = 'swinging'; t.lastSwing = 1000.0; t.duration = 2.9; t.speed = 2.9
@@ -7777,7 +7823,8 @@ local function RegisterSSTTests()
         -- each of the ten migrated consumers must be present.
         local iterCalls = CountOccurrences(cm, 'ns%.IteratePlayerAuras%(false%)')
         IsTrue(iterCalls >= 11,
-            'expected at least 11 ns.IteratePlayerAuras(false) call sites (1 builder consumer + 10 helpers), got ' .. iterCalls)
+            'expected at least 11 ns.IteratePlayerAuras(false) call sites (1 builder consumer + 10 helpers), got ' ..
+            iterCalls)
     end
 
     -- Slider reset-defaults resolve BY SAVED KEY from DB_DEFAULTS, never by
@@ -7833,7 +7880,9 @@ local function RegisterSSTTests()
         local ok, err = pcall(function()
             ns.isForever = true
             ns.IsAuraDataSecret = function() return true end
-            ns.UnitBuff = function() scans = scans + 1; error('secret aura read') end
+            ns.UnitBuff = function()
+                scans = scans + 1; error('secret aura read')
+            end
             if ns.InvalidatePlayerAuraSnapshot then ns.InvalidatePlayerAuraSnapshot() end
             local okRead, r, _, _, matched = pcall(ns.GetTrackedSpellRemaining, { spellId = 3045, name = 'Rapid Fire' })
             IsTrue(okRead, 'secret-mode tracked read must not error: ' .. tostring(r))
@@ -7892,8 +7941,12 @@ local function RegisterSSTTests()
             local warmedCount = s1.sstErrors
             -- External mutation bypassing Record: version does not move.
             table.insert(d.errors, 1, {
-                signature = "external-probe", message = "external-probe failure",
-                source = "lua", kind = "error", attributed = true, count = 1,
+                signature = "external-probe",
+                message = "external-probe failure",
+                source = "lua",
+                kind = "error",
+                attributed = true,
+                count = 1,
             })
             -- Within the TTL the memo still serves (bounded staleness)...
             local s2 = d.GetSummary()
@@ -8035,7 +8088,6 @@ local function RegisterSSTTests()
         AreEqual(custom.sparkHeight, 9, 'explicit sparkHeight is preserved')
         AreEqual(custom.sparkWidth, 3, 'explicit sparkWidth 3 is preserved')
     end
-
 
     -- Spark size must be identical whichever application path ran last:
     -- ApplySparkSettings (slider/init) scales like ApplyBarSize's resize
@@ -8187,15 +8239,20 @@ local function RegisterSSTTests()
         if not mainSrc then return end
         IsTrue(mainSrc:find('elseif unit == "target" then', 1, true) ~= nil,
             'UNIT_AURA target branch dispatches per-class without elseif short-circuit')
-        IsTrue(mainSrc:find('elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorDeepWoundsBar', 1, true) == nil,
+        IsTrue(
+            mainSrc:find('elseif unit == "target" and ns.playerClass == "WARRIOR" and ns.UpdateWarriorDeepWoundsBar', 1,
+                true) == nil,
             'old short-circuiting Warrior elseif chain removed')
         IsTrue(mainSrc:find('if ns.UpdateWarriorRendBar then ns.UpdateWarriorRendBar(true) end', 1, true) ~= nil,
             'Warrior Rend updates independently on UNIT_AURA(target)')
-        IsTrue(mainSrc:find('if ns.UpdateWarriorSunderArmorBar then ns.UpdateWarriorSunderArmorBar(true) end', 1, true) ~= nil,
+        IsTrue(
+            mainSrc:find('if ns.UpdateWarriorSunderArmorBar then ns.UpdateWarriorSunderArmorBar(true) end', 1, true) ~=
+            nil,
             'Warrior Sunder updates independently on UNIT_AURA(target)')
         IsTrue(mainSrc:find('if ns.UpdateDruidRipBar then ns.UpdateDruidRipBar(true) end', 1, true) ~= nil,
             'Druid Rip updates independently on UNIT_AURA(target)')
-        IsTrue(mainSrc:find('if ns.UpdateRogueExposeArmorBar then ns.UpdateRogueExposeArmorBar(true) end', 1, true) ~= nil,
+        IsTrue(
+            mainSrc:find('if ns.UpdateRogueExposeArmorBar then ns.UpdateRogueExposeArmorBar(true) end', 1, true) ~= nil,
             'Rogue Expose Armor updates independently on UNIT_AURA(target)')
     end
 
@@ -8206,7 +8263,9 @@ local function RegisterSSTTests()
         local scanned = 0
         ns.isForever = true
         ns.IsAuraDataSecret = function() return true end
-        _G.UnitAura = function() scanned = scanned + 1; return nil end
+        _G.UnitAura = function()
+            scanned = scanned + 1; return nil
+        end
         if ns.InvalidateTargetAuraSnapshot then ns.InvalidateTargetAuraSnapshot() end
         local snap = ns.GetTargetAuraSnapshot(true)
         IsTrue(type(snap) == 'table' and #snap == 0, 'secret aura mode returns empty snapshot')
@@ -8340,17 +8399,18 @@ local function RegisterSSTTests()
         local body = ui:sub(fnPos, fnPos + 2500)
         local nextFn = body:find('\nlocal function ', 10, true)
         if nextFn then body = body:sub(1, nextFn) end
-        IsTrue(body:find('ns.ResolveHunterCastBarColor(clipSafe, baseColor)', 1, true) ~= nil,
-            'cast bar paints the resolved clip colour instead of the base colour')
-        local baseWrites = 0
-        for _ in body:gmatch('SetStatusBarColor%(baseColor') do baseWrites = baseWrites + 1 end
-        AreEqual(baseWrites, 0, 'no branch bypasses the clip verdict with a raw base colour')
-
+        IsTrue(body:find('ns.ResolveHunterCastBarColor(nil, baseColor)', 1, true) ~= nil,
+            'cast bar paints its own configured base colour independently of clip zone')
         local base = { r = 0.1, g = 0.2, b = 0.3, a = 0.4 }
         local r1, g1, b1, a1 = ns.ResolveHunterCastBarColor(true, base)
         local r2, g2, b2 = ns.ResolveHunterCastBarColor(false, base)
         local r3, g3, b3, a3 = ns.ResolveHunterCastBarColor(nil, base)
-        IsTrue(r1 ~= r2 or g1 ~= g2 or b1 ~= b2, 'safe and clipped verdicts stay distinct colours')
+        AreEqual(r1, base.r, 'safe verdict keeps cast bar base colour')
+        AreEqual(g1, base.g, 'safe verdict keeps cast bar base colour (g)')
+        AreEqual(b1, base.b, 'safe verdict keeps cast bar base colour (b)')
+        AreEqual(r2, base.r, 'clipped verdict keeps cast bar base colour')
+        AreEqual(g2, base.g, 'clipped verdict keeps cast bar base colour (g)')
+        AreEqual(b2, base.b, 'clipped verdict keeps cast bar base colour (b)')
         AreEqual(a1, a3, 'verdict keeps the configured alpha')
         AreEqual(r3, base.r, 'unknown verdict falls back to the base colour')
         AreEqual(g3, base.g, 'unknown verdict falls back to the base colour')
@@ -8550,8 +8610,8 @@ local function RegisterSSTTests()
             'hunterRangeHelperWidth getter fallback matches DB default 7')
         IsTrue(cf:find('GetDBVal("shamanLightningTrackerGap") or 6', 1, true) ~= nil,
             'shamanLightningTrackerGap getter fallback matches DB default 6')
-        IsTrue(cf:find('GetDBVal("barBackgroundAlpha") or 0.4', 1, true) ~= nil,
-            'barBackgroundAlpha getter fallback matches DB default 0.4')
+        IsTrue(cf:find('GetDBVal("barBackgroundAlpha") or 0.85', 1, true) ~= nil,
+            'barBackgroundAlpha getter fallback matches DB default 0.85')
     end
 
     function AuditV042:Config_NoOrphanRogueEnergySwatch()
@@ -8561,6 +8621,169 @@ local function RegisterSSTTests()
         IsTrue(cf:find('AddColor("Rogue Energy Bar Fill"', 1, true) == nil,
             'orphaned Rogue Energy Bar Fill swatch removed')
         IsTrue(ns.rogueEnergyTotalBar == nil, 'and no rogue energy total bar exists to colour')
+    end
+
+    local V047 = WoWUnit("SST-V047", "ADDON_LOADED")
+
+    function V047:SparkSyncAndCombatEndHide()
+        local bar = ns.mhBar
+        Exists(bar, "mhBar must exist")
+        if not bar or not bar.sparkTexture then return end
+        bar:SetWidth(200)
+        ns.RefreshBarSparkPosition(bar, 0.5)
+        IsTrue(bar._lastSparkShown == true, "spark is shown at 50% progress")
+        AreEqual(bar._lastSparkPos, 100, "spark position matches 0.5 * 200 = 100px")
+        ns.ResetBarDisplay(bar)
+        IsTrue(bar._lastSparkShown == false, "spark hides on ResetBarDisplay / combat end")
+    end
+
+    function V047:SwingFlashOnHitOnly()
+        local origTrigger = ns.TriggerSwingLandingFlash
+        local calls = {}
+        ns.TriggerSwingLandingFlash = function(slot) calls[#calls + 1] = slot end
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.FireSwingLanding("mh", false)
+        AreEqual(#calls, 0, "miss does not trigger swing flash")
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.FireSwingLanding("mh")
+        AreEqual(#calls, 0, "unconfirmed timer completion does not trigger swing flash")
+
+        SetMockTime(1000)
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = 1000
+        ns.HandleUnitCombat("target", "MISS", nil, 1)
+        AreEqual(#calls, 0, "native HandleUnitCombat MISS does not trigger swing flash")
+
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = 1000
+        ns.HandleUnitCombat("target", "WOUND", nil, 1)
+        AreEqual(#calls, 1, "native HandleUnitCombat WOUND triggers swing flash")
+        AreEqual(calls[1], "mh", "hit flashes mh slot")
+        ns.TriggerSwingLandingFlash = origTrigger
+    end
+
+    function V047:RotationAbilitiesInMainHUD()
+        local wCat = ns._CooldownHUDTest.BuildClassCatalog("WARRIOR")
+        local wByKey = {}
+        for _, e in ipairs(wCat) do wByKey[e.key] = e.category end
+        AreEqual(wByKey.quick_strike, "offensive", "Quick Strike in Main HUD")
+        AreEqual(wByKey.victory_rush, "offensive", "Victory Rush in Main HUD")
+        AreEqual(wByKey.spearing_strike, "offensive", "Spearing Strike in Main HUD")
+        AreEqual(wByKey.thunder_clap, "offensive", "Thunder Clap in Main HUD")
+
+        local hCat = ns._CooldownHUDTest.BuildClassCatalog("HUNTER")
+        local hByKey = {}
+        for _, e in ipairs(hCat) do hByKey[e.key] = e.category end
+        AreEqual(hByKey.raptor_strike, "offensive", "Raptor Strike in Main HUD")
+        AreEqual(hByKey.summon_hawk, "offensive", "Summon Hawk preserved in Main HUD")
+
+        local pCat = ns._CooldownHUDTest.BuildClassCatalog("PALADIN")
+        local pByKey = {}
+        for _, e in ipairs(pCat) do pByKey[e.key] = e.category end
+        AreEqual(pByKey.holy_wrath, "offensive", "Holy Wrath in Main HUD")
+    end
+
+    function V047:SixIconDefaultsAndDarkAlpha()
+        AreEqual(ns.DB_DEFAULTS.cooldownHudMaxPerRow, 6, "Main HUD defaults to 6 icons per row")
+        AreEqual(ns.DB_DEFAULTS.cooldownHudUtilityMaxPerRow, 6, "Cooldown HUD defaults to 6 icons per row")
+        AreEqual(ns.DB_DEFAULTS.barBackgroundAlpha, 0.85, "Bar background alpha defaults to 0.85")
+        AreEqual(ns.DB_CURRENT_VERSION, 77, "DB_CURRENT_VERSION is 77")
+
+        local freshUpgrade = { version = 76 }
+        ns.MigrateDB(freshUpgrade)
+        AreEqual(freshUpgrade.version, 77, "Minimal v76 table migrates to v77")
+        AreEqual(freshUpgrade.cooldownHudMaxPerRow, 6, "Migration v77 seeds cooldownHudMaxPerRow = 6 when unset")
+        AreEqual(freshUpgrade.cooldownHudUtilityMaxPerRow, 6, "Migration v77 seeds cooldownHudUtilityMaxPerRow = 6 when unset")
+        AreEqual(freshUpgrade.barBackgroundAlpha, 0.85, "Migration v77 seeds barBackgroundAlpha = 0.85 when unset")
+        AreEqual(freshUpgrade.barBackgroundColor and freshUpgrade.barBackgroundColor.a, 0.85, "Migration v77 seeds barBackgroundColor.a = 0.85 when unset")
+
+        local custom = {
+            version = 76,
+            cooldownHudMaxPerRow = 8,
+            cooldownHudUtilityMaxPerRow = 10,
+            barBackgroundAlpha = 0.6,
+            barBackgroundColor = { r = 0.1, g = 0.1, b = 0.1, a = 0.6 },
+        }
+        ns.MigrateDB(custom)
+        AreEqual(custom.version, 77, "Migrated to v77")
+        AreEqual(custom.cooldownHudMaxPerRow, 8, "Migration v77 preserves user main max per row")
+        AreEqual(custom.cooldownHudUtilityMaxPerRow, 10, "Migration v77 preserves user utility max per row")
+        AreEqual(custom.barBackgroundAlpha, 0.6, "Migration v77 preserves user bar background alpha")
+        AreEqual(custom.barBackgroundColor.a, 0.6, "Migration v77 preserves user bar background color alpha")
+
+        ns.MigrateDB(custom)
+        AreEqual(custom.version, 77, "Migration v77 is idempotent")
+        AreEqual(custom.cooldownHudMaxPerRow, 8, "Idempotent pass preserves main max per row")
+        AreEqual(custom.cooldownHudUtilityMaxPerRow, 10, "Idempotent pass preserves utility max per row")
+        AreEqual(custom.barBackgroundAlpha, 0.6, "Idempotent pass preserves bar background alpha")
+    end
+
+    function V047:HunterFourTrapsAndForeverSingleActive()
+        local prevClass, prevConfig = ns.playerClass, ns.classConfig
+        local prevForever = ns.isForever
+        ns.playerClass, ns.classConfig = "HUNTER", ns.CLASS_CONFIG.HUNTER
+        if not ns.ArmHunterTrap and ns._Test and ns._Test.SetupHunter then
+            ns._Test.SetupHunter()
+        end
+        ns.isForever = false
+        ns.ClearHunterArmedTrap()
+        ns.ArmHunterTrap("immolation", 13795, 1000)
+        ns.ArmHunterTrap("explosive", 13813, 1000)
+        ns.ArmHunterTrap("freezing", 1499, 1000)
+        ns.ArmHunterTrap("frost", 13809, 1000)
+        IsTrue(ns.hunterArmedTraps.immolation ~= nil, "Immolation slot armed")
+        IsTrue(ns.hunterArmedTraps.explosive ~= nil, "Explosive slot armed")
+        IsTrue(ns.hunterArmedTraps.freezing ~= nil, "Freezing slot armed")
+        IsTrue(ns.hunterArmedTraps.frost ~= nil, "Frost slot armed")
+
+        ns.isForever = true
+        ns.ArmHunterTrap("immolation", 13795, 1000)
+        ns.ArmHunterTrap("freezing", 1499, 1005)
+        IsTrue(ns.hunterArmedTraps.immolation == nil, "Forever replaces prior trap when arming a new trap")
+        IsTrue(ns.hunterArmedTraps.freezing ~= nil, "Forever keeps latest armed trap")
+
+        ns.ClearHunterArmedTrap()
+        SetMockTime(1015)
+        SuperSwingTimerDB.hunterArmedTrapsSaved = {
+            { slot = "fire", spellId = 13795, startTime = 1000 },
+            { slot = "frost", spellId = 1499, startTime = 950 },
+        }
+        ns.RestoreHunterArmedTraps(true)
+        IsTrue(ns.hunterArmedTraps.immolation ~= nil, "RestoreHunterArmedTraps keeps valid fire trap")
+        IsTrue(ns.hunterArmedTraps.freezing == nil, "RestoreHunterArmedTraps rejects expired frost trap")
+
+        ns.ClearHunterArmedTrap()
+        SuperSwingTimerDB.hunterArmedTrapsSaved = {
+            { slot = "freezing", spellId = 1499, startTime = 1010 },
+            { slot = "immolation", spellId = 13795, startTime = 1000 },
+        }
+        ns.RestoreHunterArmedTraps(true)
+        IsTrue(ns.hunterArmedTraps.freezing ~= nil, "RestoreHunterArmedTraps on Forever picks newest valid trap regardless of order")
+        IsTrue(ns.hunterArmedTraps.immolation == nil, "RestoreHunterArmedTraps on Forever does not let older trap overwrite newer one")
+
+        ns.ClearHunterArmedTrap()
+        ns.isForever = prevForever
+        ns.playerClass, ns.classConfig = prevClass, prevConfig
+    end
+
+    function V047:DashboardClassOnlyAndTwoColumnLayout()
+        if not ns.panel and ns.InitConfig then ns.InitConfig() end
+        local p = ns.panel
+        Exists(p, "Dashboard panel exists")
+        local cf = ReadSourceFile("SuperSwingTimer_Config.lua")
+        IsTrue(cf ~= nil, "Config readable")
+        if cf then
+            IsTrue(cf:find('if pClass == "PALADIN" then', 1, true) ~= nil, "Paladin section is class-gated")
+            IsTrue(cf:find('if pClass == "HUNTER" then', 1, true) ~= nil, "Hunter section is class-gated")
+            IsTrue(cf:find('1. MAIN HUD — ROTATION ABILITIES', 1, true) ~= nil, "Main HUD section present")
+            IsTrue(cf:find('2. COOLDOWN HUD — MAJOR COOLDOWNS', 1, true) ~= nil, "Cooldown HUD section present")
+            IsTrue(cf:find('3. CLASS UTILITY HUD — LONG BUFFS & UTILITIES', 1, true) ~= nil, "Class Utility HUD section present")
+            IsTrue(cf:find('colIdx == 0', 1, true) ~= nil, "ReflowDashboard uses 2-column grid")
+        end
     end
 
     local nGroups = 0

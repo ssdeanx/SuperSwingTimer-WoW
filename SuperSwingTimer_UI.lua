@@ -224,35 +224,34 @@ local function UpdateSparkPosition(bar, explicitFraction)
     ---@type Frame
     local sparkAnchor = ns.GetOverlayFrame and ns.GetOverlayFrame(bar) or bar
     local barWidth = bar:GetWidth() or bar.barWidth or ns.BAR_WIDTH or 0
-    local sparkWidth = (bar.sparkTexture.GetWidth and bar.sparkTexture:GetWidth()) or (ns.GetSparkWidth
-        and ns.GetSparkWidth())
-        or 0
-    ---@type number?
-    local sparkPos
-    ---@type Texture?
-    local fill = bar.statusBarTexture or (bar.GetStatusBarTexture and bar:GetStatusBarTexture()) or nil
-    if fill and sparkAnchor.GetLeft and fill.GetRight and barWidth > 0 then
-        local anchorLeft = sparkAnchor:GetLeft()
-        local fillRight = fill:GetRight()
-        if anchorLeft and fillRight then
-            sparkPos = fillRight - anchorLeft
+    local fraction = explicitFraction
+    if fraction == nil then
+        fraction = GetBarProgressFraction(bar)
+    end
+    if type(fraction) ~= "number" then
+        fraction = 0
+    elseif fraction < 0 then
+        fraction = 0
+    elseif fraction > 1 then
+        fraction = 1
+    end
+
+    if barWidth <= 0 or fraction <= 0 then
+        if bar._lastSparkShown ~= false then
+            bar._lastSparkShown = false
+            bar.sparkTexture:Hide()
         end
+        bar._lastSparkPos = 0
+        bar._lastSparkAnchor = sparkAnchor
+        return
     end
 
-    if type(sparkPos) ~= "number" then
-        local fraction = explicitFraction
-        if fraction == nil then
-            fraction = GetBarProgressFraction(bar)
-        end
-        sparkPos = (fraction or 0) * barWidth
+    if bar._lastSparkShown ~= true then
+        bar._lastSparkShown = true
+        bar.sparkTexture:Show()
     end
 
-    ---@cast sparkPos number
-    if sparkWidth > 1 then
-        sparkPos = sparkPos + math.min((sparkWidth - 1) * 0.25, 1)
-    end
-    sparkPos = math.floor((sparkPos or 0) + 0.5)
-
+    local sparkPos = math.floor((fraction * barWidth) + 0.5)
     if sparkPos < 0 then
         sparkPos = 0
     elseif sparkPos > barWidth then
@@ -668,9 +667,9 @@ local function CreateBar(frameName, width, height)
     backgroundTexture:SetAllPoints(f)
     local backgroundColor = ns.GetBarBackgroundColor and ns.GetBarBackgroundColor()
         or (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barBackgroundColor)
-    backgroundColor = backgroundColor or { r = 0, g = 0, b = 0, a = 0.5 }
+    backgroundColor = backgroundColor or { r = 0, g = 0, b = 0, a = 0.85 }
     backgroundTexture:SetColorTexture(backgroundColor.r or 0, backgroundColor.g or 0, backgroundColor.b or 0, 1)
-    backgroundTexture:SetAlpha(backgroundColor.a ~= nil and backgroundColor.a or (ns.GetBarBackgroundAlpha() or 1))
+    backgroundTexture:SetAlpha(backgroundColor.a ~= nil and backgroundColor.a or (ns.GetBarBackgroundAlpha() or 0.85))
 
     -- Border: 4 thin edges so the fill remains visible
     local borderColor = ns.GetBarBorderColor and ns.GetBarBorderColor()
@@ -724,6 +723,8 @@ local function CreateBar(frameName, width, height)
     end
     sparkTexture:SetAlpha(1)
     sparkTexture:SetPoint("CENTER", overlayFrame, "LEFT", 0, 0)
+    sparkTexture:Hide()
+    f._lastSparkShown = false
 
     local labelOutlineText = overlayFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     labelOutlineText:SetPoint("CENTER")
@@ -1054,17 +1055,9 @@ ns.UpdateCastZoneVisual = UpdateCastZoneVisual
 ---@param baseColor SSTColor?
 ---@return number r, number g, number b, number a
 function ns.ResolveHunterCastBarColor(clipSafe, baseColor)
+    local _ = clipSafe
     local base = type(baseColor) == "table" and baseColor or {}
     local alpha = base.a ~= nil and base.a or 1
-    if clipSafe == true then
-        local safe = ns.GetBarColor and ns.GetBarColor("clipSafe") or nil
-        local safeAlpha = (safe and safe.a ~= nil) and safe.a or alpha
-        return (safe and safe.r) or 0.2, (safe and safe.g) or 0.78, (safe and safe.b) or 0.25, safeAlpha
-    elseif clipSafe == false then
-        local zone = ns.GetBarColor and ns.GetBarColor("clipZone") or nil
-        local zoneAlpha = (zone and zone.a ~= nil) and zone.a or alpha
-        return (zone and zone.r) or 1, (zone and zone.g) or 0, (zone and zone.b) or 0, zoneAlpha
-    end
     return base.r or 0.35, base.g or 0.65, base.b or 0.95, alpha
 end
 
@@ -1072,40 +1065,21 @@ end
 ---@param remainingCastTime number?
 ---@param now number?
 local function ApplyHunterCastBarColor(spellId, remainingCastTime, now)
+    local _, _, _ = spellId, remainingCastTime, now
     local f = ns.hunterCastBar
     if not f then
         return nil
     end
 
-    -- Use the dedicated hunter cast bar color, not the ranged bar fill color
-    -- This allows users to set the cast bar color independently from the ranged bar
+    -- Use the dedicated hunter cast bar color independently from the ranged bar
+    -- safe/unsafe zone so the cast bar never turns green or red.
     local baseColor = (ns.GetBarColor and ns.GetBarColor("hunterCastBar")) or { r = 0.35, g = 0.65, b = 0.95, a = 1 }
-    local clipSafe = nil
-    if spellId and remainingCastTime and remainingCastTime > 0 then
-        local isSpellEligible = (ns.IsHunterActualCastSpell and ns.IsHunterActualCastSpell(spellId))
-            or (ns.IsMultiShotSpell and ns.IsMultiShotSpell(spellId))
-        if isSpellEligible then
-            local timeUntilNextShot = ns.GetTimeUntilNextHunterRangedShot and ns.GetTimeUntilNextHunterRangedShot(now)
-                or nil
-            if timeUntilNextShot ~= nil then
-                local safetyBuffer = math.max(ns.cachedLatency or 0, 0.03)
-                local isMultiShot = ns.IsMultiShotSpell and ns.IsMultiShotSpell(spellId)
-                -- Multi-Shot has 0 grace: its hidden window delays Auto Shot on overlap.
-                -- Steady Shot has a 0.5s grace period: Auto Shot fires during the last 0.5s
-                -- of the cast without clipping. This makes the green/red tint match real
-                -- TBC hunter clip behavior for both spell types.
-                local gracePeriod = isMultiShot and 0 or (ns.STEADY_SHOT_GRACE or 0.5)
-                clipSafe = remainingCastTime <= math.max(timeUntilNextShot + gracePeriod - safetyBuffer, 0)
-                local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
-                f:SetStatusBarColor(r, g, b, a)
-                return clipSafe
-            end
-        end
+    local r, g, b, a = ns.ResolveHunterCastBarColor(nil, baseColor)
+    if f._lastCastColorR ~= r or f._lastCastColorG ~= g or f._lastCastColorB ~= b or f._lastCastColorA ~= a then
+        f._lastCastColorR, f._lastCastColorG, f._lastCastColorB, f._lastCastColorA = r, g, b, a
+        f:SetStatusBarColor(r, g, b, a)
     end
-
-    local r, g, b, a = ns.ResolveHunterCastBarColor(clipSafe, baseColor)
-    f:SetStatusBarColor(r, g, b, a)
-    return clipSafe
+    return nil
 end
 
 ---@param duration number?
@@ -1335,12 +1309,7 @@ local function UpdateHunterCastBar()
         RestoreBarDefaultLabel(f)
     end
 
-    if showAutoShotLabel then
-        local baseColor = (ns.GetBarColor and ns.GetBarColor("hunterCastBar")) or { r = 0.35, g = 0.65, b = 0.95, a = 1 }
-        f:SetStatusBarColor(baseColor.r or 0.35, baseColor.g or 0.65, baseColor.b or 0.95, baseColor.a or 1)
-    else
-        ApplyHunterCastBarColor(spellId, (showActualCastLabel or showMultiShotLabel) and remainingTime or nil, now)
-    end
+    ApplyHunterCastBarColor(spellId, nil, now)
     UpdateHunterCastLatencyVisual(duration, (showActualCastLabel or showMultiShotLabel or showAutoShotLabel) == true)
 
     f:SetAlpha(1)
@@ -1572,6 +1541,7 @@ end
 local function AttachDrag(frame, slot)
     ---@param self Frame
     local function StartDrag(self)
+        ---@cast self SSTStatusBar
         if ns.AreBarsLocked() or self.isMoving then return end
         if type(GetCursorPosition) ~= "function" then return end
         local cursorX, cursorY = GetCursorPosition()
@@ -1586,6 +1556,7 @@ local function AttachDrag(frame, slot)
 
     ---@param self Frame
     local function StopDrag(self)
+        ---@cast self SSTStatusBar
         if not self.isMoving then return end
         self.isMoving = false
         self.dragData = nil
@@ -1594,6 +1565,7 @@ local function AttachDrag(frame, slot)
 
     -- OnUpdate: tracks cursor deltas and repositions frame during drag
     frame:HookScript("OnUpdate", function (self, elapsed)
+        ---@cast self SSTStatusBar
         if self.isMoving and self.dragData then
             ---@type (fun(button?: string):boolean)?
             local isMouseDown = rawget(_G, "IsMouseButtonDown")
@@ -1961,12 +1933,19 @@ local function ResetBarDisplay(bar)
     bar._lastCastSpellId = nil
     bar._lastSparkPos = nil
     bar._lastSparkAnchor = nil
+    bar._lastSparkShown = false
     RestoreBarDefaultLabel(bar)
     if bar.castOverlay then
         bar.castOverlay:SetWidth(0)
     end
     if bar.castThresholdMarker then
         bar.castThresholdMarker:Hide()
+    end
+    if bar.sparkTexture then
+        bar.sparkTexture:Hide()
+    end
+    if bar.swingFlashTexture then
+        bar.swingFlashTexture:Hide()
     end
     UpdateSparkPosition(bar, 0)
     -- Idempotence guard: the idle render path calls this every frame.
@@ -2222,35 +2201,37 @@ local function UpdateMeleeBar(slot, frame)
     if gcdDb and gcdDb.showGCDMarkers ~= false and ns.gcdActive
         and type(ns.gcdDuration) == "number" and ns.gcdDuration > 0
         and type(ns.lastGcdTime) == "number" and t.duration > 0 then
-        if not frame._gcdMarkA then
+        if not frame._gcdMarkA or not frame._gcdMarkB then
             frame._gcdMarkA = frame:CreateTexture(nil, "OVERLAY", nil, 6)
             frame._gcdMarkA:SetColorTexture(1.0, 0.85, 0.25, 0.9)
             frame._gcdMarkB = frame:CreateTexture(nil, "OVERLAY", nil, 6)
             frame._gcdMarkB:SetColorTexture(1.0, 0.85, 0.25, 0.9)
         end
+        local markA = frame._gcdMarkA
+        local markB = frame._gcdMarkB
         local gcdExpiryFrac = ((ns.lastGcdTime + ns.gcdDuration) - t.lastSwing) / t.duration
         local barW = ns.SafeNumber(frame:GetWidth())
         local barH = ns.SafeNumber(frame:GetHeight())
-        if barW ~= nil and barH ~= nil and gcdExpiryFrac > 0 and gcdExpiryFrac < 1 then
+        if markA and markB and barW ~= nil and barH ~= nil and gcdExpiryFrac > 0 and gcdExpiryFrac < 1 then
             local xOff = -barW / 2 + gcdExpiryFrac * barW
             local markH = barH / 2
             if frame._gcdLastX ~= xOff or frame._gcdLastH ~= markH then
                 frame._gcdLastX = xOff
                 frame._gcdLastH = markH
-                frame._gcdMarkA:ClearAllPoints()
-                frame._gcdMarkA:SetPoint("TOPLEFT", frame, "TOPLEFT", xOff, 0)
-                frame._gcdMarkA:SetSize(1, markH)
-                frame._gcdMarkB:ClearAllPoints()
-                frame._gcdMarkB:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", xOff, 0)
-                frame._gcdMarkB:SetSize(1, markH)
+                markA:ClearAllPoints()
+                markA:SetPoint("TOPLEFT", frame, "TOPLEFT", xOff, 0)
+                markA:SetSize(1, markH)
+                markB:ClearAllPoints()
+                markB:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", xOff, 0)
+                markB:SetSize(1, markH)
             end
-            frame._gcdMarkA:Show()
-            frame._gcdMarkB:Show()
-        else
-            frame._gcdMarkA:Hide()
-            frame._gcdMarkB:Hide()
+            markA:Show()
+            markB:Show()
+        elseif markA and markB then
+            markA:Hide()
+            markB:Hide()
         end
-    elseif frame._gcdMarkA then
+    elseif frame._gcdMarkA and frame._gcdMarkB then
         frame._gcdMarkA:Hide()
         frame._gcdMarkB:Hide()
     end
@@ -2726,7 +2707,7 @@ ns.swingFlash = {}
 local SWING_FLASH_BASE_DURATION = 0.15
 
 ---@param slot string
----@return Frame?
+---@return SSTStatusBar?
 local function GetSwingFlashBar(slot)
     if slot == "mh" then return ns.mhBar end
     if slot == "oh" then return ns.ohBar end
@@ -2738,12 +2719,13 @@ end
 -- Dedicated full-bar ADD overlay (v0.4.0). The old implementation tinted
 -- the 2px spark texture, which sits at the far edge at landing and was
 -- effectively invisible. The overlay covers the whole bar and fades out.
----@param bar Frame?
+---@param bar SSTStatusBar?
 ---@return Texture?
 local function GetSwingFlashTexture(bar)
     if not bar then return nil end
     if bar.swingFlashTexture then return bar.swingFlashTexture end
-    local tex = bar:CreateTexture(nil, "OVERLAY", nil, 7)
+    local parent = (ns.GetOverlayFrame and ns.GetOverlayFrame(bar)) or bar
+    local tex = parent:CreateTexture(nil, "OVERLAY", nil, 7)
     tex:SetAllPoints(bar)
     tex:SetBlendMode("ADD")
     tex:SetColorTexture(1, 1, 1, 0)
@@ -2882,7 +2864,7 @@ local function RenderSwingFlash()
         if tex then
             if state.remaining > 0 and state.duration and state.duration > 0 then
                 local frac = math.max(state.remaining / state.duration, 0)
-                tex:SetColorTexture(1, 1, 1, 0.55 * frac)
+                tex:SetColorTexture(1, 1, 1, 0.70 * frac)
                 tex:Show()
             else
                 tex:Hide()
@@ -3767,9 +3749,9 @@ function ns.OnUpdate(elapsed)
     local hooks = ns.OnUpdateHooks
     local n = #hooks
     local diag = ns.Diag
-    ---@type boolean?
-    local profiling = diag and diag.profile and diag.profile.active
-        and debugprofilestart and debugprofilestop
+    ---@type boolean
+    local profiling = (diag and diag.profile and diag.profile.active
+        and debugprofilestart and debugprofilestop) and true or false
     for i = 1, n do
         local hook = hooks[i]
         if hook then

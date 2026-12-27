@@ -13,6 +13,24 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-12-27:** re-read against v0.4.7 (uncommitted on top of HEAD
+`e670ce4`, v0.4.4; includes v0.4.6 migration split). HU-007 is still open
+with no operator verdict. v0.4.7 landed: spark sync & combat-end hide,
+Hunter cast bar independent coloring, `0.85` darker bar background alpha,
+hit-only swing landing flash, 3-HUD organization (**Main HUD** rotation,
+6-icon-default **Cooldown HUD** with 2–12 slider, movable **Class Utility
+HUD** on WoW Forever), all 4 Hunter traps (`immolation`/`explosive`/
+`freezing`/`frost`) with Forever shared-cooldown handling, `860×1080`
+2-column class-filtered dashboard, DB schema `v77`, and a full dual-linter
+pass (`types/wow_luals_meta.lua` for `luals` with `"diagnostics.disable": []`).
+In-place gates: `lua5.1 run_tests.lua` **347/347**, `wowlua_ls check .`
+**0 errors / 8 baseline `unused-function` warnings / 99.7% coverage**,
+`lua-language-server --check . --checklevel=Warning` **0 problems**.
+Operator in-game verification still needed for spark combat-end hide,
+Hunter cast bar color, 4-trap Forever cooldowns, movable Forever Class
+Utility HUD, 2-column dashboard layout, and `/sst diag profile` CPU drop.
+No new hands-up raised.
+
 **sync 2026-12-24:** re-read against v0.4.5 + diagnostics/type pass
 (uncommitted on top of HEAD `e670ce4`, v0.4.4). HU-007 is still open with
 no operator verdict. Since the 2026-12-23 sync: the enterprise diagnostics

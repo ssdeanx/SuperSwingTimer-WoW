@@ -94,7 +94,7 @@ TOC load order (SuperSwingTimer.toc):
    if a later file fails. It touches ns.* only lazily, inside pcall.)
 
 ADDON_LOADED → OnAddonLoaded()
-  ├── Migration pipeline (ns.MigrateDB in SuperSwingTimer_Migrations.lua up to v76)
+  ├── Migration pipeline (ns.MigrateDB in SuperSwingTimer_Migrations.lua up to v77)
   ├── Apply DB dimensions to runtime constants (ns.BAR_WIDTH etc.)
   ├── ns.playerClass = SafeString(UnitClass) with UnitClassBase fallback
   ├── ns.classConfig = CLASS_CONFIG[class] (nil-guarded) or melee/ranged defaults
@@ -179,13 +179,13 @@ Every event is registered in `SuperSwingTimer.lua` and dispatched to handler fun
 **Init:** `InitBars()`, `UpdateOHBar()`, `TestBars()`
 
 **Render:** `OnUpdate(elapsed)` — master per-frame render:
-1. UpdateRangedBar(elapsed) → fill + green/red zone + spark
-2. UpdateHunterCastBar() → cast bar beneath ranged
+1. UpdateRangedBar(elapsed) → fill + green/red zone + direct `explicitFraction` spark
+2. UpdateHunterCastBar() → cast bar beneath ranged (own `hunterCastBar` color)
 3. UpdateMeleeBar("enemy") → enemy bar
 4. UpdateMeleeBar("mh") → MH bar (queue tints, cue slice, seal zone)
 5. UpdateMeleeBar("oh") → OH bar
 6. UpdateGcdTicker(elapsed) → GCD indicator
-7. UpdateSwingFlash(elapsed) + RenderSwingFlash()
+7. UpdateSwingFlash(elapsed) + RenderSwingFlash() (hit-only: `FireSwingLanding(slot, succeeded == true)` across CLEU & native `HandleUnitCombat`; timer-only fallbacks never flash)
 8. ns.UpdateWarriorQueueTint / UpdateDruidQueueTint / UpdateHunterQueueTint
 9. ns.UpdateHunterRangeHelperVisual / UpdateHunterRapidFire
 10. UpdateRogueAdrenalineRush / UpdateShamanWindfuryIcd
@@ -272,9 +272,11 @@ SuperSwingTimer.lua (orchestrator -- depends on everything)
   +--> SuperSwingTimer_ClassMods.lua    (depends on Constants, State, UI, Hooks)
   +--> SuperSwingTimer_CooldownHUD.lua  (depends on Constants, State)
   +--> SuperSwingTimer_Config.lua       (depends on Constants, UI, Diag summary)
+  +--> SuperSwingTimer_Migrations.lua   (DB migrations up to v77; depends on Constants)
   +--> SuperSwingTimer_SoD.lua          (isolated; additive Era tables)
   `-- SuperSwingTimer_Forever.lua      (loaded last; wraps legacy updaters)
 ```
+*(Dev-only `types/wow_luals_meta.lua` provides `luals` FrameXML/API types and is never loaded by `.toc`.)*
 
 
 ## 7. WoW Forever aura module (SuperSwingTimer_Forever.lua)
@@ -292,6 +294,7 @@ groups run unchanged.
   `candidateFilters.includeSpellIDs` from `ns.FOREVER_BUFF_SPELLS` /
   `ns.FOREVER_DEBUFF_SPELLS`. The client matches auras and fills the buttons;
   no AuraData field is read by addon code.
+- `ns.RefreshForeverUtilityAnchor()` — immediately repositions `ns.foreverAura.utilityContainer` using `ns.GetHudGroupOffset("classUtility")` so Move Mode dragging updates the Forever Class Utility HUD live.
 - `ns.UpdateForeverAuraIcons(elapsed)` — throttled (0.25 s) show/hide, icon-size
   and anchor maintenance; never reads aura data.
 - On Forever the legacy icon updaters are wrapped (`WrapLegacyIconUpdaters`):

@@ -1,8 +1,8 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.6</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.7</span>**</h1>
 
 ---
 
-<p style="text-align:center;">A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swing timer for World of Warcraft Classic and WoW Forever clients — with class-specific rotation helpers, target debuff bars, a unified player power bar, and an Obsidian Studio `1080×760` settings dashboard.</p>
+<p style="text-align:center;">A fast, customizable **Main Hand**, **Off Hand**, **Ranged**, and **Enemy** swing timer for World of Warcraft Classic and WoW Forever clients — with class-specific rotation helpers, target debuff bars, a unified player power bar, a 3-HUD ability system, and an Obsidian Studio `860×1080` 2-column settings dashboard.</p>
 
 ---
 
@@ -17,6 +17,20 @@
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
 
 ---
+
+<h2 style="text-align:center;">What's New in v0.4.7</h2>
+
+* **Cleaner 3-HUD System &amp; 6-Icon Cooldown HUD.** Your abilities are now organized into three clear HUDs:
+  * **Main HUD** (below the Power Bar) for your core rotation abilities — misplaced rotation spells (Warrior Quick Strike / Victory Rush / Spearing Strike / Thunder Clap, Hunter Raptor Strike, Paladin Holy Wrath) were moved here from the Cooldown HUD, while Hunter Summon Hawk stays right where it belongs.
+  * **Cooldown HUD** for major cooldowns, defensives, interrupts, racials, trinkets, and potions — now defaults to **6 icons per row** with a new slider to adjust it (2–12).
+  * **Class Utility HUD** for long-duration class buffs, utilities, and Hunter traps — now **movable in Move Mode on WoW Forever** as well as Classic/TBC/Titanforge.
+* **All 4 Hunter Traps.** Hunters now get all 4 trap icons (**Immolation**, **Explosive**, **Freezing**, and **Frost**) in the Class Utility HUD with live cooldown sweeps and placed-duration bars (sharing cooldown cleanly on WoW Forever while tracking independently on Classic, and safely surviving `/reload`).
+* **Wider 2-Column, Class-Only Dashboard.** `/sst` is now `860×1080` with a 2-column layout and class-only filtering, so you only see spells and module settings for the character you are playing, organized into **1. Main HUD**, **2. Cooldown HUD**, and **3. Class Utility HUD** (with Match-Bar-Width sizing respecting both row limits).
+* **Spark, Cast Bar, Darker Backgrounds &amp; Hit-Only Flash.**
+  * Fixed the swing spark staying stuck on screen after combat ends and synced it directly to the timer progress without 1-frame layout lag.
+  * Fixed the Hunter cast bar turning green/red — it now keeps its own configured color while the green/red safe-zone overlay stays strictly on the Ranged bar.
+  * Darkened bar backgrounds (`0.85` default alpha) on the Power Bar and swing/debuff bars for better contrast, and updated the swing landing flash so it only triggers when a melee strike or ranged shot actually lands (misses, parries, dodges, and unconfirmed timer completions no longer flash on Classic or WoW Forever).
+* **Safer Upgrades &amp; Full Cross-Client Verification.** Your existing settings and bar positions are preserved automatically (`v77`), and every client family (Classic Era/SoD, TBC Anniversary, Titanforge, and WoW Forever) passes full automated testing (**347/347**) and zero-error static analysis.
 
 <h2 style="text-align:center;">What's New in v0.4.6</h2>
 
@@ -154,7 +168,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 | Command                                            | Action                                                                                                                                                                                                                   |
 | :------------------------------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| <code>/sst</code> or <code>/super</code>           | Open or close the <strong>Super Swing Timer</strong> <code>1080×760</code> settings dashboard                                                                                                                            |
+| <code>/sst</code> or <code>/super</code>           | Open or close the <strong>Super Swing Timer</strong> <code>860×1080</code> settings dashboard                                                                                                                            |
 | <code>/sst &lt;tab&gt;</code>                      | Open a specific tab (<code>general</code>, <code>sizing</code>, <code>visuals</code>, <code>colors</code>, <code>class</code>, <code>cooldowns</code> / <code>cd</code>, <code>forever</code>, <code>diagnostics</code>) |
 | <code>/sst move</code> or <code>/sst unlock</code> | <span style="color:#2ecc71"><strong>Unlock bars</strong></span> and display draggable anchor overlays                                                                                                                    |
 | <code>/sst lock</code>                             | <span style="color:#e67e23"><strong>Lock bars</strong></span> in their current position and save                                                                                                                         |
@@ -181,7 +195,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 | Class                                                       | Supported Bars &amp; Visuals                                                          | Key Rotation Helpers                                                                                                                                                                                                                                                                                                                                                                                                    |
 | :---------------------------------------------------------: | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <strong><span style="color:#abd473">Hunter</span></strong>  | Ranged + Linked MH + Cast Bar + Range Helper + Aspect Icon + CD Icons + 7 Debuff Bars | Auto Shot cooldown sync, <strong>Steady Shot / Aimed Shot</strong> no-clip coloring (with TBC 0.5s grace period &amp; trailing latency slice), yellow <strong>Raptor Strike</strong> queue tint, <strong>4-state Range Helper</strong> (Melee / Sweet Spot / Ranged / Out of Range), missing-aspect combat warning, and 7 target debuff bars (Serpent Sting, Wing Clip, Concussive Shot, Traps).                        |
+| <strong><span style="color:#abd473">Hunter</span></strong>  | Ranged + Linked MH + Cast Bar + Range Helper + Aspect Icon + 4 Trap Icons + CD Icons + 7 Debuff Bars | Auto Shot cooldown sync, dedicated Hunter Cast Bar color with green/red safe-zone on the Ranged bar (with TBC 0.5s grace period &amp; trailing latency slice), yellow <strong>Raptor Strike</strong> queue tint, <strong>4-state Range Helper</strong> (Melee / Sweet Spot / Ranged / Out of Range), missing-aspect combat warning, all 4 trap icons (Immolation / Explosive / Freezing / Frost), and 7 target debuff bars.                        |
 | <strong><span style="color:#c79c6e">Warrior</span></strong> | MH + OH + Shield Block Bar + Rage Bar + CD Icons + Debuff Bars                        | <strong>Heroic Strike</strong> (yellow) and <strong>Cleave</strong> (green) queue tints on MH, <strong>Slam</strong> pause/extend timing with live cast bar (Forever: no delay with Improved Slam), <strong>Shield Block</strong> duration bar, <strong>Overpower</strong> proc glow, <code>EXEC</code> badge in Execute range, plus <strong>Deep Wounds</strong> and <strong>Sunder Armor</strong> target debuff bars. |
 | <strong><span style="color:#fff569">Rogue</span></strong>   | MH + OH + SnD Bar + Energy Tick + Energy Bar + CD Icons + Debuff Bar                  | Latency-adjusted red <strong>Sinister Strike</strong> landing window at the end of MH, slim <strong>Slice and Dice</strong> duration bar, vertical 4px <strong>2s Energy Tick</strong> bar with energy-cap warning tint, <strong>Adrenaline Rush</strong> bar, and <strong>Rupture</strong> target debuff bar.                                                                                                          |
 | <strong><span style="color:#f58cba">Paladin</span></strong> | MH + Mana Bar + CD Icons + Debuff Bars                                                | Aura-aware <strong>Seal Twist Zone</strong> (proportional red tail for <code>0.4s + latency</code> on Seal of Command / Blood / Martyr) with a GCD-aware reseal marker line, <strong>Reckoning</strong> stack badge, and <strong>Judgement</strong> / <strong>Seal of Vengeance</strong> target debuff bars.                                                                                                            |
@@ -209,17 +223,17 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ## Customization & Settings (`/sst`)
 
-```
+```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.6          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.7          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
 | > Sizing & Layout  |  Widths, Heights, Power Bar Height, Vertical Gaps       |
 | > Textures & Spark |  SharedMedia Bar Textures, Spark & Weave Layers         |
 | > Colors & Seals   |  MH/OH/Ranged/Enemy, GCD Ticker & Per-Seal Colors       |
-| > Class Modules    |  Paladin Twist, Hunter Range, Warrior, Rogue, Shaman    |
-| > Class Cooldowns  |  Centered Cooldown HUD, 25x25 Icons, 5s Glow & Spells   |
+| > Class Modules    |  Active Class Only — Rotation, Buffs, Traps & Helpers   |
+| > HUD & Cooldowns  |  3-HUD Layout (Main / Cooldown / Class Utility) & Spells|
 | > Forever & SoD    |  WoW Forever Native Aura Rows & SoD Rune Options        |
 |--------------------+                                                         |
 | > Diagnostics      |  Live Checks, Errors/Warnings/Taints, Tests & Profiler  |
@@ -228,7 +242,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 ```
 
 * **Global Scale (`0.5x` – `3.0x`)**: Proportionally scales swing bars, class bars, cooldown icons, sparks, borders, and fonts in real time.
-* **Power Bar & Cooldown HUD Layout**: Resize your unified Rage / Energy / Mana bar (`14px` default) and keep centered **Class Cooldown** icons tucked neatly below it (`25×25px`, `0px` spacing, `4px` gap), match the icons to the bar width, or drag the main, utility, and class-utility groups anywhere in Move Mode (each with its own lock toggle).
+* **Power Bar &amp; 3-HUD Layout**: Resize your unified Rage / Energy / Mana bar (`14px` default) and organize abilities cleanly across **Main HUD** (core rotation below the Power Bar), **Cooldown HUD** (major cooldowns, 6 icons per row by default with a 2–12 slider), and **Class Utility HUD** (long buffs, utilities, and all 4 Hunter traps — movable on all clients including WoW Forever). Match-Bar-Width sizing respects both HUD row limits.
 * **Built-in & SharedMedia Textures**: Ships with custom statusbar textures and auto-discovers installed `LibSharedMedia` or `WeakAuras` textures.
 * **Interactive Move Mode (`/sst move`)**: Left-click and drag any bar group while right-click preserves camera mouselook. Automatically locks if combat begins.
 * **Per-class toggles**: Enable or hide individual buff rows, debuff rows, stance icons, class helper bars, and per-spell cooldown icons independently.
@@ -253,6 +267,11 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.7</span> (2026-12-27)
+
+* **3-HUD &amp; Dashboard Overhaul.** Expanded `/sst` to `860×1080` with a 2-column class-filtered layout, organized into **1. Main HUD**, **2. Cooldown HUD** (6-icon default + 2–12 slider), and **3. Class Utility HUD** (movable on WoW Forever); reclassified misplaced rotation spells to Main HUD; expanded Hunter traps to all 4 slots (**Immolation**, **Explosive**, **Freezing**, **Frost**) with Forever shared cooldown support and `/reload` restoration.
+* **Spark, Cast Bar, Darker Backgrounds &amp; Hit-Only Flash.** Synced the swing spark directly to timer progress and hid it on combat end, restored the Hunter cast bar's own color, darkened bar backgrounds to `0.85` alpha, and gated swing landing flashes on actual hits across both Classic and WoW Forever. Your existing settings are preserved automatically (`v77`), with **347/347** passing tests and zero analyzer errors.
 
 ### <span style="color:#0cf">v0.4.6</span> (2026-12-25)
 

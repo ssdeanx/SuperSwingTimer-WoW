@@ -116,6 +116,7 @@ local _, ns = ...
 ---@field initAttempts number
 ---@field initError string?
 ---@field initComplete boolean?
+---@field initFrame Frame?
 ---@field auraIconSpacing number?
 ---@field _recreating boolean?
 ---@field _shownBuff boolean?
@@ -125,6 +126,7 @@ local _, ns = ...
 ---@field needsDebuff boolean?
 ---@field needsUtility boolean?
 ---@field needsStance boolean?
+---@field lastDebuffVisible boolean?
 
 -- ============================================================
 -- 1. Client detection
@@ -182,8 +184,7 @@ function ns.IsAuraDataSecret()
         return auraSecretCacheValue
     end
     local result
-    ---@type table?
-    local cSecrets = GetGlobal("C_Secrets")
+    local cSecrets = GetGlobal("C_Secrets") --[[@as table?]]
     if type(cSecrets) ~= "table" then
         result = false
     else
@@ -217,13 +218,11 @@ function ns.GetSpellAuraSecrecy(spellID)
     if type(spellID) ~= "number" then
         return nil
     end
-    ---@type table?
-    local cSecrets = GetGlobal("C_Secrets")
+    local cSecrets = GetGlobal("C_Secrets") --[[@as table?]]
     if type(cSecrets) ~= "table" then
         return nil
     end
-    ---@type (fun(spellID: number):number)?
-    local getSecrecy = cSecrets.GetSpellAuraSecrecy
+    local getSecrecy = cSecrets.GetSpellAuraSecrecy --[[@as (fun(spellID: number):number)?]]
     if type(getSecrecy) ~= "function" then
         return nil
     end
@@ -271,8 +270,7 @@ function ns.GetForeverPlayerAura(spellID)
     if not IsForeverClient() or type(spellID) ~= "number" then
         return nil
     end
-    ---@type table?
-    local cUnitAuras = GetGlobal("C_UnitAuras")
+    local cUnitAuras = GetGlobal("C_UnitAuras") --[[@as table?]]
     if type(cUnitAuras) ~= "table" then
         return nil
     end
@@ -1091,10 +1089,8 @@ end
 --  @return (table|nil) { curve = ..., property = ... } or nil when unsupported
 ---@return table?
 local function CreateLowTimeTextColor()
-    ---@type table?
-    local curveUtil = GetGlobal("C_CurveUtil")
-    ---@type table?
-    local enumTable = GetGlobal("Enum")
+    local curveUtil = GetGlobal("C_CurveUtil") --[[@as table?]]
+    local enumTable = GetGlobal("Enum") --[[@as table?]]
     ---@type table?
     local propertyEnum = enumTable and enumTable.DurationTextBindingProperty
     ---@cast propertyEnum table
@@ -1114,8 +1110,7 @@ local function CreateLowTimeTextColor()
     end
 
     -- RemainingDuration is expressed in seconds. Red at 0-4s, white above.
-    ---@type (fun(r: number, g: number, b: number, a: number):SSTColor)?
-    local createColor = GetGlobal("CreateColor")
+    local createColor = GetGlobal("CreateColor") --[[@as (fun(r: number, g: number, b: number, a: number):SSTColor)?]]
     local pointsOk = pcall(function()
         local red = createColor and createColor(1, 0.25, 0.25, 1) or { r = 1, g = 0.25, b = 0.25, a = 1 }
         local white = createColor and createColor(1, 1, 1, 0.95) or { r = 1, g = 1, b = 1, a = 0.95 }
@@ -1212,8 +1207,7 @@ local function GetForeverExpiringGlowCurve()
     if expiringGlowCurve then
         return expiringGlowCurve
     end
-    ---@type table?
-    local curveUtil = GetGlobal("C_CurveUtil")
+    local curveUtil = GetGlobal("C_CurveUtil") --[[@as table?]]
     if type(curveUtil) ~= "table" then
         return nil
     end
@@ -1225,8 +1219,7 @@ local function GetForeverExpiringGlowCurve()
     if not ok or not curve then
         return nil
     end
-    ---@type table?
-    local enumTbl = GetGlobal("Enum")
+    local enumTbl = GetGlobal("Enum") --[[@as table?]]
     ---@type number?
     local stepType = enumTbl and enumTbl.LuaCurveType and enumTbl.LuaCurveType.Step
     if stepType ~= nil and type(curve.SetType) == "function" then
@@ -1760,8 +1753,7 @@ local function StyleAuraButton(frame, options)
             -- Register the duration bar before touching the frame level:
             -- AuraButton frame levels are secret on Forever and raise on
             -- arithmetic, and a failure here must never skip the hand-over.
-            ---@type table?
-            local directionEnum = GetGlobal("Enum")
+            local directionEnum = GetGlobal("Enum") --[[@as table?]]
             ---@type table?
             local direction = directionEnum and directionEnum.StatusBarTimerDirection
             ---@type table?
@@ -1925,10 +1917,8 @@ local function CreateAuraGroupContainer(groupKey, unitToken, filter, spellList, 
             end,
         }
 
-        ---@type table?
-        local sortMethod = GetGlobal("AuraContainerSortMethod")
-        ---@type table?
-        local sortDirection = GetGlobal("AuraContainerSortDirection")
+        local sortMethod = GetGlobal("AuraContainerSortMethod") --[[@as table?]]
+        local sortDirection = GetGlobal("AuraContainerSortDirection") --[[@as table?]]
         if sortMethod and sortMethod.Expiration ~= nil then
             groupOptions.sortMethod = sortMethod.Expiration
         end
@@ -1955,6 +1945,7 @@ end
 -- ============================================================
 -- 6. Runtime state
 -- ============================================================
+---@type SSTForeverAuraState
 ns.foreverAura = {
     buffContainer = nil,
     debuffContainer = nil,
@@ -2293,10 +2284,8 @@ local function DiscoverPlayerStanceSpells(className, baseList)
         AppendUnique(merged, baseList)
     end
 
-    ---@type (fun():number)?
-    local getNumForms = GetGlobal("GetNumShapeshiftForms")
-    ---@type (fun(index: number):string, boolean, boolean, number)?
-    local getFormInfo = GetGlobal("GetShapeshiftFormInfo")
+    local getNumForms = GetGlobal("GetNumShapeshiftForms") --[[@as (fun():number)?]]
+    local getFormInfo = GetGlobal("GetShapeshiftFormInfo") --[[@as (fun(index: number):string, boolean, boolean, number)?]]
     if type(getNumForms) == "function" and type(getFormInfo) == "function" then
         local okNum, numForms = pcall(getNumForms)
         if okNum and not ns.IsSecretValue(numForms) and type(numForms) == "number" and numForms > 0 then
@@ -2315,13 +2304,11 @@ local function DiscoverPlayerStanceSpells(className, baseList)
         return merged
     end
 
-    ---@type table?
-    local cSpellBook = GetGlobal("C_SpellBook")
+    local cSpellBook = GetGlobal("C_SpellBook") --[[@as table?]]
     if type(cSpellBook) == "table" and type(cSpellBook.GetNumSpellBookSkillLines) == "function"
         and type(cSpellBook.GetSpellBookSkillLineInfo) == "function"
         and type(cSpellBook.GetSpellBookItemInfo) == "function" then
-        ---@type table?
-        local bankEnum = GetGlobal("Enum")
+        local bankEnum = GetGlobal("Enum") --[[@as table?]]
         ---@type number
         local playerBank = bankEnum and bankEnum.SpellBookSpellBank and bankEnum.SpellBookSpellBank.Player or 0
         local okLines, numLines = pcall(cSpellBook.GetNumSpellBookSkillLines)
@@ -2353,19 +2340,14 @@ local function DiscoverPlayerStanceSpells(className, baseList)
             end
         end
     else
-        ---@type (fun():number)?
-        local getNumTabs = GetGlobal("GetNumSpellTabs")
-        ---@type (fun(tabIndex: number):string, string, number, number, boolean, number, boolean?, number?)?
-        local getTabInfo = GetGlobal("GetSpellTabInfo")
-        ---@type (fun(slot: number, bookType: string):string, number)?
-        local getItemInfo = GetGlobal("GetSpellBookItemInfo")
-        ---@type (fun(index: number, bookType: string):string, string, number)?
-        local getItemName = GetGlobal("GetSpellBookItemName")
+        local getNumTabs = GetGlobal("GetNumSpellTabs") --[[@as (fun():number)?]]
+        local getTabInfo = GetGlobal("GetSpellTabInfo") --[[@as (fun(tabIndex: number):string, string, number, number, boolean, number, boolean?, number?)?]]
+        local getItemInfo = GetGlobal("GetSpellBookItemInfo") --[[@as (fun(slot: number, bookType: string):string, number)?]]
+        local getItemName = GetGlobal("GetSpellBookItemName") --[[@as (fun(index: number, bookType: string):string, string, number)?]]
         if type(getNumTabs) == "function" and type(getTabInfo) == "function"
             and type(getItemInfo) == "function" then
-            ---@type string
-            local bookSpell = GetGlobal("BOOKTYPE_SPELL") or "spell"
-            ---@cast bookSpell string
+            local rawBookSpell = GetGlobal("BOOKTYPE_SPELL")
+            local bookSpell = type(rawBookSpell) == "string" and rawBookSpell or "spell"
             local okTabs, numTabs = pcall(getNumTabs)
             if okTabs and type(numTabs) == "number" then
                 for tabIdx = 1, numTabs do
@@ -2413,10 +2395,8 @@ end
 --  @return (table|boolean|nil) { texture = string|number|nil, spellID = number|nil } | false | nil
 ---@return SSTStanceState|boolean?
 local function GetActiveStanceState()
-    ---@type (fun():number)?
-    local getNumForms = GetGlobal("GetNumShapeshiftForms")
-    ---@type (fun(index: number):string, boolean, boolean, number)?
-    local getFormInfo = GetGlobal("GetShapeshiftFormInfo")
+    local getNumForms = GetGlobal("GetNumShapeshiftForms") --[[@as (fun():number)?]]
+    local getFormInfo = GetGlobal("GetShapeshiftFormInfo") --[[@as (fun(index: number):string, boolean, boolean, number)?]]
     if type(getNumForms) ~= "function" or type(getFormInfo) ~= "function" then
         return nil
     end
@@ -2781,6 +2761,21 @@ local function ApplyContainerAnchors()
     state.lastDebuffPopulated = debuffPopulated
     state.lastBuffVisible = buffVisible
     state.lastAnchorBar = bar
+end
+
+--- Immediately re-anchor the Forever Class Utility AuraContainer to its saved
+--- drag offset (called live while dragging in Move Mode).
+function ns.RefreshForeverUtilityAnchor()
+    local state = ns.foreverAura
+    if not state or not state.utilityContainer then return end
+    local offX, offY = 0, 0
+    if ns.GetHudGroupOffset then
+        offX, offY = ns.GetHudGroupOffset("classUtility")
+    end
+    pcall(function()
+        state.utilityContainer:ClearAllPoints()
+        state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)
+    end)
 end
 
 --- Wrap classic icon updaters so they stand down while native Forever containers

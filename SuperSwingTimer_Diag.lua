@@ -442,10 +442,9 @@ function D.Install(forceRewrap)
         return false
     end
 
-    local ok, current = pcall(getHandler)
-    if not ok or type(current) ~= "function" then
-        current = nil
-    end
+    local ok, rawCurrent = pcall(getHandler)
+    ---@type function?
+    local current = (ok and type(rawCurrent) == "function") and rawCurrent or nil
     if current and current == D.wrapper then
         D.installed = true
         return true
@@ -1900,17 +1899,17 @@ function D.RecordHookTime(index, ms, name)
     local profile = D.profile
     if not profile or not profile.active then return end
     if type(index) ~= "number" then return end
-    ms = tonumber(ms)
-    if ms == nil or ms < 0 then return end
+    local msNum = tonumber(ms)
+    if msNum == nil or msNum < 0 then return end
     local stats = profile.hooks[index]
     if not stats then
         stats = { total = 0, count = 0, max = 0, name = name, skipped = 0 }
         profile.hooks[index] = stats
     end
     if name and name ~= "" and not stats.name then stats.name = name end
-    stats.total = stats.total + ms
+    stats.total = stats.total + msNum
     stats.count = stats.count + 1
-    if ms > stats.max then stats.max = ms end
+    if msNum > stats.max then stats.max = msNum end
 end
 
 --- Record one frame where a hook was NOT sampled (e.g. quarantined by the
