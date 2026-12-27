@@ -1,5 +1,4 @@
 local _, ns = ...
----@diagnostic disable: undefined-field
 
 ---@type fun():number
 local GetTimePreciseSec = rawget(_G, "GetTimePreciseSec")
@@ -138,7 +137,7 @@ end
 --  Prefers C_Spell.GetSpellCooldown() with legacy GetSpellCooldown()
 --  fallback. Also tries name-based lookup if ID fails.
 --  @return (number|nil) cooldownStart, cooldownDuration, or nil/nil if not cooling
----@return (number? startTime, number? duration) | (nil, nil)
+---@return number? startTime, number? duration
 function ns.GetAutoShotCooldown()
     local startTime
     local duration
@@ -646,8 +645,10 @@ local function GetEnemySwingSpeed()
     if ns.IsSecretValue(targetGUID) or ns.IsSecretValue(ns.enemyTargetGUID) then
         return nil
     end
-    if targetGUID ~= ns.enemyTargetGUID then
-        return nil
+    if ns.CanAccessValue(targetGUID) and ns.CanAccessValue(ns.enemyTargetGUID) then
+        if targetGUID ~= ns.enemyTargetGUID then
+            return nil
+        end
     end
 
     local enemySpeed = type(UnitAttackSpeed) == "function" and ns.SafeNumber(UnitAttackSpeed("target")) or nil
@@ -1137,7 +1138,8 @@ end
 --  @param slot (string) Timer slot ("mh", "oh", or "ranged")
 --  @return (nil)
 ---@param slot string
-function ns.FireSwingLanding(slot)
+---@param succeeded boolean?
+function ns.FireSwingLanding(slot, succeeded)
     local t = ns.timers and ns.timers[slot]
     if t then
         if t.landingFired or not t.landingPending then return end
@@ -1150,7 +1152,9 @@ function ns.FireSwingLanding(slot)
     elseif ns.OnMeleeSwing then
         ns.OnMeleeSwing(slot)
     end
-    if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash(slot) end
+    if succeeded ~= false and ns.TriggerSwingLandingFlash then
+        ns.TriggerSwingLandingFlash(slot)
+    end
 end
 
 --- Fire any landing whose expected time has arrived.
@@ -1377,6 +1381,7 @@ local function QuerySpellCooldown(spellToken)
         local rawStart, rawDuration, rawEnabled = GetSpellCooldown(spellToken)
         local startTime = ns.SafeNumber(rawStart)
         local duration = ns.SafeNumber(rawDuration)
+        ---@type (number|boolean)?
         local enabled = rawEnabled
         if ns.IsSecretValue(enabled) then
             enabled = nil
@@ -1426,9 +1431,10 @@ local function RefreshGcdWindow(now, allowFallback)
     local cSpell = rawget(_G, "C_Spell")
     if ns.isForever == true and type(cSpell) == "table" and type(cSpell.GetSpellCooldownDuration) == "function" then
         local ok, durObj = pcall(cSpell.GetSpellCooldownDuration, GetGcdQuerySpellId(), false)
-        if ok and durObj ~= nil then
+        if ok and type(durObj) == "table" then
             local durKnownZero = false
             local durKnownActive = false
+            ---@cast durObj { IsZero?: fun(self: table): boolean }
             if type(durObj.IsZero) == "function" then
                 local okZ, isZero = pcall(durObj.IsZero, durObj)
                 if okZ and not ns.IsSecretValue(isZero) then
@@ -1578,7 +1584,7 @@ end
 ---@return boolean
 local function ShouldPauseSwingForSpell(spellToken, spellIdNumber)
     if ns.PAUSE_SWING_SPELLS and ((spellToken ~= nil and ns.PAUSE_SWING_SPELLS[spellToken])
-        or (spellIdNumber ~= nil and ns.PAUSE_SWING_SPELLS[spellIdNumber])) then
+            or (spellIdNumber ~= nil and ns.PAUSE_SWING_SPELLS[spellIdNumber])) then
         return true
     end
     return ns.isForever == true and ns.ForeverSlamPausesSwing ~= nil
@@ -1683,7 +1689,8 @@ function ns.HandleSpellcastChannelStart(unit, castGUIDOrSpellName, spellId)
         ns.hunterCastSpellId = spellToken
     end
     ns.preventSwingReset = ns.NO_RESET_SWING_SPELLS
-        and ((spellToken and ns.NO_RESET_SWING_SPELLS[spellToken]) or (spellIdNumber and ns.NO_RESET_SWING_SPELLS[spellIdNumber]))
+        and
+        ((spellToken and ns.NO_RESET_SWING_SPELLS[spellToken]) or (spellIdNumber and ns.NO_RESET_SWING_SPELLS[spellIdNumber]))
     ns.RefreshUpdateLoop()
 end
 
@@ -2046,7 +2053,7 @@ function ns.HandleCLEU()
     -- CLEU event (hundreds/sec in raids) would be wasteful.
 
     local _, subEvent, _, sourceGUID, _, _, _, targetGUID, _, _, _, cleuArg12, cleuArg13, _, cleuArg15, _, _, _, _, _, cleuArg21 =
-    cleuFn()
+        cleuFn()
     -- On Forever/secret-capable clients, scrub and verify every field this
     -- dispatcher reads before comparing; Classic/TBC/Titanforge fast-paths past.
     if (ns.IsForeverClient and ns.IsForeverClient())
@@ -2063,9 +2070,9 @@ function ns.HandleCLEU()
             return
         end
     end
-    ---@cast subEvent string?
-    ---@cast sourceGUID string?
-    ---@cast targetGUID string?
+    ---@cast subEvent string
+    ---@cast sourceGUID string
+    ---@cast targetGUID string
     ---@cast cleuArg12 string|number?
     ---@cast cleuArg13 boolean?
     ---@cast cleuArg15 string|number?
@@ -2129,7 +2136,7 @@ function ns.HandleCLEU()
                         ns.TriggerSwingLandingFlash(slot)
                     end
                 elseif ns.FireSwingLanding then
-                    ns.FireSwingLanding(slot)
+                    ns.FireSwingLanding(slot, true)
                 end
             end
         elseif subEvent == "SWING_MISSED" then
@@ -2145,12 +2152,15 @@ function ns.HandleCLEU()
                 if not nativeSwingOwnsSwings then
                     ns.StartSwing(slot, nil, eventTime)
                     if ns.OnMeleeSwing then ns.OnMeleeSwing(slot) end
-                    if ns.TriggerSwingLandingFlash then
-                        ns.TriggerSwingLandingFlash(slot)
-                    end
                 elseif ns.FireSwingLanding then
-                    ns.FireSwingLanding(slot)
+                    ns.FireSwingLanding(slot, false)
                 end
+            end
+        elseif subEvent == "RANGE_DAMAGE" then
+            if nativeSwingOwnsSwings and ns.FireSwingLanding then
+                ns.FireSwingLanding("ranged", true)
+            elseif ns.TriggerSwingLandingFlash then
+                ns.TriggerSwingLandingFlash("ranged")
             end
         elseif subEvent == "SPELL_CAST_SUCCESS" then
             local spellId = cleuArg12
@@ -2171,13 +2181,13 @@ function ns.HandleCLEU()
                 end
             end
         elseif subEvent == "SPELL_EXTRA_ATTACKS" then
-            ---@type number?
-            local extraAttackAmount = cleuArg15
+            local extraAttackAmount = type(cleuArg15) == "number" and cleuArg15 or nil
             ns.extraAttackPending = (ns.extraAttackPending or 0) + (extraAttackAmount or 1)
             ns.extraAttackExpiresAt = eventTime + EXTRA_ATTACK_SUPPRESS_WINDOW
         elseif (subEvent == "SPELL_DAMAGE" or subEvent == "SPELL_MISSED") then
             local spellId = cleuArg12
-            local missType = cleuArg15
+            local missType = type(cleuArg15) == "string" and cleuArg15 or nil
+            local hitSucceeded = (subEvent == "SPELL_DAMAGE")
             if IsQueuedMeleeHitForPlayerClass(spellId) then
                 -- A queued melee hit lands on the swing PLAYER_SWING already
                 -- owns; start the timer only where the native event is absent,
@@ -2185,9 +2195,11 @@ function ns.HandleCLEU()
                 if not nativeSwingOwnsSwings then
                     ns.StartSwing("mh", nil, eventTime)
                     if ns.OnMeleeSwing then ns.OnMeleeSwing("mh") end
-                    if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("mh") end
+                    if hitSucceeded and ns.TriggerSwingLandingFlash then
+                        ns.TriggerSwingLandingFlash("mh")
+                    end
                 elseif ns.FireSwingLanding then
-                    ns.FireSwingLanding("mh")
+                    ns.FireSwingLanding("mh", hitSucceeded)
                 end
                 if ns.playerClass == "WARRIOR" and subEvent == "SPELL_MISSED" and missType == "DODGE" then
                     ns.warriorOverpowerProcUntil = eventTime + WARRIOR_OVERPOWER_PROC_WINDOW
@@ -2198,7 +2210,11 @@ function ns.HandleCLEU()
                 if not nativeSwingOwnsSwings
                     and ns.StartRangedSwing(eventTime) and ns.OnRangedSwing then
                     ns.OnRangedSwing()
-                    if ns.TriggerSwingLandingFlash then ns.TriggerSwingLandingFlash("ranged") end
+                    if hitSucceeded and ns.TriggerSwingLandingFlash then
+                        ns.TriggerSwingLandingFlash("ranged")
+                    end
+                elseif nativeSwingOwnsSwings and ns.FireSwingLanding then
+                    ns.FireSwingLanding("ranged", hitSucceeded)
                 end
             end
         elseif subEvent == "SPELL_AURA_APPLIED" then

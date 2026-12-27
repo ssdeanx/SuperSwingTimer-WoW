@@ -99,15 +99,15 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "whirlwind",          name = "Whirlwind",            category = "offensive", spellIDs = { 1680 } },
         { key = "bladestorm",         name = "Bladestorm",           category = "utility",   spellIDs = { 46924 } },
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
-        { key = "quick_strike",       name = "Quick Strike",         category = "utility",   spellIDs = { 429765 } },
-        { key = "victory_rush",       name = "Victory Rush",         category = "utility",   spellIDs = { 402927, 34428 } },
-        { key = "spearing_strike",    name = "Spearing Strike",      category = "utility",   spellIDs = { 1310222 } },
+        { key = "quick_strike",       name = "Quick Strike",         category = "offensive", spellIDs = { 429765 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927, 34428 } },
+        { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "utility",   spellIDs = { 12292 } },
         { key = "recklessness",       name = "Recklessness",         category = "utility",   spellIDs = { 1719 } },
         { key = "sweeping_strikes",   name = "Sweeping Strikes",     category = "utility",   spellIDs = { 12328 } },
         { key = "reckless_swings",    name = "Reckless Swings",      category = "utility",   spellIDs = { 1329555 } },
         { key = "bloodrage",          name = "Bloodrage",            category = "utility",   spellIDs = { 2687 } },
-        { key = "thunder_clap",       name = "Thunder Clap",         category = "utility",   spellIDs = { 6343, 8198, 8204, 8205, 11580, 11581, 25264 } },
+        { key = "thunder_clap",       name = "Thunder Clap",         category = "offensive", spellIDs = { 6343, 8198, 8204, 8205, 11580, 11581, 25264 } },
         { key = "pummel",             name = "Pummel",               category = "utility",   spellIDs = { 6552, 6554 } },
         { key = "taunt",              name = "Taunt",                category = "utility",   spellIDs = { 355 } },
         { key = "challenging_shout",  name = "Challenging Shout",    category = "utility",   spellIDs = { 1161 } },
@@ -129,7 +129,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "consecration",       name = "Consecration",         category = "offensive", spellIDs = { 26573, 20116, 20922, 20923, 20924, 27173 } },
         { key = "exorcism",           name = "Exorcism",             category = "offensive", spellIDs = { 879, 5614, 5615, 10312, 10313, 10314, 27138 } },
         { key = "hammer_of_wrath",    name = "Hammer of Wrath",      category = "offensive", spellIDs = { 24275, 24274, 24239, 27180 } },
-        { key = "holy_wrath",         name = "Holy Wrath",           category = "utility",   spellIDs = { 2812, 10318, 27139 } },
+        { key = "holy_wrath",         name = "Holy Wrath",           category = "offensive", spellIDs = { 2812, 10318, 27139 } },
         { key = "hammer_righteous",   name = "Hammer of Righteous",  category = "offensive", spellIDs = { 53595, 409456 } },
         { key = "avenging_wrath",     name = "Avenging Wrath",       category = "utility",   spellIDs = { 31884 } },
         { key = "holy_shield",        name = "Holy Shield",          category = "defensive", spellIDs = { 20925, 20927, 20928, 27179, 1239570 } },
@@ -175,7 +175,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", spellIDs = { 53209 } },
         { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", spellIDs = { 53301 } },
         { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", spellIDs = { 415320 } },
-        { key = "raptor_strike",      name = "Raptor Strike",        category = "utility",   spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
+        { key = "raptor_strike",      name = "Raptor Strike",        category = "offensive", spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
         { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
         { key = "volley",             name = "Volley",               category = "utility",   spellIDs = { 1510, 14294, 14295, 27022 } },
         { key = "rapid_fire",         name = "Rapid Fire",           category = "utility",   spellIDs = { 3045 } },
@@ -308,6 +308,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field isMoving boolean?
 ---@field dragData { cursorX: number, cursorY: number, offX: number, offY: number }?
 ---@field _dragTicker Frame?
+---@field _sstMouseWant boolean?
 
 ---@class SSTCooldownCatalogEntry
 ---@field key string
@@ -329,6 +330,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@class SSTCooldownHUDSwipe : Cooldown
 ---@field _cdDuration number? Last plain duration handed to the swipe.
 ---@field _cdDurationObj table? Last DurationObject handed to the swipe on Forever.
+---@field _sstSwipeShowNumbers boolean?
 
 ---One icon in the class cooldowns HUD.
 ---@class SSTCooldownHUDButton : Frame
@@ -353,6 +355,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field _secretLastQueryAt number?
 ---@field _secretKnownRealCd boolean?
 ---@field _secretProcActive boolean?
+---@field _realCdActive boolean?
 
 ---@type Frame?
 local hudFrame
@@ -382,7 +385,7 @@ local cooldownEventWindowUntil = 0
 -- dashboard setter pushed the refresh.
 local LAYOUT_POLL_KEYS = {
     "cooldownHudIconSize", "cooldownHudMatchBarWidth", "cooldownHudIconSpacing",
-    "cooldownHudMaxPerRow", "cooldownHudSplitUtility", "cooldownHudFontScale",
+    "cooldownHudMaxPerRow", "cooldownHudUtilityMaxPerRow", "cooldownHudSplitUtility", "cooldownHudFontScale",
     "cooldownHudAnchorMode", "cooldownHudGap", "cooldownHudShowCategories",
     "cooldownHudDisabledSpells", "showCooldownHud", "cooldownHudZoomIcons",
     "cooldownHudBorderSize", "cooldownHudVisibility", "cooldownHudHideOoc",
@@ -1225,7 +1228,7 @@ local function EnsureUtilitySplitDragOverlay()
     local fontPath = (ns.GetDefaultFont and ns.GetDefaultFont()) or "Fonts\\FRIZQT__.TTF"
     if text.SetFont then text:SetFont(fontPath, 9, "OUTLINE") end
     text:SetTextColor(1, 1, 1, 0.95)
-    text:SetText("UTILITY")
+    text:SetText("COOLDOWN HUD")
     overlay.text = text
     overlay:Hide()
 
@@ -1413,7 +1416,7 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     end
     local clampedGap = math_max(0, math_min(24, rawGap))
     local gapPx = (clampedGap == 0) and 0 or Scale(clampedGap)
-    local perRow = math_max(1, math_floor(tonumber(maxPerRow) or 8))
+    local perRow = math_max(1, math_floor(tonumber(maxPerRow) or 6))
 
     -- Split mode partition runs BEFORE sizing: match-bar-width (below)
     -- must measure the fullest group's columns, not the combined count.
@@ -1469,7 +1472,7 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         return
     end
 
-    local utilPerRow = math_max(6, perRow)
+    local utilPerRow = math_max(1, math_floor(tonumber(GetDB().cooldownHudUtilityMaxPerRow) or 6))
     ---@param list SSTCooldownHUDButton[]
     ---@param cols number?
     local function groupMetrics(list, cols)
@@ -1496,7 +1499,8 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
     if splitUtility and ns.GetHudGroupOffset then
         utilSigX, utilSigY = ns.GetHudGroupOffset("utility")
     end
-    local parts = { count, perRow, math_floor(sizePx * 10), math_floor(gapPx * 10), splitUtility and 1 or 0,
+    ---@type (string|number)[]
+    local parts = { count, perRow, utilPerRow, math_floor(sizePx * 10), math_floor(gapPx * 10), splitUtility and 1 or 0,
         math_floor(utilSigX + 0.5), math_floor(utilSigY + 0.5),
         (GetDB().cooldownHudZoomIcons == false) and 0 or 1,
         math_floor((ns.SafeNumber(GetDB().cooldownHudBorderSize) or 1) * 10) }
@@ -1800,7 +1804,7 @@ local function ResolveLiveItem(entry)
             texture = ResolveItemTexture(itemID)
         end
         if texture == nil then return nil end
-        local startTime, duration, readable = GetItemSlotCooldown(invSlot)
+        local startTime, duration, readable = GetItemSlotCooldown(invSlot --[[@as integer]])
         return {
             state = "carried", itemID = itemID, texture = texture, count = 0,
             startTime = startTime, duration = duration, restricted = not readable,
@@ -2911,7 +2915,7 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         visibleButtons,
         hudIconSize,
         hudIconSpacing,
-        db.cooldownHudMaxPerRow or 8,
+        db.cooldownHudMaxPerRow or 6,
         force,
         db.cooldownHudSplitUtility == true
     )

@@ -208,10 +208,11 @@ local function MigrateDB(targetDb)
             a = activeDb.sparkAlpha ~= nil and activeDb.sparkAlpha or ns.DB_DEFAULTS.sparkColor.a
         }
     if activeDb.sparkColor.a == nil then
-        activeDb.sparkColor.a = activeDb.sparkAlpha or ns.DB_DEFAULTS.sparkColor.a
+        activeDb.sparkColor.a = tonumber(activeDb.sparkAlpha) or tonumber(ns.DB_DEFAULTS.sparkColor.a) or 0.9
     end
-    activeDb.sparkAlpha = activeDb.sparkColor.a or activeDb.sparkAlpha
-        or ns.DB_DEFAULTS.sparkAlpha
+    local sparkAlphaNum = tonumber(activeDb.sparkColor.a) or tonumber(activeDb.sparkAlpha)
+        or tonumber(ns.DB_DEFAULTS.sparkAlpha) or 0.9
+    activeDb.sparkAlpha = sparkAlphaNum
 
     local migrations = {
         {
@@ -354,7 +355,7 @@ local function MigrateDB(targetDb)
                 db.colors = db.colors or {}
                 ---@type table?
                 local sealTwist = db.colors.sealTwist
-                ---@type table?
+                ---@type boolean?
                 local isLegacySealTwist = sealTwist and math.abs((sealTwist.r or 0) - 0) < 0.001
                     and math.abs((sealTwist.g or 0) - 0.8) < 0.001 and math.abs((sealTwist.b or 0) - 1) < 0.001
                     and math.abs((sealTwist.a or 0) - 0.4) < 0.001
@@ -703,7 +704,7 @@ local function MigrateDB(targetDb)
                 db.colors = db.colors or {}
                 ---@type table?
                 local sealTwist = db.colors.sealTwist
-                ---@type table?
+                ---@type boolean?
                 local isLegacyBlack = sealTwist and math.abs((sealTwist.r or 0) - 0) < 0.001
                     and math.abs((sealTwist.g or 0) - 0) < 0.001 and math.abs((sealTwist.b or 0) - 0) < 0.001
                     and math.abs((sealTwist.a or 1) - 1) < 0.001
@@ -1523,6 +1524,18 @@ local function MigrateDB(targetDb)
                     db.weaveSparkHeight = sparkFullHeight
                 end
             end
+        },
+        {
+            version = 77,
+            ---@param db SSTSavedDB
+            apply = function(db)
+                if db.cooldownHudUtilityMaxPerRow == nil then
+                    db.cooldownHudUtilityMaxPerRow = 6
+                end
+                if db.barBackgroundAlpha == nil then
+                    db.barBackgroundAlpha = (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barBackgroundAlpha) or 0.85
+                end
+            end
         }
     }
 
@@ -1543,7 +1556,7 @@ end
 -- Highest migration version currently defined. Tests assert against this
 -- instead of a hard-coded number so they don't go stale when the
 -- migration ladder grows.
-ns.DB_CURRENT_VERSION = 76
+ns.DB_CURRENT_VERSION = 77
 
 -- Expose the migration entrypoint for the WoWUnit test harness
 -- (SST-MigrateDB group) and for the addon bootstrap.

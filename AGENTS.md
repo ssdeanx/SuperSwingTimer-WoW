@@ -14,17 +14,13 @@ Verify APIs per-client (`wow-ui-source`: `classic_era`,
 ## Commands
 
 ```bash
-lua5.1 run_tests.lua      # headless suite (~341 tests); system lua is 5.5 — use lua5.1
+lua5.1 run_tests.lua      # headless suite (347 tests); system lua is 5.5 — use lua5.1
 ```
 
-- Analyzer: `wowlua_ls` only (`luacheck` is retired). Use the LSP tool
-  `lsp_diagnostics <file>` after each edit. The final release gate is a
-  **shipped-only** copy, because `wowlua_ls check .` at the repo root also
-  analyzes `run_tests.lua` + `SuperSwingTimer_Tests.lua` (unannotated harness):
-  copy the 14 shipped `.lua` files (per the `.toc`, incl. `Media/`) plus
-  `.wowluarc.json` and `Lib/` into a scratch dir, then run `wowlua_ls check .`
-  there once. Keep the full-workspace check separate — it will report the
-  harness diagnostics and is not the addon gate.
+- Analyzers: `wowlua_ls` (`luacheck` is retired) and `lua-language-server` (`luals`), both run **in-place** at the repo root (never copy files outside the repo to lint, and never disable diagnostics in `.luarc.json` or `.wowluarc.json`):
+  - `wowlua_ls check .` (`.wowluarc.json` ignores `run_tests.lua`, `SuperSwingTimer_Tests.lua`, and `types/`): **0 errors**, only baseline `unused-function` warnings, **99.7%** type coverage.
+  - `lua-language-server --check . --checklevel=Warning` (`.luarc.json` loads `types/wow_luals_meta.lua` via `workspace.library`, ignores `run_tests.lua` + `SuperSwingTimer_Tests.lua`, and keeps `"diagnostics": { "disable": [] }` empty): **0 errors, 0 warnings**.
+  - `types/` is dev-only type meta — never list it in `SuperSwingTimer.toc` or ship it in release zips.
 - After every edit: diagnostics on the touched file, run the suite, compare to
   baseline. Never claim a check passed that you didn't run.
 - Files: 17 first-party files listed in `MEMORY.md`; `run_tests.lua` holds
@@ -45,6 +41,6 @@ lua5.1 run_tests.lua      # headless suite (~341 tests); system lua is 5.5 — u
 - Migrations are seed-if-unset only — new migrations never rewrite a
   player's values. Historical ladder entries are excepted (e.g. v58 forced
   a visible bar texture, v59 forced `useClassColors`); keep those as-is.
-- DB schema `v76`; version bumps move: `.toc`, README, `DB_CURRENT_VERSION`,
+- DB schema `v77`; version bumps move: `.toc`, README, `DB_CURRENT_VERSION`,
   test counts. Behaviour change → update README/MEMORY/CHANGELOG/TOC help.
 - No destructive git ops without permission. Commit only when asked.

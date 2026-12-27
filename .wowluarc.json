@@ -5,7 +5,10 @@
         "docs/",
         "bench/",
         "desks/",
-        ".dsh-progress/"
+        ".dsh-progress/",
+        "types/",
+        "run_tests.lua",
+        "SuperSwingTimer_Tests.lua"
     ],
     "flavors": [
         "retail",
@@ -31,7 +34,7 @@
     "inference": {
         "backwardParamTypes": true,
         "correlatedReturnOverloads": true,
-        "implicitProtectedPrefix": false
+        "implicitProtectedPrefix": true
     },
     "completion": {
         "callSnippets": true,

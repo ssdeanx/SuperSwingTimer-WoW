@@ -1,5 +1,5 @@
 local addonName, ns = ...
----@diagnostic disable: undefined-field
+
 ---@alias SSTLuaValue string|number|boolean|table|function|userdata|thread|nil
 ---@alias SSTDrawLayer "BACKGROUND"|"BORDER"|"ARTWORK"|"OVERLAY"|"HIGHLIGHT"
 
@@ -134,6 +134,7 @@ local addonName, ns = ...
 ---@field cooldownHudIconSize number?
 ---@field cooldownHudIconSpacing number?
 ---@field cooldownHudMaxPerRow number?
+---@field cooldownHudUtilityMaxPerRow number?
 ---@field cooldownHudOocAlpha number?
 ---@field druidBuffIconSize number?
 ---@field druidEnergyTickBarWidth number?
@@ -338,7 +339,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.6"
+    return "v0.4.7"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -883,7 +884,7 @@ local spellInfoCache = {}
 local spellTextureCache = {}
 
 ---@param spellIdentifier number|string # spell ID or localized spell name
----@return (string? name, string? rank, (number|string)? icon, number? castTime, number? minRange, number? maxRange, number? spellID)
+---@return string? name, string? rank, (number|string)? icon, number? castTime, number? minRange, number? maxRange, number? spellID
 function ns.GetSpellInfo(spellIdentifier)
     if not spellIdentifier then return nil, nil, nil, nil, nil, nil, nil end
     ---@type (fun(spell: number|string):(string?, string?, (number|string)?, number?, number?, number?, number?, number?))?
@@ -990,38 +991,36 @@ end
 
 --- Classic/TBC-safe UnitCastingInfo wrapper (falls back to UnitChannelInfo).
 ---@param unit string
----@return ((string|number) token, string name, number? startMs, number? endMs, string? castId, number? spellId) | (nil, nil, nil, nil, nil, nil)
+---@return (string|number)? token, string? name, number? startMs, number? endMs, string? castId, number? spellId
 function ns.GetUnitCastingSpellInfo(unit)
     if type(UnitCastingInfo) ~= "function" or not unit then
         return nil, nil, nil, nil, nil, nil
     end
 
     local spellName, _, _, startTimeMs, endTimeMs, _, castId, _, spellId = UnitCastingInfo(unit)
+    local isChannel = false
     if not spellName and type(UnitChannelInfo) == "function" then
         local channelSpellId
         spellName, _, _, startTimeMs, endTimeMs, _, _, channelSpellId = UnitChannelInfo(unit)
-        castId = nil
+        isChannel = true
         spellId = channelSpellId
     end
     -- Restricted clients (WoW Forever) can return secret cast fields; scrub
     -- before any comparison so the addon degrades to "no cast info" instead of
     -- raising on a secret value.
-    spellName, startTimeMs, endTimeMs, castId, spellId =
-        ns.Scrub(spellName, startTimeMs, endTimeMs, castId, spellId)
-    ---@cast spellName string?
-    ---@cast startTimeMs number?
-    ---@cast endTimeMs number?
-    ---@cast castId string?
-    ---@cast spellId number?
-    if not spellName then
+    local cleanName, cleanStartMs, cleanEndMs, cleanCastId, cleanSpellId =
+        ns.Scrub(spellName, startTimeMs, endTimeMs, isChannel and nil or castId, spellId)
+    local finalName = type(cleanName) == "string" and cleanName or nil
+    if not finalName then
         return nil, nil, nil, nil, nil, nil
     end
 
-    if type(spellId) ~= "number" then
-        spellId = nil
-    end
+    local finalStartMs = type(cleanStartMs) == "number" and cleanStartMs or nil
+    local finalEndMs = type(cleanEndMs) == "number" and cleanEndMs or nil
+    local finalCastId = type(cleanCastId) == "string" and cleanCastId or nil
+    local finalSpellId = type(cleanSpellId) == "number" and cleanSpellId or nil
 
-    return spellId or spellName, spellName, startTimeMs, endTimeMs, castId, spellId
+    return finalSpellId or finalName, finalName, finalStartMs, finalEndMs, finalCastId, finalSpellId
 end
 
 --- Classic/TBC-safe UnitAura wrapper. Normalizes all known client return
@@ -1052,7 +1051,7 @@ end
 ---@param r9 SSTLuaValue
 ---@param r10 SSTLuaValue
 ---@param r11 SSTLuaValue
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
     if not r1 then return nil end
 
@@ -1071,8 +1070,14 @@ local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
         ---@cast r9 boolean?
         ---@cast r10 number|boolean?
         ---@cast r11 number|boolean?
-        return r1, r2, r3, tonumber(r4) or 0, r5, r6, r7, r8, r9, r10,
-               type(r11) == "number" and r11 or type(r10) == "number" and r10 or nil
+        ---@type number?
+        local sid = nil
+        if type(r11) == "number" then
+            sid = r11
+        elseif type(r10) == "number" then
+            sid = r10
+        end
+        return r1, r2, r3, tonumber(r4) or 0, r5, r6, r7, r8, r9, r10, sid
     elseif type(r3) == "number" and (type(r10) == "number" or type(r9) == "boolean") then
         ---@cast r1 string
         ---@cast r2 (string|number)?
@@ -1082,8 +1087,8 @@ local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
         ---@cast r7 string?
         ---@cast r8 boolean?
         ---@cast r10 number|boolean?
-        return r1, nil, r2, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
-               type(r10) == "number" and r10 or nil
+        local sid = type(r10) == "number" and r10 or nil
+        return r1, nil, r2, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil, sid
     else
         ---@cast r1 string
         ---@cast r4 string?
@@ -1092,15 +1097,15 @@ local function NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
         ---@cast r7 string?
         ---@cast r8 boolean?
         ---@cast r9 number|boolean?
-        return r1, nil, nil, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil,
-               type(r9) == "number" and r9 or nil
+        local sid = type(r9) == "number" and r9 or nil
+        return r1, nil, nil, tonumber(r3) or 0, r4, r5, r6, r7, r8, nil, sid
     end
 end
 
 ---@param unit string
 ---@param index integer
 ---@param filter string?
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 local function UnitAuraClassic(unit, index, filter)
     ---@type table?
     local cUnitAuras = rawget(_G, "C_UnitAuras")
@@ -1111,8 +1116,8 @@ local function UnitAuraClassic(unit, index, filter)
         end
         ---@cast aura SSTAuraData
         return aura.name, nil, aura.icon, tonumber(aura.applications) or 0,
-               aura.dispelName, ns.SafeNumber(aura.duration), ns.SafeNumber(aura.expirationTime),
-               aura.sourceUnit, aura.isStealable, nil, ns.SafeNumber(aura.spellId)
+            aura.dispelName, ns.SafeNumber(aura.duration), ns.SafeNumber(aura.expirationTime),
+            aura.sourceUnit, aura.isStealable, nil, ns.SafeNumber(aura.spellId)
     end
 
     if not UnitAura then return nil end
@@ -1124,7 +1129,7 @@ end
 ---@param unit string
 ---@param index integer
 ---@param filter string?
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 local function UnitAuraForever(unit, index, filter)
     ---@type table?
     local cSecrets = rawget(_G, "C_Secrets")
@@ -1144,8 +1149,8 @@ local function UnitAuraForever(unit, index, filter)
         end
         ---@cast aura SSTAuraData
         if not ns.CanAccessAllValues(
-            aura.name, aura.icon, aura.spellId, aura.duration, aura.expirationTime, aura.sourceUnit
-        ) then
+                aura.name, aura.icon, aura.spellId, aura.duration, aura.expirationTime, aura.sourceUnit
+            ) then
             return nil
         end
         if ns.IsSecretValue(aura.name) or ns.IsSecretValue(aura.icon)
@@ -1154,9 +1159,9 @@ local function UnitAuraForever(unit, index, filter)
             return nil
         end
         return ns.SafeString(aura.name), nil, aura.icon, ns.SafeNumber(aura.applications, 0),
-               ns.SafeString(aura.dispelName), ns.SafeNumber(aura.duration),
-               ns.SafeNumber(aura.expirationTime), ns.SafeString(aura.sourceUnit),
-               aura.isStealable, nil, ns.SafeNumber(aura.spellId)
+            ns.SafeString(aura.dispelName), ns.SafeNumber(aura.duration),
+            ns.SafeNumber(aura.expirationTime), ns.SafeString(aura.sourceUnit),
+            aura.isStealable, nil, ns.SafeNumber(aura.spellId)
     end
 
     if not UnitAura then return nil end
@@ -1173,7 +1178,7 @@ end
 ---@param unit string
 ---@param index integer
 ---@param filter ("HELPFUL"|"HARMFUL")?
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 function ns.UnitAura(unit, index, filter)
     if not unit or not index then return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
     if ShouldCheckSecrets() then
@@ -1181,17 +1186,19 @@ function ns.UnitAura(unit, index, filter)
     end
     return UnitAuraClassic(unit, index, filter)
 end
+
 --- Convenience: ns.UnitBuff(unit, index) = ns.UnitAura(unit, index, "HELPFUL")
 ---@param unit string
 ---@param index integer
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 function ns.UnitBuff(unit, index)
     return ns.UnitAura(unit, index, "HELPFUL")
 end
+
 --- Convenience: ns.UnitDebuff(unit, index) = ns.UnitAura(unit, index, "HARMFUL")
 ---@param unit string
 ---@param index integer
----@return (string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID) | (nil)
+---@return string? name, string? rank, (string|number)? icon, number? count, string? debuffType, number? duration, number? expirationTime, string? unitCaster, boolean? isStealable, SSTLuaValue shouldConsolidate, number? spellID
 function ns.UnitDebuff(unit, index)
     return ns.UnitAura(unit, index, "HARMFUL")
 end
@@ -1237,8 +1244,8 @@ ns.WING_CLIP_ID = 2974
 ns.WING_CLIP_NAME = ns.GetSpellInfo(ns.WING_CLIP_ID) or "Wing Clip"
 ns.STEADY_SHOT_ID = 34120
 ns.STEADY_SHOT_NAME = ns.GetSpellInfo(ns.STEADY_SHOT_ID) or "Steady Shot"
-ns.STEADY_SHOT_CAST_TIME = 1.5                                            -- TBC Steady Shot cast time (unaffected by haste)
-ns.STEADY_SHOT_GRACE = 0.5                                                -- Auto Shot fires during the last 0.5s of SS without clipping
+ns.STEADY_SHOT_CAST_TIME = 1.5 -- TBC Steady Shot cast time (unaffected by haste)
+ns.STEADY_SHOT_GRACE = 0.5     -- Auto Shot fires during the last 0.5s of SS without clipping
 -- Steady Shot arrives as an ID on Era and as a localized NAME on some
 -- Anniversary payloads, so every observed shape is collected here the same way
 -- AUTO_SHOT_NAMES does it.
@@ -1348,16 +1355,16 @@ ns.PALADIN_JUDGEMENT_CRUSADER_NAME = ns.GetSpellInfo(21183) or "Judgement of the
 -- Seal of Vengeance / Seal of Corruption (Ret Paladin stacking Holy DoT debuff on target)
 -- Each stack level has a separate spell ID; all share the same display name.
 ns.PALADIN_SEAL_VENGEANCE_IDS = {
-    [31803] = true,  -- Seal of Vengeance 1 stack
-    [31804] = true,  -- Seal of Vengeance 2 stacks
-    [53736] = true,  -- Seal of Vengeance 3 stacks
-    [53737] = true,  -- Seal of Vengeance 4 stacks
-    [53738] = true,  -- Seal of Vengeance 5 stacks
-    [53739] = true,  -- Seal of Corruption 1 stack
-    [53740] = true,  -- Seal of Corruption 2 stacks
-    [53741] = true,  -- Seal of Corruption 3 stacks
-    [53742] = true,  -- Seal of Corruption 4 stacks
-    [53743] = true,  -- Seal of Corruption 5 stacks
+    [31803] = true, -- Seal of Vengeance 1 stack
+    [31804] = true, -- Seal of Vengeance 2 stacks
+    [53736] = true, -- Seal of Vengeance 3 stacks
+    [53737] = true, -- Seal of Vengeance 4 stacks
+    [53738] = true, -- Seal of Vengeance 5 stacks
+    [53739] = true, -- Seal of Corruption 1 stack
+    [53740] = true, -- Seal of Corruption 2 stacks
+    [53741] = true, -- Seal of Corruption 3 stacks
+    [53742] = true, -- Seal of Corruption 4 stacks
+    [53743] = true, -- Seal of Corruption 5 stacks
 }
 ns.PALADIN_SEAL_VENGEANCE_NAME = ns.GetSpellInfo(31803) or ns.GetSpellInfo(53739) or "Seal of Vengeance"
 -- Mangle (Druid Feral debuff - Cat/Bear TBC talent)
@@ -1370,16 +1377,40 @@ ns.DRUID_RIP_NAME = ns.GetSpellInfo(27008) or ns.GetSpellInfo(1079) or "Rip"
 ns.DRUID_RAKE_IDS = { [1822] = true, [1823] = true, [1824] = true, [9907] = true, [27006] = true }
 ns.DRUID_RAKE_NAME = ns.GetSpellInfo(1822) or "Rake"
 -- Rupture (Rogue finisher bleed)
-ns.ROGUE_RUPTURE_IDS = { [1943] = true, [8637] = true, [8639] = true, [8640] = true, [11273] = true, [11274] = true, [26867] = true }
+ns.ROGUE_RUPTURE_IDS = {
+    [1943] = true,
+    [8637] = true,
+    [8639] = true,
+    [8640] = true,
+    [11273] = true,
+    [11274] = true,
+    [26867] = true
+}
 ns.ROGUE_RUPTURE_NAME = ns.GetSpellInfo(26867) or ns.GetSpellInfo(1943) or "Rupture"
 -- Serpent Sting (Hunter nature DoT)
 ns.HUNTER_SERPENT_STING_IDS = {
-    [1978] = true, [13549] = true, [13550] = true, [13551] = true, [13552] = true,
-    [13553] = true, [13554] = true, [13555] = true, [27019] = true
+    [1978] = true,
+    [13549] = true,
+    [13550] = true,
+    [13551] = true,
+    [13552] = true,
+    [13553] = true,
+    [13554] = true,
+    [13555] = true,
+    [27019] = true
 }
 ns.HUNTER_SERPENT_STING_NAME = ns.GetSpellInfo(27019) or "Serpent Sting"
 -- Concussion Shot (Hunter ranged snare debuff)
-ns.HUNTER_CONCUSSION_SHOT_IDS = { [5116] = true, [13585] = true, [13586] = true, [13587] = true, [13588] = true, [13589] = true, [13590] = true, [27068] = true }
+ns.HUNTER_CONCUSSION_SHOT_IDS = {
+    [5116] = true,
+    [13585] = true,
+    [13586] = true,
+    [13587] = true,
+    [13588] = true,
+    [13589] = true,
+    [13590] = true,
+    [27068] = true
+}
 ns.HUNTER_CONCUSSION_SHOT_NAME = ns.GetSpellInfo(5116) or "Concussion Shot"
 -- Misdirection (Hunter threat-transfer buff)
 ns.HUNTER_MISDIRECTION_ID = 34477
@@ -1388,14 +1419,28 @@ ns.HUNTER_MISDIRECTION_NAME = ns.GetSpellInfo(34477) or "Misdirection"
 ns.HUNTER_WING_CLIP_NAME = ns.GetSpellInfo(2974) or "Wing Clip"
 -- Immolation Trap (Hunter fire trap cast ranks 1-5 + DoT effect IDs)
 ns.HUNTER_IMMOLATION_TRAP_IDS = {
-    [13795] = true, [14302] = true, [14303] = true, [14304] = true, [14305] = true,
-    [13797] = true, [14298] = true, [14299] = true, [14300] = true, [14301] = true,
+    [13795] = true,
+    [14302] = true,
+    [14303] = true,
+    [14304] = true,
+    [14305] = true,
+    [13797] = true,
+    [14298] = true,
+    [14299] = true,
+    [14300] = true,
+    [14301] = true,
 }
 ns.HUNTER_IMMOLATION_TRAP_NAME = ns.GetSpellInfo(13795) or "Immolation Trap"
 -- Explosive Trap (Hunter fire trap cast ranks 1-3 + TBC rank 4 + DoT effect IDs)
 ns.HUNTER_EXPLOSIVE_TRAP_IDS = {
-    [13813] = true, [14316] = true, [14317] = true, [27025] = true,
-    [13812] = true, [14314] = true, [14315] = true, [27026] = true,
+    [13813] = true,
+    [14316] = true,
+    [14317] = true,
+    [27025] = true,
+    [13812] = true,
+    [14314] = true,
+    [14315] = true,
+    [27026] = true,
 }
 ns.HUNTER_EXPLOSIVE_TRAP_NAME = ns.GetSpellInfo(13813) or "Explosive Trap"
 -- Freezing Trap (Hunter CC trap debuff on target - Freezing Trap Effect)
@@ -1406,8 +1451,15 @@ ns.HUNTER_FROST_TRAP_IDS = { [13809] = true, [13810] = true }
 ns.HUNTER_FROST_TRAP_NAME = ns.GetSpellInfo(13809) or "Frost Trap"
 -- Cast spell IDs for Hunter armed-trap classification (1 Fire + 1 Frost slot)
 ns.HUNTER_FIRE_TRAP_CAST_IDS = {
-    [13795] = true, [14302] = true, [14303] = true, [14304] = true, [14305] = true,
-    [13813] = true, [14316] = true, [14317] = true, [27025] = true,
+    [13795] = true,
+    [14302] = true,
+    [14303] = true,
+    [14304] = true,
+    [14305] = true,
+    [13813] = true,
+    [14316] = true,
+    [14317] = true,
+    [27025] = true,
 }
 ns.HUNTER_FROST_TRAP_CAST_IDS = {
     [1499] = true, [14310] = true, [14311] = true, [13809] = true,
@@ -1558,7 +1610,7 @@ function ns.IsHunterActualCastSpell(spellValue)
 
     local spellId = tonumber(spellValue)
     return (ns.HUNTER_ACTUAL_CAST_SPELLS[spellValue] == true or (spellId
-            and ns.HUNTER_ACTUAL_CAST_SPELLS[spellId] == true) or ns.HUNTER_ACTUAL_CAST_SPELL_NAMES[spellValue] == true)
+        and ns.HUNTER_ACTUAL_CAST_SPELLS[spellId] == true) or ns.HUNTER_ACTUAL_CAST_SPELL_NAMES[spellValue] == true)
 end
 
 -- ============================================================
@@ -1834,7 +1886,7 @@ registerResetSwingSpells({
     10308, -- Hammer of Justice (TBC ranks 1-4)
     2812,
     10318,
-    27139  -- Holy Wrath (TBC ranks 1-3)
+    27139 -- Holy Wrath (TBC ranks 1-3)
 })
 
 -- NO_RESET_SWING_SPELLS: casts that should not reset swing state.
@@ -1954,14 +2006,14 @@ ns.WEAVE_SPELL_GROUPS = {
         label = "Lightning Bolt",
         ids = { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208, 25448, 25449 }
     },
-    { abbrev = "CL", label = "Chain Lightning", ids = { 421, 930, 2860, 10605, 25439, 25442 } },
+    { abbrev = "CL",  label = "Chain Lightning",     ids = { 421, 930, 2860, 10605, 25439, 25442 } },
     {
         abbrev = "HW",
         label = "Healing Wave",
         ids = { 331, 332, 547, 913, 939, 959, 8005, 10395, 10396, 25357, 25391, 25396 }
     },
     { abbrev = "LHW", label = "Lesser Healing Wave", ids = { 8004, 8008, 8010, 10466, 10467, 10468, 25420 } },
-    { abbrev = "CH", label = "Chain Heal", ids = { 1064, 10622, 10623, 25422, 25423 } }
+    { abbrev = "CH",  label = "Chain Heal",          ids = { 1064, 10622, 10623, 25422, 25423 } }
 }
 
 -- ============================================================
@@ -1998,113 +2050,278 @@ ns.CLASS_CONFIG = {
 -- versa); caster ladder IDs are best-effort pending in-client verification.
 ns.CLASS_UTILITY_SPELLS = {
     WARRIOR = {
-        { spellId = 6673, name = "Battle Shout", label = "BS",
-          altSpellIds = { [5242] = true, [6192] = true, [6193] = true, [11549] = true, [11550] = true, [11551] = true, [25289] = true, [30357] = true } },
-        { spellId = 469, name = "Commanding Shout", label = "CS",
-          altSpellIds = { [470] = true, [474] = true, [475] = true, [676] = true, [3411] = true, [11752] = true, [12964] = true, [12965] = true, [20480] = true, [20481] = true, [25261] = true, [25264] = true, [47440] = true, [403215] = true } },
+        {
+            spellId = 6673,
+            name = "Battle Shout",
+            label = "BS",
+            altSpellIds = { [5242] = true, [6192] = true, [6193] = true, [11549] = true, [11550] = true, [11551] = true, [25289] = true, [30357] = true }
+        },
+        {
+            spellId = 469,
+            name = "Commanding Shout",
+            label = "CS",
+            altSpellIds = { [470] = true, [474] = true, [475] = true, [676] = true, [3411] = true, [11752] = true, [12964] = true, [12965] = true, [20480] = true, [20481] = true, [25261] = true, [25264] = true, [47440] = true, [403215] = true }
+        },
         { spellId = 1328548, name = "Oath of Light", label = "OATH" },
     },
     PALADIN = {
-        { spellId = 19740, name = "Blessing of Might", label = "BOM",
-          altSpellIds = { [19834] = true, [19835] = true, [19836] = true, [19837] = true, [19838] = true, [25291] = true, [25782] = true, [25916] = true } },
-        { spellId = 19742, name = "Blessing of Wisdom", label = "BOW",
-          altSpellIds = { [19850] = true, [19853] = true, [19854] = true, [25290] = true, [25894] = true, [25918] = true } },
-        { spellId = 20217, name = "Blessing of Kings", label = "BOK",
-          altSpellIds = { [25898] = true } },
-        { spellId = 1038, name = "Blessing of Salvation", label = "BOS",
-          altSpellIds = { [25895] = true } },
-        { spellId = 20911, name = "Blessing of Sanctuary", label = "BOSAN",
-          altSpellIds = { [20912] = true, [20913] = true, [20914] = true, [25899] = true, [27168] = true, [27169] = true } },
-        { spellId = 19977, name = "Blessing of Light", label = "BOL",
-          altSpellIds = { [19978] = true, [19979] = true, [25890] = true, [27144] = true, [27145] = true } },
-        { spellId = 25780, name = "Righteous Fury", label = "RF",
-          altSpellIds = { [407627] = true } },
-        { spellId = 7294, name = "Retribution Aura", label = "RET",
-          altSpellIds = { [8990] = true, [10298] = true, [10299] = true, [10300] = true, [10301] = true, [13008] = true } },
+        {
+            spellId = 19740,
+            name = "Blessing of Might",
+            label = "BOM",
+            altSpellIds = { [19834] = true, [19835] = true, [19836] = true, [19837] = true, [19838] = true, [25291] = true, [25782] = true, [25916] = true }
+        },
+        {
+            spellId = 19742,
+            name = "Blessing of Wisdom",
+            label = "BOW",
+            altSpellIds = { [19850] = true, [19853] = true, [19854] = true, [25290] = true, [25894] = true, [25918] = true }
+        },
+        {
+            spellId = 20217,
+            name = "Blessing of Kings",
+            label = "BOK",
+            altSpellIds = { [25898] = true }
+        },
+        {
+            spellId = 1038,
+            name = "Blessing of Salvation",
+            label = "BOS",
+            altSpellIds = { [25895] = true }
+        },
+        {
+            spellId = 20911,
+            name = "Blessing of Sanctuary",
+            label = "BOSAN",
+            altSpellIds = { [20912] = true, [20913] = true, [20914] = true, [25899] = true, [27168] = true, [27169] = true }
+        },
+        {
+            spellId = 19977,
+            name = "Blessing of Light",
+            label = "BOL",
+            altSpellIds = { [19978] = true, [19979] = true, [25890] = true, [27144] = true, [27145] = true }
+        },
+        {
+            spellId = 25780,
+            name = "Righteous Fury",
+            label = "RF",
+            altSpellIds = { [407627] = true }
+        },
+        {
+            spellId = 7294,
+            name = "Retribution Aura",
+            label = "RET",
+            altSpellIds = { [8990] = true, [10298] = true, [10299] = true, [10300] = true, [10301] = true, [13008] = true }
+        },
         { spellId = 1328548, name = "Oath of Light", label = "OATH" },
     },
     DRUID = {
-        { spellId = 1126, name = "Mark of the Wild", label = "MOTW",
-          altSpellIds = { [5232] = true, [5234] = true, [6756] = true, [8907] = true, [9884] = true, [9885] = true, [21849] = true, [21850] = true } },
-        { spellId = 467, name = "Thorns", label = "THORNS",
-          altSpellIds = { [782] = true, [1075] = true, [8914] = true, [9756] = true, [9910] = true } },
+        {
+            spellId = 1126,
+            name = "Mark of the Wild",
+            label = "MOTW",
+            altSpellIds = { [5232] = true, [5234] = true, [6756] = true, [8907] = true, [9884] = true, [9885] = true, [21849] = true, [21850] = true }
+        },
+        {
+            spellId = 467,
+            name = "Thorns",
+            label = "THORNS",
+            altSpellIds = { [782] = true, [1075] = true, [8914] = true, [9756] = true, [9910] = true }
+        },
         { spellId = 16864, name = "Omen of Clarity", label = "OOC" },
     },
     HUNTER = {
-        { spellId = 13165, name = "Aspect of the Hawk", label = "HAWK",
-          altSpellIds = { [14318] = true, [14319] = true, [14320] = true, [14321] = true, [14322] = true, [25296] = true, [27044] = true } },
-        { spellId = 61846, name = "Aspect of the Dragonhawk", label = "DHAWK",
-          altSpellIds = { [61847] = true } },
-        { spellId = 82661, name = "Aspect of the Fox", label = "FOX" },
-        { spellId = 13163, name = "Aspect of the Monkey", label = "MONK" },
-        { spellId = 5118, name = "Aspect of the Cheetah", label = "CHEE" },
-        { spellId = 13159, name = "Aspect of the Pack", label = "PACK" },
-        { spellId = 20043, name = "Aspect of the Wild", label = "WILD",
-          altSpellIds = { [20190] = true, [27045] = true, [49071] = true } },
-        { spellId = 13161, name = "Aspect of the Beast", label = "BEAST",
-          altSpellIds = { [13171] = true, [1299445] = true, [1299446] = true, [1299447] = true } },
+        {
+            spellId = 13165,
+            name = "Aspect of the Hawk",
+            label = "HAWK",
+            altSpellIds = { [14318] = true, [14319] = true, [14320] = true, [14321] = true, [14322] = true, [25296] = true, [27044] = true }
+        },
+        {
+            spellId = 61846,
+            name = "Aspect of the Dragonhawk",
+            label = "DHAWK",
+            altSpellIds = { [61847] = true }
+        },
+        { spellId = 82661, name = "Aspect of the Fox",     label = "FOX" },
+        { spellId = 13163, name = "Aspect of the Monkey",  label = "MONK" },
+        { spellId = 5118,  name = "Aspect of the Cheetah", label = "CHEE" },
+        { spellId = 13159, name = "Aspect of the Pack",    label = "PACK" },
+        {
+            spellId = 20043,
+            name = "Aspect of the Wild",
+            label = "WILD",
+            altSpellIds = { [20190] = true, [27045] = true, [49071] = true }
+        },
+        {
+            spellId = 13161,
+            name = "Aspect of the Beast",
+            label = "BEAST",
+            altSpellIds = { [13171] = true, [1299445] = true, [1299446] = true, [1299447] = true }
+        },
         { spellId = 34074, name = "Aspect of the Viper", label = "VIPER" },
-        { spellId = 19506, name = "Trueshot Aura", label = "TS" },
+        { spellId = 19506, name = "Trueshot Aura",       label = "TS" },
         -- Feign Death: 360s owner aura (SwedgeTimer long-buff list parity);
         -- paints on both the Classic scan row and the Forever utility container.
-        { spellId = 5384, name = "Feign Death", label = "FD" },
+        { spellId = 5384,  name = "Feign Death",         label = "FD" },
     },
     SHAMAN = {
-        { spellId = 324, name = "Lightning Shield", label = "LS",
-          altSpellIds = { [325] = true, [905] = true, [945] = true, [8134] = true, [10431] = true, [10432] = true } },
+        {
+            spellId = 324,
+            name = "Lightning Shield",
+            label = "LS",
+            altSpellIds = { [325] = true, [905] = true, [945] = true, [8134] = true, [10431] = true, [10432] = true }
+        },
         { spellId = 52127, name = "Water Shield", label = "WS" },
     },
     PRIEST = {
-        { spellId = 588, name = "Inner Fire", label = "IF",
-          altSpellIds = { [34430] = true, [34433] = true, [1006] = true, [10952] = true, [10953] = true, [10954] = true, [10955] = true, [10956] = true, [10957] = true, [10958] = true, [10959] = true } },
-        { spellId = 1243, name = "Power Word: Fortitude", label = "FORT",
-          altSpellIds = {
-              [1244] = true, [9750] = true, [10707] = true, [10708] = true, [10709] = true,
-              [10710] = true, [10711] = true, [10712] = true, [10713] = true, [10714] = true,
-              [10715] = true, [10716] = true, [10717] = true, [10718] = true, [10719] = true,
-              [10938] = true, [25389] = true, [25390] = true, [25391] = true, [25392] = true,
-              [25393] = true, [25394] = true, [25395] = true,
-          } },
-        { spellId = 14752, name = "Divine Spirit", label = "SPIRIT",
-          altSpellIds = { [14818] = true, [14819] = true, [25312] = true, [27681] = true, [27841] = true } },
-        { spellId = 976, name = "Shadow Protection", label = "SP",
-          altSpellIds = { [10957] = true, [10958] = true, [25433] = true, [27683] = true, [39374] = true } },
+        {
+            spellId = 588,
+            name = "Inner Fire",
+            label = "IF",
+            altSpellIds = { [34430] = true, [34433] = true, [1006] = true, [10952] = true, [10953] = true, [10954] = true, [10955] = true, [10956] = true, [10957] = true, [10958] = true, [10959] = true }
+        },
+        {
+            spellId = 1243,
+            name = "Power Word: Fortitude",
+            label = "FORT",
+            altSpellIds = {
+                [1244] = true,
+                [9750] = true,
+                [10707] = true,
+                [10708] = true,
+                [10709] = true,
+                [10710] = true,
+                [10711] = true,
+                [10712] = true,
+                [10713] = true,
+                [10714] = true,
+                [10715] = true,
+                [10716] = true,
+                [10717] = true,
+                [10718] = true,
+                [10719] = true,
+                [10938] = true,
+                [25389] = true,
+                [25390] = true,
+                [25391] = true,
+                [25392] = true,
+                [25393] = true,
+                [25394] = true,
+                [25395] = true,
+            }
+        },
+        {
+            spellId = 14752,
+            name = "Divine Spirit",
+            label = "SPIRIT",
+            altSpellIds = { [14818] = true, [14819] = true, [25312] = true, [27681] = true, [27841] = true }
+        },
+        {
+            spellId = 976,
+            name = "Shadow Protection",
+            label = "SP",
+            altSpellIds = { [10957] = true, [10958] = true, [25433] = true, [27683] = true, [39374] = true }
+        },
         { spellId = 15473, name = "Shadowform", label = "SHAD" },
     },
     MAGE = {
-        { spellId = 1459, name = "Arcane Intellect", label = "AI",
-          altSpellIds = { [1460] = true, [1461] = true, [10156] = true, [10157] = true, [23028] = true, [27126] = true, [27127] = true } },
-        { spellId = 168, name = "Frost Armor", label = "FROST",
-          altSpellIds = { [7302] = true, [7320] = true, [10219] = true, [10220] = true, [27124] = true, [27125] = true } },
-        { spellId = 7307, name = "Ice Armor", label = "ICE",
-          altSpellIds = { [10219] = true, [10220] = true, [27124] = true, [27125] = true } },
-        { spellId = 6117, name = "Mage Armor", label = "MAGE",
-          altSpellIds = { [22782] = true, [22783] = true, [22784] = true } },
-        { spellId = 30482, name = "Molten Armor", label = "MOLTEN",
-          altSpellIds = { [30483] = true, [30484] = true, [30485] = true } },
+        {
+            spellId = 1459,
+            name = "Arcane Intellect",
+            label = "AI",
+            altSpellIds = { [1460] = true, [1461] = true, [10156] = true, [10157] = true, [23028] = true, [27126] = true, [27127] = true }
+        },
+        {
+            spellId = 168,
+            name = "Frost Armor",
+            label = "FROST",
+            altSpellIds = { [7302] = true, [7320] = true, [10219] = true, [10220] = true, [27124] = true, [27125] = true }
+        },
+        {
+            spellId = 7307,
+            name = "Ice Armor",
+            label = "ICE",
+            altSpellIds = { [10219] = true, [10220] = true, [27124] = true, [27125] = true }
+        },
+        {
+            spellId = 6117,
+            name = "Mage Armor",
+            label = "MAGE",
+            altSpellIds = { [22782] = true, [22783] = true, [22784] = true }
+        },
+        {
+            spellId = 30482,
+            name = "Molten Armor",
+            label = "MOLTEN",
+            altSpellIds = { [30483] = true, [30484] = true, [30485] = true }
+        },
     },
     WARLOCK = {
-        { spellId = 696, name = "Demon Skin", label = "DSKIN",
-          altSpellIds = {
-              [699] = true, [702] = true, [705] = true, [10843] = true, [10844] = true,
-              [10845] = true, [10846] = true, [10847] = true, [10848] = true, [10849] = true,
-              [10850] = true, [10851] = true, [10852] = true, [10853] = true, [10854] = true,
-              [10855] = true, [10856] = true, [25328] = true, [25329] = true,
-          } },
-        { spellId = 687, name = "Demon Armor", label = "DARMOR",
-          altSpellIds = {
-              [7060] = true, [7644] = true, [7980] = true, [10860] = true, [10861] = true,
-              [10862] = true, [10863] = true, [10864] = true, [11735] = true, [11736] = true,
-              [11737] = true, [11738] = true, [18660] = true, [18661] = true, [18662] = true,
-              [18663] = true, [25227] = true, [25228] = true, [25229] = true, [25230] = true,
-              [25231] = true,
-          } },
-        { spellId = 9782, name = "Fel Armor", label = "FEL",
-          altSpellIds = { [18501] = true, [18502] = true, [18503] = true, [18504] = true, [18505] = true, [18506] = true, [25234] = true, [25235] = true, [25236] = true, [25237] = true, [25238] = true, [25239] = true, [25240] = true } },
+        {
+            spellId = 696,
+            name = "Demon Skin",
+            label = "DSKIN",
+            altSpellIds = {
+                [699] = true,
+                [702] = true,
+                [705] = true,
+                [10843] = true,
+                [10844] = true,
+                [10845] = true,
+                [10846] = true,
+                [10847] = true,
+                [10848] = true,
+                [10849] = true,
+                [10850] = true,
+                [10851] = true,
+                [10852] = true,
+                [10853] = true,
+                [10854] = true,
+                [10855] = true,
+                [10856] = true,
+                [25328] = true,
+                [25329] = true,
+            }
+        },
+        {
+            spellId = 687,
+            name = "Demon Armor",
+            label = "DARMOR",
+            altSpellIds = {
+                [7060] = true,
+                [7644] = true,
+                [7980] = true,
+                [10860] = true,
+                [10861] = true,
+                [10862] = true,
+                [10863] = true,
+                [10864] = true,
+                [11735] = true,
+                [11736] = true,
+                [11737] = true,
+                [11738] = true,
+                [18660] = true,
+                [18661] = true,
+                [18662] = true,
+                [18663] = true,
+                [25227] = true,
+                [25228] = true,
+                [25229] = true,
+                [25230] = true,
+                [25231] = true,
+            }
+        },
+        {
+            spellId = 9782,
+            name = "Fel Armor",
+            label = "FEL",
+            altSpellIds = { [18501] = true, [18502] = true, [18503] = true, [18504] = true, [18505] = true, [18506] = true, [25234] = true, [25235] = true, [25236] = true, [25237] = true, [25238] = true, [25239] = true, [25240] = true }
+        },
     },
     DEATHKNIGHT = {
-        { spellId = 48263, name = "Frost Presence", label = "FROST" },
-        { spellId = 48266, name = "Blood Presence", label = "BLOOD" },
+        { spellId = 48263, name = "Frost Presence",  label = "FROST" },
+        { spellId = 48266, name = "Blood Presence",  label = "BLOOD" },
         { spellId = 48265, name = "Unholy Presence", label = "UNHOLY" },
     },
 }
@@ -2113,7 +2330,7 @@ ns.CLASS_UTILITY_SPELLS = {
 -- SavedVariables defaults
 -- ============================================================
 ns.DB_DEFAULTS = {
-    version = 76, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer_Migrations.lua)
+    version = 77, -- keep in lockstep with ns.DB_CURRENT_VERSION (SuperSwingTimer_Migrations.lua)
     showMH = true,
     showOH = true,
     showGlowEffects = true,
@@ -2251,8 +2468,8 @@ ns.DB_DEFAULTS = {
     sparkWidth = 4,
     sparkHeight = 15,
     barBorderSize = 1,
-    barBackgroundAlpha = 0.4,
-    barBackgroundColor = { r = 0, g = 0, b = 0, a = 0.4 },
+    barBackgroundAlpha = 0.85,
+    barBackgroundColor = { r = 0, g = 0, b = 0, a = 0.85 },
     barBorderColor = { r = 0, g = 0, b = 0, a = 1 },
     sparkAlpha = 1,
     showAdvanced = false,
@@ -2267,7 +2484,8 @@ ns.DB_DEFAULTS = {
     utilityIconSpacing = 3,
     cooldownHudIconSpacing = 0,
     cooldownHudGap = 4,
-    cooldownHudMaxPerRow = 8,
+    cooldownHudMaxPerRow = 6,
+    cooldownHudUtilityMaxPerRow = 6,
     cooldownHudSplitUtility = true,
     cooldownHudVisibility = "always",
     cooldownHudFontScale = 1,
@@ -2308,11 +2526,11 @@ ns.DB_DEFAULTS = {
         druidEnergyTick = { r = 1.0, g = 0.82, b = 0.18, a = 1 },
         rogueEnergyTotal = { r = 0.98, g = 0.90, b = 0.24, a = 0.9 },
         rogueComboPoints = { r = 1.0, g = 0.18, b = 0.12, a = 0.95 },
-    druidComboPoints = { r = 1.0, g = 0.82, b = 0.18, a = 0.95 },
+        druidComboPoints = { r = 1.0, g = 0.82, b = 0.18, a = 0.95 },
         rogueSliceAndDice = { r = 0.95, g = 0.82, b = 0.22, a = 0.95 },
         sealTwist = { r = 1, g = 0, b = 0, a = 0.35 },
         -- Per-seal colors for seal-based MH bar tinting.
-		-- Keyed by seal family name (COMMAND, BLOOD, MARTYR, etc.)
+        -- Keyed by seal family name (COMMAND, BLOOD, MARTYR, etc.)
         sealColorCOMMAND = { r = 1.00, g = 0.85, b = 0.00, a = 1 },
         sealColorBLOOD = { r = 0.80, g = 0.10, b = 0.10, a = 1 },
         sealColorMARTYR = { r = 0.50, g = 0.30, b = 0.90, a = 1 },
@@ -2370,11 +2588,12 @@ function ns.GetDefaultFont()
     end
     return "Fonts\\FRIZQT__.TTF"
 end
+
 ns.FONT_PATH = ns.GetDefaultFont()
 
 ns.TEXTURE_LAYER_OPTIONS = {
     { label = "Background", value = "BACKGROUND" }, { label = "Border", value = "BORDER" },
-    { label = "Artwork", value = "ARTWORK" }, { label = "Overlay", value = "OVERLAY" },
+    { label = "Artwork",    value = "ARTWORK" }, { label = "Overlay", value = "OVERLAY" },
     { label = "Highlight", value = "HIGHLIGHT" }
 }
 
@@ -2457,19 +2676,19 @@ function ns.BuildTextureLibrary()
     if weakAurasInstalled then
         local weakAurasShapeTextures = {
             { label = "Square Full White", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_FullWhite" },
-            { label = "Target Indicator", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\target_indicator.tga" },
+            { label = "Target Indicator",  path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\target_indicator.tga" },
             {
                 label = "Target Indicator Glow",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\target_indicator_glow.tga"
             },
-            { label = "Triangle", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\triangle.tga" },
+            { label = "Triangle",        path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\triangle.tga" },
             { label = "Triangle Border", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\triangle-border.tga" },
-            { label = "Triangle 45", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Triangle45.tga" },
+            { label = "Triangle 45",     path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Triangle45.tga" },
             {
                 label = "Square Alpha Gradient",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_AlphaGradient.tga"
             },
-            { label = "Square White", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_White.tga" },
+            { label = "Square White",  path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_White.tga" },
             {
                 label = "Square White Border",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Square_White_Border.tga"
@@ -2496,7 +2715,7 @@ function ns.BuildTextureLibrary()
                 label = "Circle Alpha Gradient Out",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_AlphaGradient_Out.tga"
             },
-            { label = "Circle Smooth", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_Smooth.tga" },
+            { label = "Circle Smooth",   path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_Smooth.tga" },
             { label = "Circle Smooth 2", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_Smooth2.tga" },
             {
                 label = "Circle Smooth Border",
@@ -2507,19 +2726,19 @@ function ns.BuildTextureLibrary()
                 label = "Circle Squirrel Border",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_Squirrel_Border.tga"
             },
-            { label = "Circle White", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_White.tga" },
+            { label = "Circle White",    path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_White.tga" },
             {
                 label = "Circle White Border",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Circle_White_Border.tga"
             },
-            { label = "Ring 10px", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_10px.tga" },
-            { label = "Ring 20px", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_20px.tga" },
-            { label = "Ring 30px", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_30px.tga" },
-            { label = "Ring 40px", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_40px.tga" },
-            { label = "Trapezoid", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Trapezoid.tga" },
+            { label = "Ring 10px",       path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_10px.tga" },
+            { label = "Ring 20px",       path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_20px.tga" },
+            { label = "Ring 30px",       path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_30px.tga" },
+            { label = "Ring 40px",       path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Ring_40px.tga" },
+            { label = "Trapezoid",       path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Trapezoid.tga" },
             { label = "Striped Texture", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\StripedTexture.tga" },
-            { label = "Arrows Target", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\arrows_target.tga" },
-            { label = "Targeting Mark", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\targeting-mark.tga" }
+            { label = "Arrows Target",   path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\arrows_target.tga" },
+            { label = "Targeting Mark",  path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\targeting-mark.tga" }
         }
 
         for _, texture in ipairs(weakAurasShapeTextures) do
@@ -2540,8 +2759,8 @@ function ns.BuildTextureLibrary()
                 label = "Statusbar Stripes Thin",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\Statusbar_Stripes_Thin.blp"
             },
-            { label = "Rainbow Bar", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\rainbowbar.tga" },
-            { label = "Striped Bar", path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\stripe-bar.tga" },
+            { label = "Rainbow Bar",     path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\rainbowbar.tga" },
+            { label = "Striped Bar",     path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\stripe-bar.tga" },
             {
                 label = "Striped Rainbow Bar",
                 path = "Interface\\AddOns\\WeakAuras\\Media\\Textures\\stripe-rainbow-bar.tga"
@@ -2578,7 +2797,7 @@ function ns.BuildTextureLibrary()
     )
     addEntry("Blizzard", "White 8x8", "Interface\\Buttons\\WHITE8X8", "fallback", "both")
 
-    table.sort(entries, function (a, b)
+    table.sort(entries, function(a, b)
         if (a.category or "") ~= (b.category or "") then
             return (a.category or "") < (b.category or "")
         end
@@ -3002,9 +3221,7 @@ end
 ---@param group string
 ---@return boolean?
 function ns.IsHudGroupDraggable(group)
-    if group == "classUtility" and ns.isForever == true then
-        return false
-    end
+    local _ = group
     return true
 end
 

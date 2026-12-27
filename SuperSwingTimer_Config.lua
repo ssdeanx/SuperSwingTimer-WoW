@@ -27,8 +27,8 @@ end
 local LOGO_128_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_128.tga"
 local LOGO_64_PATH = "Interface\\AddOns\\SuperSwingTimer\\Media\\Logo_64.tga"
 
-local DASHBOARD_WIDTH = 1080
-local DASHBOARD_HEIGHT = 760
+local DASHBOARD_WIDTH = 1240
+local DASHBOARD_HEIGHT = 780
 local HEADER_HEIGHT = 64
 local SIDEBAR_WIDTH = 216
 local CONTENT_PADDING_X = 20
@@ -216,7 +216,7 @@ local function EnsureDB()
     ---@type SSTSavedDB?
     local db = rawget(_G, "SuperSwingTimerDB")
     if type(db) ~= "table" then
-        db = {}
+        db = { colors = {} }
         _G.SuperSwingTimerDB = db
     end
     ---@cast db SSTSavedDB
@@ -246,8 +246,9 @@ local function SetDBVal(key, val)
     return val
 end
 
----@param value SSTLuaValue
----@return SSTLuaValue
+---@generic T
+---@param value T
+---@return T
 local function DeepCopyTable(value)
     if type(value) ~= "table" then
         return value
@@ -465,8 +466,7 @@ local function ResolveDashboardSlotIcon(entry)
         ---@type table<SSTLuaValue, SSTLuaValue>?
         local itemsByClass = type(entry.itemsByClass) == "table" and entry.itemsByClass or nil
         local classKey = type(ns.playerClass) == "string" and ns.playerClass or nil
-        ---@type table<SSTLuaValue, SSTLuaValue>?
-        local itemIds = entry.items or (itemsByClass and classKey and itemsByClass[classKey] or nil)
+        local itemIds = (entry.items or (itemsByClass and classKey and itemsByClass[classKey] or nil)) --[[@as table<SSTLuaValue, SSTLuaValue>?]]
         if type(itemIds) == "table" then
             -- Per-client API diff + Blizzard UI source: the bare global
             -- GetItemIcon(itemID) exists on NO client; C_Item.GetItemIconByID
@@ -711,8 +711,8 @@ local function AnimateTestBars()
 end
 
 local function RefreshPreviewButtonState()
-    if not panel or not panel.previewHeaderBtn then return end
-    local btn = panel.previewHeaderBtn
+    local btn = panel and panel.previewHeaderBtn
+    if not btn then return end
     if ns.barTestActive then
         PaintFlatBox(btn, SST_THEME.bgCardActive, SST_THEME.accentLime)
         if btn.text then
@@ -1181,6 +1181,7 @@ local function CreateNoticeBox(parent, accentColor, title, body)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
     row.layoutHeight = 64
+    row.isFullWidth = true
     PaintFlatBox(row, SST_THEME.bgHeader, accentColor or SST_THEME.accentLime)
 
     local stripe = row:CreateTexture(nil, "ARTWORK")
@@ -1221,6 +1222,7 @@ local function CreateFlatActionCard(parent, title, subtitle, buttonLabel, accent
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(52)
     row.layoutHeight = 52
+    row.isFullWidth = true
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
     local t = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1388,7 +1390,7 @@ end
 ---@param getFn fun():boolean|nil
 ---@param setFn fun(value: boolean):nil
 ---@param tooltipText string?
----@param iconResolver (fun():(string|number)?)?
+---@param iconResolver (fun():((string|number)?))?
 ---@return Frame
 local function CreateAbilityToggleCard(parent, label, description, getFn, setFn, tooltipText, iconResolver)
     local hasDesc = type(description) == "string" and description ~= ""
@@ -1556,6 +1558,7 @@ local function CreateDashboardSliderCard(parent, label, minVal, maxVal, step, ge
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(64)
     row.layoutHeight = 64
+    row.isFullWidth = true
     row:EnableMouse(true)
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
@@ -1917,6 +1920,7 @@ local function CreateDashboardColorCard(parent, label, colorKey, options)
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(40)
     row.layoutHeight = 40
+    row.isFullWidth = true
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2003,7 +2007,7 @@ end
 
 ---@param parent Frame
 ---@param label string
----@param getFn fun():(string|number)?
+---@param getFn fun():((string|number)?)
 ---@param applyFn fun(value: string|number):nil
 ---@param options table?
 ---@return Frame
@@ -2012,6 +2016,7 @@ local function CreateDashboardTextureCard(parent, label, getFn, applyFn, options
     local row = CreateOptionalBackdropFrame("Frame", nil, parent)
     row:SetHeight(56)
     row.layoutHeight = 56
+    row.isFullWidth = true
     PaintFlatBox(row, SST_THEME.bgCard, SST_THEME.borderSubtle)
 
     local lbl = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2272,7 +2277,7 @@ local function CreateBlizzardOptionsCanvas()
     slashDesc:SetJustifyH("LEFT")
     ApplyFont(slashDesc, 11)
     slashDesc:SetTextColor(unpack(SST_THEME.textSecondary))
-    slashDesc:SetText("Type /sst in chat anytime to open the 1080x760 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
+    slashDesc:SetText("Type /sst in chat anytime to open the 1240x780 Settings Dashboard, or use /sst unlock, /sst test, /sst glow, /sst diag, /sst reset.")
 
     local openBtn = CreateOptionalBackdropFrame("Button", nil, f)
     openBtn:SetSize(270, 36)
@@ -2537,35 +2542,24 @@ local function BuildGeneralTab(addRow, content)
     table.insert(panel.hudGroupLockRows, utilityLockRow)
     addRow("general", utilityLockRow, "utility cooldown group lock move drag")
 
-    if ns.isForever == true then
-        -- The Forever class-utility surface is the native aura container,
-        -- which cannot be rebuilt or dragged in v0.4.1; a lock toggle here
-        -- would be inert, so say so instead of offering a dead control.
-        addRow("general", CreateNoticeBox(
-            content,
-            SST_THEME.accentLime,
-            "Lock Class Utility Group (Classic/Titanforge)",
-            "On WoW Forever the class-utility row is the native aura container and cannot be rebuilt or dragged in v0.4.1, so this lock has no effect there. The Forever Aura Icon Spacing slider (Forever tab) still applies."
-        ), "class utility group lock forever native")
-    else
-        local classUtilityLockRow = CreatePillToggleCard(
-            content,
-            "Lock Class Utility Group",
-            "Locks the class utility icon row (shouts, blessings, shields, aspects). Unlock it in move mode to drag the group on its own.",
-            function() return GetDBVal("classUtilityHudLocked") ~= false end,
-            function(val)
-                SetDBVal("classUtilityHudLocked", val)
-                if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
-                    ns.RecordMoveModeGroupLockChoice("classUtility", val)
-                end
-                if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
-                if ns.SyncUtilityGroupMoveState then ns.SyncUtilityGroupMoveState() end
-            end,
-            "Class utility icon row lock, independent of the main bars."
-        )
-        table.insert(panel.hudGroupLockRows, classUtilityLockRow)
-        addRow("general", classUtilityLockRow, "class utility group lock move drag")
-    end
+    local classUtilityLockRow = CreatePillToggleCard(
+        content,
+        "Lock Class Utility HUD",
+        "Locks the Class Utility HUD (shouts, blessings, shields, aspects, Hunter traps). Unlock it in move mode to drag the group on its own.",
+        function() return GetDBVal("classUtilityHudLocked") ~= false end,
+        function(val)
+            SetDBVal("classUtilityHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("classUtility", val)
+            end
+            if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
+            if ns.SyncUtilityGroupMoveState then ns.SyncUtilityGroupMoveState() end
+            if ns.RefreshForeverUtilityAnchor then ns.RefreshForeverUtilityAnchor() end
+        end,
+        "Class utility HUD lock, independent of the main bars."
+    )
+    table.insert(panel.hudGroupLockRows, classUtilityLockRow)
+    addRow("general", classUtilityLockRow, "class utility group hud lock move drag")
     addRow("general", lockRow, "lock bars unlock move drag")
 
     local minimalRow = CreatePillToggleCard(
@@ -2866,7 +2860,7 @@ local function BuildVisualsTab(addRow, content)
 
     local barTexRow = CreateDashboardTextureCard(
         content, "Melee & Resource Bar Texture",
-        function() return ns.GetBarTexture and ns.GetBarTexture() or GetDBVal("barTexture") end,
+        function() return ns.GetBarTexture and ns.GetBarTexture() or (GetDBVal("barTexture") --[[@as (string|number)?]]) end,
         function(path)
             if ns.ApplyBarTexture then ns.ApplyBarTexture(path, ns.GetBarTextureLayer()) else SetDBVal("barTexture", path) end
         end,
@@ -2878,7 +2872,7 @@ local function BuildVisualsTab(addRow, content)
 
     local rangedTexRow = CreateDashboardTextureCard(
         content, "Ranged & Cast Bar Texture",
-        function() return ns.GetRangedBarTexture and ns.GetRangedBarTexture() or GetDBVal("rangedBarTexture") end,
+        function() return ns.GetRangedBarTexture and ns.GetRangedBarTexture() or (GetDBVal("rangedBarTexture") --[[@as (string|number)?]]) end,
         function(path)
             if ns.ApplyRangedBarTexture then ns.ApplyRangedBarTexture(path, ns.GetBarTextureLayer()) else SetDBVal("rangedBarTexture", path) end
         end,
@@ -2903,7 +2897,7 @@ local function BuildVisualsTab(addRow, content)
     panel.backgroundColorRow = addRow("visuals", CreateDashboardColorCard(
         content, "Bar Background Color", "barBackgroundColor", {
             allowAlpha = true,
-            getColor = function() return ns.GetBarBackgroundColor and ns.GetBarBackgroundColor() or GetDBVal("barBackgroundColor") end,
+            getColor = function() return ns.GetBarBackgroundColor and ns.GetBarBackgroundColor() or (GetDBVal("barBackgroundColor") --[[@as SSTColor?]]) end,
             applyColor = function(r, g, b, a)
                 if ns.ApplyBarBackgroundColor then ns.ApplyBarBackgroundColor({ r = r, g = g, b = b, a = a }) end
             end,
@@ -2912,14 +2906,14 @@ local function BuildVisualsTab(addRow, content)
 
     panel.backgroundAlphaSlider = addRow("visuals", CreateDashboardSliderCard(
         content, "Bar Background Alpha", 0.0, 1.0, 0.05,
-        function() return ns.GetBarBackgroundAlpha and ns.GetBarBackgroundAlpha() or GetDBVal("barBackgroundAlpha") or 0.4 end,
+        function() return ns.GetBarBackgroundAlpha and ns.GetBarBackgroundAlpha() or GetDBVal("barBackgroundAlpha") or 0.85 end,
         function(v) if ns.ApplyBarBackgroundAlpha then ns.ApplyBarBackgroundAlpha(v) else SetDBVal("barBackgroundAlpha", v) end end
     , nil, nil, "barBackgroundAlpha"), "bar background opacity alpha")
 
     panel.barBorderColorRow = addRow("visuals", CreateDashboardColorCard(
         content, "Bar Border Color", "barBorderColor", {
             allowAlpha = true,
-            getColor = function() return ns.GetBarBorderColor and ns.GetBarBorderColor() or GetDBVal("barBorderColor") end,
+            getColor = function() return ns.GetBarBorderColor and ns.GetBarBorderColor() or (GetDBVal("barBorderColor") --[[@as SSTColor?]]) end,
             applyColor = function(r, g, b, a)
                 if ns.ApplyBarBorderColor then ns.ApplyBarBorderColor({ r = r, g = g, b = b, a = a }) end
             end,
@@ -2930,7 +2924,7 @@ local function BuildVisualsTab(addRow, content)
 
     local sparkTexRow = CreateDashboardTextureCard(
         content, "Spark Texture",
-        function() return ns.GetSparkTexture and ns.GetSparkTexture() or GetDBVal("sparkTexture") end,
+        function() return ns.GetSparkTexture and ns.GetSparkTexture() or (GetDBVal("sparkTexture") --[[@as (string|number)?]]) end,
         function(path)
             SetDBVal("sparkTexture", path)
             if ns.ApplySparkSettings then
@@ -2952,7 +2946,7 @@ local function BuildVisualsTab(addRow, content)
     panel.sparkColorRow = addRow("visuals", CreateDashboardColorCard(
         content, "Spark Tint Color", "sparkColor", {
             allowAlpha = true,
-            getColor = function() return ns.GetSparkColor and ns.GetSparkColor() or GetDBVal("sparkColor") end,
+            getColor = function() return ns.GetSparkColor and ns.GetSparkColor() or (GetDBVal("sparkColor") --[[@as SSTColor?]]) end,
             applyColor = function(r, g, b, a)
                 if ns.ApplySparkColor then ns.ApplySparkColor({ r = r, g = g, b = b, a = a }) end
             end,
@@ -2991,7 +2985,7 @@ local function BuildVisualsTab(addRow, content)
 
     local wsTexRow = CreateDashboardTextureCard(
         content, "Weave Spark Texture",
-        function() return ns.GetWeaveSparkTexture and ns.GetWeaveSparkTexture() or GetDBVal("weaveSparkTexture") end,
+        function() return ns.GetWeaveSparkTexture and ns.GetWeaveSparkTexture() or (GetDBVal("weaveSparkTexture") --[[@as (string|number)?]]) end,
         function(path)
             SetDBVal("weaveSparkTexture", path)
             if ns.ApplyWeaveSparkSettings then
@@ -3040,7 +3034,7 @@ local function BuildVisualsTab(addRow, content)
 
     local wtTopRow = CreateDashboardTextureCard(
         content, "Weave Triangle Top Texture",
-        function() return ns.GetWeaveTriangleTopTexture and ns.GetWeaveTriangleTopTexture() or GetDBVal("weaveTriangleTopTexture") end,
+        function() return ns.GetWeaveTriangleTopTexture and ns.GetWeaveTriangleTopTexture() or (GetDBVal("weaveTriangleTopTexture") --[[@as (string|number)?]]) end,
         function(path)
             SetDBVal("weaveTriangleTopTexture", path)
             if ns.ApplyWeaveTriangleSettings then
@@ -3058,7 +3052,7 @@ local function BuildVisualsTab(addRow, content)
 
     local wtBotRow = CreateDashboardTextureCard(
         content, "Weave Triangle Bottom Texture",
-        function() return ns.GetWeaveTriangleBottomTexture and ns.GetWeaveTriangleBottomTexture() or GetDBVal("weaveTriangleBottomTexture") end,
+        function() return ns.GetWeaveTriangleBottomTexture and ns.GetWeaveTriangleBottomTexture() or (GetDBVal("weaveTriangleBottomTexture") --[[@as (string|number)?]]) end,
         function(path)
             SetDBVal("weaveTriangleBottomTexture", path)
             if ns.ApplyWeaveTriangleSettings then
@@ -3213,375 +3207,419 @@ local function BuildClassModulesTab(addRow, content)
         content,
         SST_THEME.accentGold,
         "Active Character: " .. (CLASS_LABELS[pClass] or pClass) .. "  (" .. GetClientLabelText() .. ")",
-        "All six melee/hybrid class suites are listed below so you can configure your current character or search any class module."
+        "Showing module settings for " .. (CLASS_LABELS[pClass] or pClass) .. ". Class Utility and HUD icons live in the HUD & Cooldowns tab."
     ), "class modules player notice")
 
-    -- PALADIN
-    addRow("class", CreateSectionBanner(content, "PALADIN — SEAL TWISTING & RETRIBUTION", "Dynamic/Fixed twist window math, SwedgeTimer reseal & judgement mechanics."), "paladin seal twist judgement")
-    addRow("class", CreatePillToggleCard(
-        content, "Color MH Bar by Active Seal", "Tint the Main Hand swing bar using the active seal's configured color.",
-        function() return GetDBVal("showPaladinSealColor") ~= false end,
-        function(v) SetDBVal("showPaladinSealColor", v); if ns.UpdatePaladinSealVisual then ns.UpdatePaladinSealVisual() end end
-    ), "paladin seal color")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Active Seal Name on MH Bar", "Overlay the active seal name directly on your Main Hand swing bar.",
-        function() return GetDBVal("showPaladinSealLabel") ~= false end,
-        function(v) SetDBVal("showPaladinSealLabel", v); if ns.UpdatePaladinSealVisual then ns.UpdatePaladinSealVisual() end end
-    ), "paladin seal label")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Judgement Readiness Marker", "Vertical marker showing when Judgement comes off cooldown within the current swing.",
-        function() return GetDBVal("showPaladinJudgementMarker") ~= false end,
-        function(v) SetDBVal("showPaladinJudgementMarker", v) end
-    ), "paladin judgement marker")
-    addRow("class", CreatePillToggleCard(
-        content, "Flash Twist Zone on Twist Attempt / Success", "Purple flash when dual seals are queued and green flash on successful twist.",
-        function() return GetDBVal("showPaladinTwistFlash") ~= false end,
-        function(v) SetDBVal("showPaladinTwistFlash", v) end
-    ), "paladin seal twist flash")
-    addRow("class", CreatePillToggleCard(
-        content, "Highlight Impossible Twist Windows", "Warn crimson when GCD + calibrated latency cannot clear before the swing lands.",
-        function() return GetDBVal("showPaladinImpossibleTwist") ~= false end,
-        function(v) SetDBVal("showPaladinImpossibleTwist", v) end
-    ), "paladin seal twist impossible gcd warning")
-    addRow("class", CreatePillToggleCard(
-        content, "Glow MH Bar on Active Twist Window", "Gold border glow when you enter the actionable seal-twist zone.",
-        function() return GetDBVal("showPaladinTwistGlow") ~= false end,
-        function(v) SetDBVal("showPaladinTwistGlow", v) end
-    ), "paladin seal twist glow")
-    addRow("class", CreateDashboardCycleCard(
-        content, "Twist Window Padding Mode", TWIST_PADDING_MODE_OPTIONS,
-        function() return GetDBVal("paladinTwistPaddingMode") or "Dynamic" end,
-        function(v) SetDBVal("paladinTwistPaddingMode", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end,
-        "Dynamic adds 0.7x spell-queue latency; Fixed adds a constant ms offset; None uses pure 0.4s (0.2s SoD)."
-    ), "paladin seal twist padding mode dynamic fixed none")
-    addRow("class", CreateDashboardSliderCard(
-        content, "Twist Fixed Padding (ms)", 0, 400, 10,
-        function() return GetDBVal("paladinTwistFixedPaddingMs") or 0 end,
-        function(v) SetDBVal("paladinTwistFixedPaddingMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    , nil, nil, "paladinTwistFixedPaddingMs"), "paladin seal twist fixed padding ms", true)
-    addRow("class", CreateDashboardSliderCard(
-        content, "Twist Lag Multiplier (Impossible Calc)", 0.5, 2.5, 0.1,
-        function() return GetDBVal("paladinTwistLagMultiplier") or 1.4 end,
-        function(v) SetDBVal("paladinTwistLagMultiplier", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    , nil, nil, "paladinTwistLagMultiplier"), "paladin seal twist lag multiplier", true)
-    addRow("class", CreateDashboardSliderCard(
-        content, "Twist Lag Offset (ms)", -200, 200, 10,
-        function() return GetDBVal("paladinTwistLagOffsetMs") or 0 end,
-        function(v) SetDBVal("paladinTwistLagOffsetMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
-    , nil, nil, "paladinTwistLagOffsetMs"), "paladin seal twist lag offset ms", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Show Paladin Judgement Target Debuff Bar", "Track active Judgement of Wisdom / Light / Crusader duration on target.",
-        function() return GetDBVal("showPaladinJudgementBar") ~= false end,
-        function(v) SetDBVal("showPaladinJudgementBar", v); if ns.UpdatePaladinJudgementBar then ns.UpdatePaladinJudgementBar(true) end end
-    ), "paladin judgement debuff bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Seal of Vengeance / Corruption Stack Bar", "Track target Holy Vengeance / Blood Corruption stacks and timer.",
-        function() return GetDBVal("showPaladinSealVengeanceBar") ~= false end,
-        function(v) SetDBVal("showPaladinSealVengeanceBar", v); if ns.UpdatePaladinSealVengeanceBar then ns.UpdatePaladinSealVengeanceBar(true) end end
-    ), "paladin seal of vengeance corruption bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Paladin Buff & Proc Icon Row", "Display Vengeance, Art of War, SoR/Command buffs above the swing frame.",
-        function() return GetDBVal("showPaladinBuffIcons") ~= false end,
-        function(v) SetDBVal("showPaladinBuffIcons", v); RefreshClassBuffIcons("PALADIN") end
-    ), "paladin buff icons")
-
-    -- HUNTER
-    addRow("class", CreateSectionBanner(content, "HUNTER — AUTO SHOT, RANGE & STINGS/TRAPS", "Exact target distance progress bar, Rapid Fire, stings, and trap cooldown/duration bars."), "hunter auto shot range trap")
-
-    do
-        local labelRow = CreateOptionalBackdropFrame("Frame", nil, content)
-        labelRow:SetHeight(30)
-        labelRow.layoutHeight = 30
-        PaintFlatBox(labelRow, SST_THEME.bgCard, SST_THEME.borderSubtle)
-        local lbl = labelRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        lbl:SetPoint("LEFT", labelRow, "LEFT", 14, 0)
-        lbl:SetJustifyH("LEFT")
-        ApplyFont(lbl, 12)
-        lbl:SetTextColor(unpack(SST_THEME.textPrimary))
-        lbl:SetText("Ranged Bar Default Label")
-        local box = CreateFrame("EditBox", nil, labelRow)
-        box:SetSize(150, 22)
-        box:SetPoint("RIGHT", labelRow, "RIGHT", -12, 0)
-        box:SetAutoFocus(false)
-        box:SetMaxLetters(24)
-        ApplyFont(box, 11)
-        box:SetTextColor(unpack(SST_THEME.accentLime))
-        box:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
-        ---@param self Frame
-        local function OnLabelEnter(self)
-            if ns.ApplyHunterRangedBarLabel then ns.ApplyHunterRangedBarLabel(self:GetText()) end
-            self:ClearFocus()
-        end
-        ---@param self Frame
-        local function OnLabelEscape(self)
-            self:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
-            self:ClearFocus()
-        end
-        box:SetScript("OnEnterPressed", OnLabelEnter)
-        box:SetScript("OnEscapePressed", OnLabelEscape)
-        addRow("class", labelRow, "hunter ranged bar label text custom")
-    end
-
-    panel.showHunterRangeHelperRow = addRow("class", CreatePillToggleCard(
-        content, "Show Exact Target Range Distance Bar", "Live distance progress bar + yard readout anchored left of your ranged timer.",
-        function() return GetDBVal("showHunterRangeHelper") ~= false end,
-        function(v) SetDBVal("showHunterRangeHelper", v); if ns.UpdateHunterRangeHelperVisual then ns.UpdateHunterRangeHelperVisual() end end
-    ), "hunter range helper exact distance")
-    addRow("class", CreatePillToggleCard(
-        content, "Deadzone Audio Alert (5-8 yd)", "Play a subtle alert sound in combat when stepping into the 5-8 yd Hunter deadzone.",
-        function() return GetDBVal("hunterDeadzoneSound") == true end,
-        function(v) SetDBVal("hunterDeadzoneSound", v == true) end
-    ), "hunter deadzone sound audio alert", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Trap Icons (Utility Row)", "Fire + Frost trap icons in the Class Utility row (left of the bars): cooldown sweep on the icon, vertical placed-duration bar above it.",
-        function() return GetDBVal("showTrapUtilityIcons") ~= false end,
-        function(v) SetDBVal("showTrapUtilityIcons", v); if ns.UpdateHunterTrapIcons then ns.UpdateHunterTrapIcons(true) end end
-    ), "hunter trap icons utility placed duration vertical", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Rapid Fire Duration Bar", "Progress bar above your swing stack while Rapid Fire / haste cooldowns run.",
-        function() return GetDBVal("showHunterRapidFireBar") ~= false end,
-        function(v) SetDBVal("showHunterRapidFireBar", v); if ns.UpdateHunterRapidFire then ns.UpdateHunterRapidFire(0, true) end end
-    ), "hunter rapid fire bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Buff & Proc Icon Row", "Aspect indicator + Quick Shots, Lock and Load, Beast Within icons.",
-        function() return GetDBVal("showHunterBuffIcons") ~= false end,
-        function(v) SetDBVal("showHunterBuffIcons", v); RefreshClassBuffIcons("HUNTER") end
-    ), "hunter buff icons aspect")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Serpent Sting Bar", "Target Serpent Sting duration bar.",
-        function() return GetDBVal("showHunterSerpentStingBar") ~= false end,
-        function(v) SetDBVal("showHunterSerpentStingBar", v) end
-    ), "hunter serpent sting bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Wing Clip Bar", "Target Wing Clip snare duration bar.",
-        function() return GetDBVal("showHunterWingClipBar") ~= false end,
-        function(v) SetDBVal("showHunterWingClipBar", v) end
-    ), "hunter wing clip bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Concussive Shot Bar", "Target Concussive Shot slow duration bar.",
-        function() return GetDBVal("showHunterConcussionShotBar") ~= false end,
-        function(v) SetDBVal("showHunterConcussionShotBar", v) end
-    ), "hunter concussive shot bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Immolation Trap Bar", "Target Immolation Trap DoT bar.",
-        function() return GetDBVal("showHunterImmolationTrapBar") ~= false end,
-        function(v) SetDBVal("showHunterImmolationTrapBar", v) end
-    ), "hunter immolation trap bar", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Explosive Trap Bar", "Target Explosive Trap DoT bar.",
-        function() return GetDBVal("showHunterExplosiveTrapBar") ~= false end,
-        function(v) SetDBVal("showHunterExplosiveTrapBar", v) end
-    ), "hunter explosive trap bar", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Freezing Trap Bar", "Target Freezing Trap crowd-control duration bar.",
-        function() return GetDBVal("showHunterFreezingTrapBar") ~= false end,
-        function(v) SetDBVal("showHunterFreezingTrapBar", v) end
-    ), "hunter freezing trap bar", true)
-    addRow("class", CreatePillToggleCard(
-        content, "Show Hunter Frost Trap Bar", "Frost Trap field duration bar.",
-        function() return GetDBVal("showHunterFrostTrapBar") ~= false end,
-        function(v) SetDBVal("showHunterFrostTrapBar", v) end
-    ), "hunter frost trap bar", true)
-
-    -- WARRIOR
-    addRow("class", CreateSectionBanner(content, "WARRIOR — RAGE, HS QUEUE & DEBUFFS", "Rage cap protection, Shield Block, Flurry charges, Deep Wounds, and Sunder Armor."), "warrior rage hs cleave shield block flurry sunder")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Shield Block Duration Bar", "Track Shield Block uptime and charge duration.",
-        function() return GetDBVal("showWarriorShieldBlockBar") ~= false end,
-        function(v) SetDBVal("showWarriorShieldBlockBar", v); if ns.UpdateWarriorShieldBlockBar then ns.UpdateWarriorShieldBlockBar(0, true) end end
-    ), "warrior shield block")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Rage Bar", "Display Warrior Rage progress bar below MH/OH swings.",
-        function()
-            local v = GetDBVal("showPowerBar")
-            if v == nil then return GetDBVal("showWarriorRageBar") ~= false end
-            return v ~= false
-        end,
-        function(v) SetDBVal("showPowerBar", v); SetDBVal("showWarriorRageBar", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
-    ), "warrior rage bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rage Bar (Protection Spec)", "Display the Warrior rage bar while in Protection specialization.",
-        function() return GetDBVal("showWarriorRageProtection") ~= false end,
-        function(v) SetDBVal("showWarriorRageProtection", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
-    ), "warrior rage bar protection spec")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Flurry Stack Counter", "Display remaining Flurry stacks on the Flurry buff/proc aura icon.",
-        function() return GetDBVal("showWarriorFlurryCounter") ~= false end,
-        function(v) SetDBVal("showWarriorFlurryCounter", v) end
-    ), "warrior flurry counter")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Deep Wounds Bar", "Track active Deep Wounds bleed timer on your target.",
-        function() return GetDBVal("showWarriorDeepWoundsBar") ~= false end,
-        function(v) SetDBVal("showWarriorDeepWoundsBar", v) end
-    ), "warrior deep wounds bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Sunder Armor Bar", "Track Sunder Armor / Expose stack timer on your target.",
-        function() return GetDBVal("showWarriorSunderArmorBar") ~= false end,
-        function(v) SetDBVal("showWarriorSunderArmorBar", v) end
-    ), "warrior sunder armor bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Warrior Buff & Proc Icon Row", "Display Recklessness, Death Wish, Enrage, Flurry, Rampage, and Sweeping Strikes. (Battle/Commanding Shout live in the Class Utility row.)",
-        function() return GetDBVal("showWarriorBuffIcons") ~= false end,
-        function(v) SetDBVal("showWarriorBuffIcons", v); RefreshClassBuffIcons("WARRIOR") end
-    ), "warrior buff icons")
-
-    -- SHAMAN
-    addRow("class", CreateSectionBanner(content, "SHAMAN — SPELLWEAVE, WF ICD & FLAME SHOCK", "Weapon/spellweave sync markers, Windfury ICD, Lightning Shield orbs, and Flame Shock."), "shaman enhance weave windfury flame shock")
-    panel.showWeaveRow = addRow("class", CreatePillToggleCard(
-        content, "Show Enhancement Spellweave Assist", "Display cast-window markers on MH swing for zero-clipping Maelstrom/spell weaves.",
-        function() return GetDBVal("showWeaveAssist") ~= false end,
-        function(v) SetDBVal("showWeaveAssist", v); if ns.ApplyVisibility then ns.ApplyVisibility() end end
-    ), "shaman weave assist")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Windfury ICD Tracker", "Track the internal 3-second cooldown of Windfury Weapon.",
-        function() return GetDBVal("showShamanWindfuryIcd") ~= false end,
-        function(v) SetDBVal("showShamanWindfuryIcd", v) end
-    ), "shaman windfury icd")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Shaman Lightning Shield Stack Tracker", "Vertical pip bar for Lightning Shield charges (also drives Maelstrom).",
-        function() return GetDBVal("showShamanLightningTracker") ~= false end,
-        function(v) SetDBVal("showShamanLightningTracker", v); if ns.UpdateLightningShieldVisual then ns.UpdateLightningShieldVisual() end end
-    ), "shaman lightning shield tracker")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Shaman Flame Shock Debuff Bar", "Track Flame Shock duration on your current target.",
-        function() return GetDBVal("showShamanFlameShockBar") ~= false end,
-        function(v) SetDBVal("showShamanFlameShockBar", v); if ns.UpdateShamanFlameShockBar then ns.UpdateShamanFlameShockBar() end end
-    ), "shaman flame shock bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Shaman Buff & Proc Icon Row", "Display Flurry, Maelstrom Weapon, Bloodlust, and Shamanistic Rage icons.",
-        function() return GetDBVal("showShamanBuffIcons") ~= false end,
-        function(v) SetDBVal("showShamanBuffIcons", v); RefreshClassBuffIcons("SHAMAN") end
-    ), "shaman buff icons")
-
-    panel.weaveFamilyRows = {}
-    for _, key in ipairs({ "LB", "CL", "HW", "LHW", "CH" }) do
-        local meta = WEAVE_FAMILY_META and WEAVE_FAMILY_META[key]
-        if type(meta) ~= "table" then return end
-        local row = CreatePillToggleCard(
-            content,
-            "Weave Spell: " .. (meta.label or key),
-            meta.desc or "",
-            function()
-                local db = EnsureDB()
-                if type(db.weaveSpellFamilies) ~= "table" then return true end
-                return db.weaveSpellFamilies[key] ~= false
-            end,
-            function(v)
-                if ns.SetWeaveFamilyEnabled then
-                    ns.SetWeaveFamilyEnabled(key, v)
-                end
-                if ns.InvalidateWeaveCache then ns.InvalidateWeaveCache() end
-            end
-        )
-        panel.weaveFamilyRows[#panel.weaveFamilyRows + 1] = row
-        addRow("class", row, "shaman weave spell " .. key:lower() .. " " .. meta.label:lower(), true)
-    end
-
-    -- ROGUE
-    addRow("class", CreateSectionBanner(content, "ROGUE — ENERGY TICK, SND & DEBUFFS", "2-second Energy tick timer, Sinister Strike cue, Slice & Dice, Rupture, Expose."), "rogue energy tick sinister combo slice dice rupture expose")
-    panel.showRogueAssistRow = addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Energy-Safe Builder Assist", "Overlay swing bar with builder/energy sync window indicator.",
-        function() return GetDBVal("showRogueSinisterAssist") ~= false end,
-        function(v) SetDBVal("showRogueSinisterAssist", v); if ns.UpdateRogueSinisterAssistVisual then ns.UpdateRogueSinisterAssistVisual() end end
-    ), "rogue sinister assist")
-    if ns.isForever == true then
-        panel.showRogueEnergyRow = addRow("class", CreateNoticeBox(
-            content,
-            SST_THEME.accentLime,
-            "Rogue Energy Tick Bar (Classic/Titanforge)",
-            "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s energy tick bar and countdown are Classic/Titanforge only."
-        ), "rogue energy tick bar forever continuous")
-    else
-        panel.showRogueEnergyRow = addRow("class", CreatePillToggleCard(
-            content, "Show Rogue Energy Tick Bar", "2.0s server Energy tick marker bar on the left side.",
-            function() return GetDBVal("showRogueEnergyTick") ~= false end,
-            function(v) SetDBVal("showRogueEnergyTick", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
-        ), "rogue energy tick bar")
+    if pClass == "PALADIN" then
+        -- PALADIN
+        addRow("class", CreateSectionBanner(content, "PALADIN — SEAL TWISTING & RETRIBUTION", "Dynamic/Fixed twist window math, SwedgeTimer reseal & judgement mechanics."), "paladin seal twist judgement")
         addRow("class", CreatePillToggleCard(
-            content, "Show Energy Tick Countdown Text", "Overlay numeric countdown seconds on the Rogue energy tick strip.",
-            function() return GetDBVal("showRogueEnergyCountdown") ~= false end,
-            function(v) SetDBVal("showRogueEnergyCountdown", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
-        ), "rogue energy tick countdown text")
+            content, "Color MH Bar by Active Seal", "Tint the Main Hand swing bar using the active seal's configured color.",
+            function() return GetDBVal("showPaladinSealColor") ~= false end,
+            function(v) SetDBVal("showPaladinSealColor", v); if ns.UpdatePaladinSealVisual then ns.UpdatePaladinSealVisual() end end
+        ), "paladin seal color")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Active Seal Name on MH Bar", "Overlay the active seal name directly on your Main Hand swing bar.",
+            function() return GetDBVal("showPaladinSealLabel") ~= false end,
+            function(v) SetDBVal("showPaladinSealLabel", v); if ns.UpdatePaladinSealVisual then ns.UpdatePaladinSealVisual() end end
+        ), "paladin seal label")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Judgement Readiness Marker", "Vertical marker showing when Judgement comes off cooldown within the current swing.",
+            function() return GetDBVal("showPaladinJudgementMarker") ~= false end,
+            function(v) SetDBVal("showPaladinJudgementMarker", v) end
+        ), "paladin judgement marker")
+        addRow("class", CreatePillToggleCard(
+            content, "Flash Twist Zone on Twist Attempt / Success", "Purple flash when dual seals are queued and green flash on successful twist.",
+            function() return GetDBVal("showPaladinTwistFlash") ~= false end,
+            function(v) SetDBVal("showPaladinTwistFlash", v) end
+        ), "paladin seal twist flash")
+        addRow("class", CreatePillToggleCard(
+            content, "Highlight Impossible Twist Windows", "Warn crimson when GCD + calibrated latency cannot clear before the swing lands.",
+            function() return GetDBVal("showPaladinImpossibleTwist") ~= false end,
+            function(v) SetDBVal("showPaladinImpossibleTwist", v) end
+        ), "paladin seal twist impossible gcd warning")
+        addRow("class", CreatePillToggleCard(
+            content, "Glow MH Bar on Active Twist Window", "Gold border glow when you enter the actionable seal-twist zone.",
+            function() return GetDBVal("showPaladinTwistGlow") ~= false end,
+            function(v) SetDBVal("showPaladinTwistGlow", v) end
+        ), "paladin seal twist glow")
+        addRow("class", CreateDashboardCycleCard(
+            content, "Twist Window Padding Mode", TWIST_PADDING_MODE_OPTIONS,
+            function() return GetDBVal("paladinTwistPaddingMode") or "Dynamic" end,
+            function(v) SetDBVal("paladinTwistPaddingMode", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end,
+            "Dynamic adds 0.7x spell-queue latency; Fixed adds a constant ms offset; None uses pure 0.4s (0.2s SoD)."
+        ), "paladin seal twist padding mode dynamic fixed none")
+        addRow("class", CreateDashboardSliderCard(
+            content, "Twist Fixed Padding (ms)", 0, 400, 10,
+            function() return GetDBVal("paladinTwistFixedPaddingMs") or 0 end,
+            function(v) SetDBVal("paladinTwistFixedPaddingMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
+        , nil, nil, "paladinTwistFixedPaddingMs"), "paladin seal twist fixed padding ms", true)
+        addRow("class", CreateDashboardSliderCard(
+            content, "Twist Lag Multiplier (Impossible Calc)", 0.5, 2.5, 0.1,
+            function() return GetDBVal("paladinTwistLagMultiplier") or 1.4 end,
+            function(v) SetDBVal("paladinTwistLagMultiplier", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
+        , nil, nil, "paladinTwistLagMultiplier"), "paladin seal twist lag multiplier", true)
+        addRow("class", CreateDashboardSliderCard(
+            content, "Twist Lag Offset (ms)", -200, 200, 10,
+            function() return GetDBVal("paladinTwistLagOffsetMs") or 0 end,
+            function(v) SetDBVal("paladinTwistLagOffsetMs", v); if ns.UpdatePaladinSealZone then ns.UpdatePaladinSealZone() end end
+        , nil, nil, "paladinTwistLagOffsetMs"), "paladin seal twist lag offset ms", true)
+        addRow("class", CreatePillToggleCard(
+            content, "Show Paladin Judgement Target Debuff Bar", "Track active Judgement of Wisdom / Light / Crusader duration on target.",
+            function() return GetDBVal("showPaladinJudgementBar") ~= false end,
+            function(v) SetDBVal("showPaladinJudgementBar", v); if ns.UpdatePaladinJudgementBar then ns.UpdatePaladinJudgementBar(true) end end
+        ), "paladin judgement debuff bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Seal of Vengeance / Corruption Stack Bar", "Track target Holy Vengeance / Blood Corruption stacks and timer.",
+            function() return GetDBVal("showPaladinSealVengeanceBar") ~= false end,
+            function(v) SetDBVal("showPaladinSealVengeanceBar", v); if ns.UpdatePaladinSealVengeanceBar then ns.UpdatePaladinSealVengeanceBar(true) end end
+        ), "paladin seal of vengeance corruption bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Paladin Buff & Proc Icon Row", "Display Vengeance, Art of War, SoR/Command buffs above the swing frame.",
+            function() return GetDBVal("showPaladinBuffIcons") ~= false end,
+            function(v) SetDBVal("showPaladinBuffIcons", v); RefreshClassBuffIcons("PALADIN") end
+        ), "paladin buff icons")
     end
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Combo Point Strip", "5-segment Combo Point indicator anchored tightly with swing bars.",
-        function() return GetDBVal("showRogueComboPoints") ~= false end,
-        function(v) SetDBVal("showRogueComboPoints", v); if ns.UpdateRogueComboPointVisual then ns.UpdateRogueComboPointVisual() end end
-    ), "rogue combo points")
-    addRow("class", CreateDashboardCycleCard(
-        content, "Combo Point Style (Rogue/Druid)", COMBO_POINT_STYLE_OPTIONS,
-        function() return GetDBVal("comboPointStyle") or "segments" end,
-        function(v) SetDBVal("comboPointStyle", v); if ns.UpdateComboPointVisual then ns.UpdateComboPointVisual() end end,
-        "Segments: five pips as bars. Pips: single bar with count (shows ? on WoW Forever while power is restricted). Bar: plain 0-5 bar."
-    ), "combo point style segments pips bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Class Utility Icon Row", "Long class buffs above the proc row: Battle/Commanding Shout, blessings, Mark of the Wild, caster self-buffs (Inner Fire, Fortitude...).",
-        function() return GetDBVal("showUtilityIcons") ~= false end,
-        function(v) SetDBVal("showUtilityIcons", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end end
-    ), "class utility icons long buffs shouts blessings")
-    -- Per-spell switches for the class-utility row (SwedgeTimer per-slot
-    -- show_<key> parity): each entry toggles one spell's icon in
-    -- db.utilityIconsHidden, keyed by spell ID so it survives rank learning.
-    do
-        ---@type table<number, { spellId: number, name: string?, label: string? }>?
-        local classSpells = ns.CLASS_UTILITY_SPELLS and ns.CLASS_UTILITY_SPELLS[pClass]
-        if ns.isForever == true then
-            addRow("class", CreateNoticeBox(
-                content,
-                SST_THEME.accentLime,
-                "Per-Spell Utility Icons (Classic/Titanforge)",
-                "On WoW Forever the class-utility row is the native aura container; per-spell show/hide switches have no effect there in v0.4.1 because the container cannot be rebuilt live. Use the Forever tab aura toggles instead."
-            ), "utility icon forever native per spell")
-        elseif type(classSpells) == "table" then
-            for _, entry in ipairs(classSpells) do
-                ---@cast entry { spellId: number, name: string?, label: string? }
-                local spellId = entry.spellId
-                local spellLabel = entry.name or entry.label or tostring(spellId)
-                local entryRef = entry
-                addRow("class", CreateAbilityToggleCard(
+
+    if pClass == "HUNTER" then
+        -- HUNTER
+        addRow("class", CreateSectionBanner(content, "HUNTER — AUTO SHOT, RANGE & STINGS/TRAPS", "Exact target distance progress bar, Rapid Fire, stings, and trap debuff bars."), "hunter auto shot range trap")
+
+        do
+            local labelRow = CreateOptionalBackdropFrame("Frame", nil, content)
+            labelRow:SetHeight(30)
+            labelRow.layoutHeight = 30
+            PaintFlatBox(labelRow, SST_THEME.bgCard, SST_THEME.borderSubtle)
+            local lbl = labelRow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            lbl:SetPoint("LEFT", labelRow, "LEFT", 14, 0)
+            lbl:SetJustifyH("LEFT")
+            ApplyFont(lbl, 12)
+            lbl:SetTextColor(unpack(SST_THEME.textPrimary))
+            lbl:SetText("Ranged Bar Default Label")
+            local box = CreateFrame("EditBox", nil, labelRow)
+            box:SetSize(150, 22)
+            box:SetPoint("RIGHT", labelRow, "RIGHT", -12, 0)
+            box:SetAutoFocus(false)
+            box:SetMaxLetters(24)
+            ApplyFont(box, 11)
+            box:SetTextColor(unpack(SST_THEME.accentLime))
+            box:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
+            ---@param self Frame
+            local function OnLabelEnter(self)
+                if ns.ApplyHunterRangedBarLabel then ns.ApplyHunterRangedBarLabel(self:GetText()) end
+                self:ClearFocus()
+            end
+            ---@param self Frame
+            local function OnLabelEscape(self)
+                self:SetText((GetDBVal("hunterRangedBarLabel") or "") --[[@as string]])
+                self:ClearFocus()
+            end
+            box:SetScript("OnEnterPressed", OnLabelEnter)
+            box:SetScript("OnEscapePressed", OnLabelEscape)
+            addRow("class", labelRow, "hunter ranged bar label text custom")
+        end
+
+        panel.showHunterRangeHelperRow = addRow("class", CreatePillToggleCard(
+            content, "Show Exact Target Range Distance Bar", "Live distance progress bar + yard readout anchored left of your ranged timer.",
+            function() return GetDBVal("showHunterRangeHelper") ~= false end,
+            function(v) SetDBVal("showHunterRangeHelper", v); if ns.UpdateHunterRangeHelperVisual then ns.UpdateHunterRangeHelperVisual() end end
+        ), "hunter range helper exact distance")
+        addRow("class", CreatePillToggleCard(
+            content, "Deadzone Audio Alert (5-8 yd)", "Play a subtle alert sound in combat when stepping into the 5-8 yd Hunter deadzone.",
+            function() return GetDBVal("hunterDeadzoneSound") == true end,
+            function(v) SetDBVal("hunterDeadzoneSound", v == true) end
+        ), "hunter deadzone sound audio alert", true)
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Rapid Fire Duration Bar", "Progress bar above your swing stack while Rapid Fire / haste cooldowns run.",
+            function() return GetDBVal("showHunterRapidFireBar") ~= false end,
+            function(v) SetDBVal("showHunterRapidFireBar", v); if ns.UpdateHunterRapidFire then ns.UpdateHunterRapidFire(0, true) end end
+        ), "hunter rapid fire bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Buff & Proc Icon Row", "Aspect indicator + Quick Shots, Lock and Load, Beast Within icons.",
+            function() return GetDBVal("showHunterBuffIcons") ~= false end,
+            function(v) SetDBVal("showHunterBuffIcons", v); RefreshClassBuffIcons("HUNTER") end
+        ), "hunter buff icons aspect")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Serpent Sting Bar", "Target Serpent Sting duration bar.",
+            function() return GetDBVal("showHunterSerpentStingBar") ~= false end,
+            function(v) SetDBVal("showHunterSerpentStingBar", v) end
+        ), "hunter serpent sting bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Wing Clip Bar", "Target Wing Clip snare duration bar.",
+            function() return GetDBVal("showHunterWingClipBar") ~= false end,
+            function(v) SetDBVal("showHunterWingClipBar", v) end
+        ), "hunter wing clip bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Concussive Shot Bar", "Target Concussive Shot slow duration bar.",
+            function() return GetDBVal("showHunterConcussionShotBar") ~= false end,
+            function(v) SetDBVal("showHunterConcussionShotBar", v) end
+        ), "hunter concussive shot bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Immolation Trap Bar", "Target Immolation Trap DoT bar.",
+            function() return GetDBVal("showHunterImmolationTrapBar") ~= false end,
+            function(v) SetDBVal("showHunterImmolationTrapBar", v) end
+        ), "hunter immolation trap bar", true)
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Explosive Trap Bar", "Target Explosive Trap DoT bar.",
+            function() return GetDBVal("showHunterExplosiveTrapBar") ~= false end,
+            function(v) SetDBVal("showHunterExplosiveTrapBar", v) end
+        ), "hunter explosive trap bar", true)
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Freezing Trap Bar", "Target Freezing Trap crowd-control duration bar.",
+            function() return GetDBVal("showHunterFreezingTrapBar") ~= false end,
+            function(v) SetDBVal("showHunterFreezingTrapBar", v) end
+        ), "hunter freezing trap bar", true)
+        addRow("class", CreatePillToggleCard(
+            content, "Show Hunter Frost Trap Bar", "Frost Trap field duration bar.",
+            function() return GetDBVal("showHunterFrostTrapBar") ~= false end,
+            function(v) SetDBVal("showHunterFrostTrapBar", v) end
+        ), "hunter frost trap bar", true)
+    end
+
+    if pClass == "WARRIOR" then
+        -- WARRIOR
+        addRow("class", CreateSectionBanner(content, "WARRIOR — RAGE, HS QUEUE & DEBUFFS", "Rage cap protection, Shield Block, Flurry charges, Deep Wounds, and Sunder Armor."), "warrior rage hs cleave shield block flurry sunder")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Shield Block Duration Bar", "Track Shield Block uptime and charge duration.",
+            function() return GetDBVal("showWarriorShieldBlockBar") ~= false end,
+            function(v) SetDBVal("showWarriorShieldBlockBar", v); if ns.UpdateWarriorShieldBlockBar then ns.UpdateWarriorShieldBlockBar(0, true) end end
+        ), "warrior shield block")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Rage Bar", "Display Warrior Rage progress bar below MH/OH swings.",
+            function()
+                local v = GetDBVal("showPowerBar")
+                if v == nil then return GetDBVal("showWarriorRageBar") ~= false end
+                return v ~= false
+            end,
+            function(v) SetDBVal("showPowerBar", v); SetDBVal("showWarriorRageBar", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
+        ), "warrior rage bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rage Bar (Protection Spec)", "Display the Warrior rage bar while in Protection specialization.",
+            function() return GetDBVal("showWarriorRageProtection") ~= false end,
+            function(v) SetDBVal("showWarriorRageProtection", v); if ns.UpdatePlayerPowerBar then ns.UpdatePlayerPowerBar() end end
+        ), "warrior rage bar protection spec")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Flurry Stack Counter", "Display remaining Flurry stacks on the Flurry buff/proc aura icon.",
+            function() return GetDBVal("showWarriorFlurryCounter") ~= false end,
+            function(v) SetDBVal("showWarriorFlurryCounter", v) end
+        ), "warrior flurry counter")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Deep Wounds Bar", "Track active Deep Wounds bleed timer on your target.",
+            function() return GetDBVal("showWarriorDeepWoundsBar") ~= false end,
+            function(v) SetDBVal("showWarriorDeepWoundsBar", v) end
+        ), "warrior deep wounds bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Sunder Armor Bar", "Track Sunder Armor / Expose stack timer on your target.",
+            function() return GetDBVal("showWarriorSunderArmorBar") ~= false end,
+            function(v) SetDBVal("showWarriorSunderArmorBar", v) end
+        ), "warrior sunder armor bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Warrior Buff & Proc Icon Row", "Display Recklessness, Death Wish, Enrage, Flurry, Rampage, and Sweeping Strikes. (Battle/Commanding Shout live in the Class Utility row.)",
+            function() return GetDBVal("showWarriorBuffIcons") ~= false end,
+            function(v) SetDBVal("showWarriorBuffIcons", v); RefreshClassBuffIcons("WARRIOR") end
+        ), "warrior buff icons")
+    end
+
+    if pClass == "SHAMAN" then
+        -- SHAMAN
+        addRow("class", CreateSectionBanner(content, "SHAMAN — SPELLWEAVE, WF ICD & FLAME SHOCK", "Weapon/spellweave sync markers, Windfury ICD, Lightning Shield orbs, and Flame Shock."), "shaman enhance weave windfury flame shock")
+        panel.showWeaveRow = addRow("class", CreatePillToggleCard(
+            content, "Show Enhancement Spellweave Assist", "Display cast-window markers on MH swing for zero-clipping Maelstrom/spell weaves.",
+            function() return GetDBVal("showWeaveAssist") ~= false end,
+            function(v) SetDBVal("showWeaveAssist", v); if ns.ApplyVisibility then ns.ApplyVisibility() end end
+        ), "shaman weave assist")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Windfury ICD Tracker", "Track the internal 3-second cooldown of Windfury Weapon.",
+            function() return GetDBVal("showShamanWindfuryIcd") ~= false end,
+            function(v) SetDBVal("showShamanWindfuryIcd", v) end
+        ), "shaman windfury icd")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Shaman Lightning Shield Stack Tracker", "Vertical pip bar for Lightning Shield charges (also drives Maelstrom).",
+            function() return GetDBVal("showShamanLightningTracker") ~= false end,
+            function(v) SetDBVal("showShamanLightningTracker", v); if ns.UpdateLightningShieldVisual then ns.UpdateLightningShieldVisual() end end
+        ), "shaman lightning shield tracker")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Shaman Flame Shock Debuff Bar", "Track Flame Shock duration on your current target.",
+            function() return GetDBVal("showShamanFlameShockBar") ~= false end,
+            function(v) SetDBVal("showShamanFlameShockBar", v); if ns.UpdateShamanFlameShockBar then ns.UpdateShamanFlameShockBar() end end
+        ), "shaman flame shock bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Shaman Buff & Proc Icon Row", "Display Flurry, Maelstrom Weapon, Bloodlust, and Shamanistic Rage icons.",
+            function() return GetDBVal("showShamanBuffIcons") ~= false end,
+            function(v) SetDBVal("showShamanBuffIcons", v); RefreshClassBuffIcons("SHAMAN") end
+        ), "shaman buff icons")
+
+        panel.weaveFamilyRows = {}
+        for _, key in ipairs({ "LB", "CL", "HW", "LHW", "CH" }) do
+            local meta = WEAVE_FAMILY_META and WEAVE_FAMILY_META[key]
+            if type(meta) == "table" then
+                local row = CreatePillToggleCard(
                     content,
-                    "Show Utility Icon: " .. spellLabel,
-                    "Show this spell's icon on the class-utility row.",
+                    "Weave Spell: " .. (meta.label or key),
+                    meta.desc or "",
                     function()
-                        local hidden = GetDBVal("utilityIconsHidden")
-                        return not (type(hidden) == "table" and hidden[spellId] == true)
+                        local db = EnsureDB()
+                        if type(db.weaveSpellFamilies) ~= "table" then return true end
+                        return db.weaveSpellFamilies[key] ~= false
                     end,
                     function(v)
-                        local db = EnsureDB()
-                        db.utilityIconsHidden = db.utilityIconsHidden or {}
-                        if v then
-                            db.utilityIconsHidden[spellId] = nil
-                        else
-                            db.utilityIconsHidden[spellId] = true
+                        if ns.SetWeaveFamilyEnabled then
+                            ns.SetWeaveFamilyEnabled(key, v)
                         end
-                        if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end
-                    end,
-                    "Show " .. spellLabel .. " on the class-utility row.",
-                    function()
-                        return ResolveDashboardSlotIcon(entryRef)
+                        if ns.InvalidateWeaveCache then ns.InvalidateWeaveCache() end
                     end
-                ), "utility icon show " .. spellLabel:lower() .. " per spell", true)
+                )
+                panel.weaveFamilyRows[#panel.weaveFamilyRows + 1] = row
+                addRow("class", row, "shaman weave spell " .. key:lower() .. " " .. meta.label:lower(), true)
             end
         end
     end
-    addRow("class", CreateDashboardSliderCard(
-        content, "Utility Icon Size", 16, 40, 1,
-        function() return GetDBVal("utilityIconSize") or 25 end,
-        function(v) SetDBVal("utilityIconSize", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, nil) end end
-    , nil, nil, "utilityIconSize"), "utility icon size", true)
-    if ns.isForever == true then
-        addRow("class", CreateNoticeBox(
-            content,
-            SST_THEME.accentLime,
-            "Class Utility Icon Spacing (Classic/Titanforge)",
-            "On WoW Forever, spacing for the native aura rows is the Forever Aura Icon Spacing slider on the Forever tab; this Classic scan-row spacing has no effect there."
-        ), "class utility icon spacing forever native", true)
-    else
-        addRow("class", CreateDashboardSliderCard(
-            content, "Class Utility Icon Spacing (px)", 0, 16, 1,
-            function() return GetDBVal("utilityIconSpacing") or 3 end,
-            function(v) SetDBVal("utilityIconSpacing", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true, nil) end end
-        , nil, nil, "utilityIconSpacing"), "class utility icon spacing gap", true)
+
+    if pClass == "ROGUE" then
+        -- ROGUE
+        addRow("class", CreateSectionBanner(content, "ROGUE — ENERGY TICK, SND & DEBUFFS", "2-second Energy tick timer, Sinister Strike cue, Slice & Dice, Rupture, Expose."), "rogue energy tick sinister combo slice dice rupture expose")
+        panel.showRogueAssistRow = addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Energy-Safe Builder Assist", "Overlay swing bar with builder/energy sync window indicator.",
+            function() return GetDBVal("showRogueSinisterAssist") ~= false end,
+            function(v) SetDBVal("showRogueSinisterAssist", v); if ns.UpdateRogueSinisterAssistVisual then ns.UpdateRogueSinisterAssistVisual() end end
+        ), "rogue sinister assist")
+        if ns.isForever == true then
+            panel.showRogueEnergyRow = addRow("class", CreateNoticeBox(
+                content,
+                SST_THEME.accentLime,
+                "Rogue Energy Tick Bar (Classic/Titanforge)",
+                "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s energy tick bar and countdown are Classic/Titanforge only."
+            ), "rogue energy tick bar forever continuous")
+        else
+            panel.showRogueEnergyRow = addRow("class", CreatePillToggleCard(
+                content, "Show Rogue Energy Tick Bar", "2.0s server Energy tick marker bar on the left side.",
+                function() return GetDBVal("showRogueEnergyTick") ~= false end,
+                function(v) SetDBVal("showRogueEnergyTick", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
+            ), "rogue energy tick bar")
+            addRow("class", CreatePillToggleCard(
+                content, "Show Energy Tick Countdown Text", "Overlay numeric countdown seconds on the Rogue energy tick strip.",
+                function() return GetDBVal("showRogueEnergyCountdown") ~= false end,
+                function(v) SetDBVal("showRogueEnergyCountdown", v); if ns.UpdateRogueEnergyTickVisual then ns.UpdateRogueEnergyTickVisual() end end
+            ), "rogue energy tick countdown text")
+        end
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Combo Point Strip", "5-segment Combo Point indicator anchored tightly with swing bars.",
+            function() return GetDBVal("showRogueComboPoints") ~= false end,
+            function(v) SetDBVal("showRogueComboPoints", v); if ns.UpdateRogueComboPointVisual then ns.UpdateRogueComboPointVisual() end end
+        ), "rogue combo points")
+        panel.showRogueSliceAndDiceRow = addRow("class", CreatePillToggleCard(
+            content, "Show Slice & Dice Duration Bar", "Dedicated top progress bar for Slice & Dice uptime.",
+            function() return GetDBVal("showRogueSliceAndDice") ~= false end,
+            function(v) SetDBVal("showRogueSliceAndDice", v); if ns.UpdateRogueSliceAndDiceVisual then ns.UpdateRogueSliceAndDiceVisual() end end
+        ), "rogue slice and dice bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Adrenaline Rush Duration Bar", "Progress bar for Adrenaline Rush cooldown window.",
+            function() return GetDBVal("showRogueAdrenalineRushBar") ~= false end,
+            function(v) SetDBVal("showRogueAdrenalineRushBar", v) end
+        ), "rogue adrenaline rush bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Rupture Bar", "Track target Rupture bleed duration.",
+            function() return GetDBVal("showRogueRuptureBar") ~= false end,
+            function(v) SetDBVal("showRogueRuptureBar", v) end
+        ), "rogue rupture bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Expose Armor Bar", "Track target Expose Armor duration.",
+            function() return GetDBVal("showRogueExposeArmorBar") ~= false end,
+            function(v) SetDBVal("showRogueExposeArmorBar", v) end
+        ), "rogue expose armor bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Buff & Proc Icon Row", "Display Slice & Dice, Blade Flurry, Adrenaline Rush, and Combat Potency icons.",
+            function() return GetDBVal("showRogueBuffIcons") ~= false end,
+            function(v) SetDBVal("showRogueBuffIcons", v); RefreshClassBuffIcons("ROGUE") end
+        ), "rogue buff icons")
+    end
+
+    if pClass == "DRUID" then
+        -- DRUID
+        addRow("class", CreateSectionBanner(content, "DRUID — CAT ENERGY TICK & BLEED BARS", "Powershifting 2.0s Energy tick marker, Mangle, Rip, Rake, and Feral buff icons."), "druid feral energy tick mangle rip rake")
+        if ns.isForever == true then
+            panel.showDruidEnergyRow = addRow("class", CreateNoticeBox(
+                content,
+                SST_THEME.accentLime,
+                "Druid Energy Tick Bar (Classic/Titanforge)",
+                "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s Cat Form energy tick bar is Classic/Titanforge only."
+            ), "druid energy tick bar forever continuous")
+        else
+            panel.showDruidEnergyRow = addRow("class", CreatePillToggleCard(
+                content, "Show Druid Energy Tick Bar", "Cat Form 2.0s Energy tick indicator strip for clean powershifts.",
+                function() return GetDBVal("showDruidEnergyTickBar") ~= false end,
+                function(v) SetDBVal("showDruidEnergyTickBar", v); if ns.UpdateDruidEnergyTickVisual then ns.UpdateDruidEnergyTickVisual() end end
+            ), "druid energy tick bar")
+        end
+        addRow("class", CreatePillToggleCard(
+            content, "Show Druid Combo Point Strip", "Feral Cat Form Combo Point indicator above the swing bar.",
+            function() return GetDBVal("showDruidComboPoints") ~= false end,
+            function(v) SetDBVal("showDruidComboPoints", v); if ns.UpdateComboPointVisual then ns.UpdateComboPointVisual() end end
+        ), "druid combo points")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Druid Mangle Debuff Bar", "Track target Mangle debuff duration.",
+            function() return GetDBVal("showDruidMangleBar") ~= false end,
+            function(v) SetDBVal("showDruidMangleBar", v) end
+        ), "druid mangle bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Druid Rip Debuff Bar", "Track target Rip bleed duration.",
+            function() return GetDBVal("showDruidRipBar") ~= false end,
+            function(v) SetDBVal("showDruidRipBar", v) end
+        ), "druid rip bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Druid Rake Debuff Bar", "Track target Rake bleed duration.",
+            function() return GetDBVal("showDruidRakeBar") ~= false end,
+            function(v) SetDBVal("showDruidRakeBar", v) end
+        ), "druid rake bar")
+        addRow("class", CreatePillToggleCard(
+            content, "Show Druid Buff & Proc Icon Row", "Display Clearcasting, Tiger's Fury, Berserk, and Savage Roar icons.",
+            function() return GetDBVal("showDruidBuffIcons") ~= false end,
+            function(v) SetDBVal("showDruidBuffIcons", v); RefreshClassBuffIcons("DRUID") end
+        ), "druid buff icons")
+    end
+
+    if pClass == "ROGUE" or pClass == "DRUID" then
+        addRow("class", CreateDashboardCycleCard(
+            content, "Combo Point Style (Rogue/Druid)", COMBO_POINT_STYLE_OPTIONS,
+            function() return GetDBVal("comboPointStyle") or "segments" end,
+            function(v) SetDBVal("comboPointStyle", v); if ns.UpdateComboPointVisual then ns.UpdateComboPointVisual() end end,
+            "Segments: five pips as bars. Pips: single bar with count (shows ? on WoW Forever while power is restricted). Bar: plain 0-5 bar."
+        ), "combo point style segments pips bar")
+    end
+    if pClass == "ROGUE" or pClass == "SHAMAN" then
+        addRow("class", CreatePillToggleCard(
+            content, "Show Weapon Enchant Icons", "Rogue poisons / Shaman imbues beside the Main Hand bar: icon when enchanted, red ! when a weapon has none.",
+            function() return GetDBVal("showEnchantIcons") ~= false end,
+            function(v) SetDBVal("showEnchantIcons", v); if ns.UpdateWeaponEnchantIcons then ns.UpdateWeaponEnchantIcons() end end
+        ), "weapon enchant icons poisons imbues")
+    end
+    if pClass == "SHAMAN" then
+        addRow("class", CreatePillToggleCard(
+            content, "Show Totem Icons", "Shaman: live totem icons with duration sweeps beside the Main Hand bar.",
+            function() return GetDBVal("showTotemIcons") ~= false end,
+            function(v) SetDBVal("showTotemIcons", v) end
+        ), "shaman totem icons hud")
+    end
+    if pClass == "ROGUE" then
+        addRow("class", CreatePillToggleCard(
+            content, "Show Rogue Pool Tint", "Rogue: Main Hand wash strengthens at the energy pooling lines (gold zone, stronger past the cap line).",
+            function() return GetDBVal("showRoguePoolTint") ~= false end,
+            function(v) SetDBVal("showRoguePoolTint", v) end
+        ), "rogue energy pooling tint wash")
+    end
+    if pClass == "DRUID" then
+        addRow("class", CreatePillToggleCard(
+            content, "Show Shred Afford Icon", "Druid Cat: Shred icon beside the Main Hand bar - greyed sweep while energy is short, glowing when affordable. Classic only (no tick on Forever).",
+            function() return GetDBVal("showDruidShredCountdown") ~= false end,
+            function(v) SetDBVal("showDruidShredCountdown", v) end
+        ), "druid shred afford icon ready")
+    end
+    if pClass == "DEATHKNIGHT" then
+        addRow("class", CreatePillToggleCard(
+            content, "Show DK Rune Row", "Death Knight: six rune pips under the Main Hand bar (dim while recharging).",
+            function() return GetDBVal("showDKRunes") ~= false end,
+            function(v) SetDBVal("showDKRunes", v) end
+        ), "death knight rune row pips")
     end
     addRow("class", CreateDashboardSliderCard(
         content, "Proc Alert Scale", 0.5, 2.5, 0.05,
@@ -3589,30 +3627,10 @@ local function BuildClassModulesTab(addRow, content)
         function(v) SetDBVal("procAlertScale", v); if ns.ApplyProcAlertScale then ns.ApplyProcAlertScale() end end
     , nil, nil, "procAlertScale"), "proc alert scale size", true)
     addRow("class", CreatePillToggleCard(
-        content, "Show Weapon Enchant Icons", "Rogue poisons / Shaman imbues beside the Main Hand bar: icon when enchanted, red ! when a weapon has none.",
-        function() return GetDBVal("showEnchantIcons") ~= false end,
-        function(v) SetDBVal("showEnchantIcons", v); if ns.UpdateWeaponEnchantIcons then ns.UpdateWeaponEnchantIcons() end end
-    ), "weapon enchant icons poisons imbues")
-    addRow("class", CreatePillToggleCard(
         content, "Show Centre Proc Alerts", "Icon-only centre-screen callouts: Overpower, Riposte, Counterattack, Mongoose Bite, Lock and Load, Art of War, plus missing poison/imbue and pet reminders. These proc abilities also appear in the Buff/Proc icon row, not the Cooldowns HUD.",
         function() return GetDBVal("showProcAlerts") ~= false end,
         function(v) SetDBVal("showProcAlerts", v) end
     ), "centre proc alerts overpower riposte")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Totem Icons", "Shaman: live totem icons with duration sweeps beside the Main Hand bar.",
-        function() return GetDBVal("showTotemIcons") ~= false end,
-        function(v) SetDBVal("showTotemIcons", v) end
-    ), "shaman totem icons hud")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Pool Tint", "Rogue: Main Hand wash strengthens at the energy pooling lines (gold zone, stronger past the cap line).",
-        function() return GetDBVal("showRoguePoolTint") ~= false end,
-        function(v) SetDBVal("showRoguePoolTint", v) end
-    ), "rogue energy pooling tint wash")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Shred Afford Icon", "Druid Cat: Shred icon beside the Main Hand bar - greyed sweep while energy is short, glowing when affordable. Classic only (no tick on Forever).",
-        function() return GetDBVal("showDruidShredCountdown") ~= false end,
-        function(v) SetDBVal("showDruidShredCountdown", v) end
-    ), "druid shred afford icon ready")
     addRow("general", CreatePillToggleCard(
         content, "Fade Bars In", "Bars ease in over 0.25s when they first appear instead of popping.",
         function() return GetDBVal("showBarEntryFade") ~= false end,
@@ -3623,78 +3641,6 @@ local function BuildClassModulesTab(addRow, content)
         function() return GetDBVal("showGenericCastBar") == true end,
         function(v) SetDBVal("showGenericCastBar", v) end
     ), "generic player cast bar channel")
-    addRow("class", CreatePillToggleCard(
-        content, "Show DK Rune Row", "Death Knight: six rune pips under the Main Hand bar (dim while recharging).",
-        function() return GetDBVal("showDKRunes") ~= false end,
-        function(v) SetDBVal("showDKRunes", v) end
-    ), "death knight rune row pips")
-    panel.showRogueSliceAndDiceRow = addRow("class", CreatePillToggleCard(
-        content, "Show Slice & Dice Duration Bar", "Dedicated top progress bar for Slice & Dice uptime.",
-        function() return GetDBVal("showRogueSliceAndDice") ~= false end,
-        function(v) SetDBVal("showRogueSliceAndDice", v); if ns.UpdateRogueSliceAndDiceVisual then ns.UpdateRogueSliceAndDiceVisual() end end
-    ), "rogue slice and dice bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Adrenaline Rush Duration Bar", "Progress bar for Adrenaline Rush cooldown window.",
-        function() return GetDBVal("showRogueAdrenalineRushBar") ~= false end,
-        function(v) SetDBVal("showRogueAdrenalineRushBar", v) end
-    ), "rogue adrenaline rush bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Rupture Bar", "Track target Rupture bleed duration.",
-        function() return GetDBVal("showRogueRuptureBar") ~= false end,
-        function(v) SetDBVal("showRogueRuptureBar", v) end
-    ), "rogue rupture bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Expose Armor Bar", "Track target Expose Armor duration.",
-        function() return GetDBVal("showRogueExposeArmorBar") ~= false end,
-        function(v) SetDBVal("showRogueExposeArmorBar", v) end
-    ), "rogue expose armor bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Rogue Buff & Proc Icon Row", "Display Slice & Dice, Blade Flurry, Adrenaline Rush, and Combat Potency icons.",
-        function() return GetDBVal("showRogueBuffIcons") ~= false end,
-        function(v) SetDBVal("showRogueBuffIcons", v); RefreshClassBuffIcons("ROGUE") end
-    ), "rogue buff icons")
-
-    -- DRUID
-    addRow("class", CreateSectionBanner(content, "DRUID — CAT ENERGY TICK & BLEED BARS", "Powershifting 2.0s Energy tick marker, Mangle, Rip, Rake, and Feral buff icons."), "druid feral energy tick mangle rip rake")
-    if ns.isForever == true then
-        panel.showDruidEnergyRow = addRow("class", CreateNoticeBox(
-            content,
-            SST_THEME.accentLime,
-            "Druid Energy Tick Bar (Classic/Titanforge)",
-            "On WoW Forever, energy and mana regenerate continuously instead of in 2.0s server ticks, so the 2.0s Cat Form energy tick bar is Classic/Titanforge only."
-        ), "druid energy tick bar forever continuous")
-    else
-        panel.showDruidEnergyRow = addRow("class", CreatePillToggleCard(
-            content, "Show Druid Energy Tick Bar", "Cat Form 2.0s Energy tick indicator strip for clean powershifts.",
-            function() return GetDBVal("showDruidEnergyTickBar") ~= false end,
-            function(v) SetDBVal("showDruidEnergyTickBar", v); if ns.UpdateDruidEnergyTickVisual then ns.UpdateDruidEnergyTickVisual() end end
-        ), "druid energy tick bar")
-    end
-    addRow("class", CreatePillToggleCard(
-        content, "Show Druid Combo Point Strip", "Feral Cat Form Combo Point indicator above the swing bar.",
-        function() return GetDBVal("showDruidComboPoints") ~= false end,
-        function(v) SetDBVal("showDruidComboPoints", v); if ns.UpdateComboPointVisual then ns.UpdateComboPointVisual() end end
-    ), "druid combo points")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Druid Mangle Debuff Bar", "Track target Mangle debuff duration.",
-        function() return GetDBVal("showDruidMangleBar") ~= false end,
-        function(v) SetDBVal("showDruidMangleBar", v) end
-    ), "druid mangle bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Druid Rip Debuff Bar", "Track target Rip bleed duration.",
-        function() return GetDBVal("showDruidRipBar") ~= false end,
-        function(v) SetDBVal("showDruidRipBar", v) end
-    ), "druid rip bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Druid Rake Debuff Bar", "Track target Rake bleed duration.",
-        function() return GetDBVal("showDruidRakeBar") ~= false end,
-        function(v) SetDBVal("showDruidRakeBar", v) end
-    ), "druid rake bar")
-    addRow("class", CreatePillToggleCard(
-        content, "Show Druid Buff & Proc Icon Row", "Display Clearcasting, Tiger's Fury, Berserk, and Savage Roar icons.",
-        function() return GetDBVal("showDruidBuffIcons") ~= false end,
-        function(v) SetDBVal("showDruidBuffIcons", v); RefreshClassBuffIcons("DRUID") end
-    ), "druid buff icons")
 end
 
 ---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
@@ -3802,21 +3748,22 @@ end
 ---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
 ---@param content Frame
 local function BuildCooldownsTab(addRow, content)
+    local pClass = GetPlayerClassToken()
     local hudState = ns.GetCooldownHUDState and ns.GetCooldownHUDState() or {}
     local knownCnt = tonumber(hudState.knownCount) or 0
-    local classLabel = CLASS_LABELS[GetPlayerClassToken()] or tostring(GetPlayerClassToken() or "All Classes")
+    local classLabel = CLASS_LABELS[pClass] or tostring(pClass or "All Classes")
 
     local noticeRow = CreateNoticeBox(
         content,
         SST_THEME.accentLime,
-        string.format("Dynamic Class Cooldowns HUD  •  %s (%d known tracked)", classLabel, knownCnt),
-        "Automatically discovers and centers only abilities your character currently knows as you level, talent, or swap SoD runes. Uses an inverted dark-to-light swipe (SetReverse=false) and a 5s coming-ready gold glow."
+        string.format("Three-HUD System  •  %s (%d known tracked)", classLabel, knownCnt),
+        "1. Main HUD (below Power Bar) for rotation abilities  •  2. Cooldown HUD for major cooldowns, defensives, racials & items  •  3. Class Utility HUD for long buffs, Hunter traps & utilities."
     )
     noticeRow.refresh = function()
         local st = ns.GetCooldownHUDState and ns.GetCooldownHUDState() or {}
         local cnt = tonumber(st.knownCount) or 0
         if noticeRow.titleText and noticeRow.titleText.SetText then
-            noticeRow.titleText:SetText(string.format("Dynamic Class Cooldowns HUD  •  %s (%d known tracked)", classLabel, cnt))
+            noticeRow.titleText:SetText(string.format("Three-HUD System  •  %s (%d known tracked)", classLabel, cnt))
         end
     end
     addRow("cooldowns", noticeRow, "cooldowns hud dynamic group known leveling swipe glow")
@@ -3824,7 +3771,7 @@ local function BuildCooldownsTab(addRow, content)
     addRow("cooldowns", CreateFlatActionCard(
         content,
         "Preview Inverted Swipe & 5s Gold Ready Glow (20s)",
-        "Simulate sample cooldowns below your power bar to inspect centering, dark-to-light swipe, and 5s glow.",
+        "Simulate sample cooldowns across all 3 HUDs to inspect centering, dark-to-light swipe, and 5s glow.",
         "Preview 20s",
         SST_THEME.accentLime,
         function()
@@ -3832,20 +3779,23 @@ local function BuildCooldownsTab(addRow, content)
         end
     ), "preview test cooldowns swipe glow")
 
-    addRow("cooldowns", CreateSectionBanner(content, "CORE DISPLAY & POSITIONING", "Balanced horizontal group anchored cleanly below your Power Bar."), "cooldowns enable anchor display")
+    -- ========================================================
+    -- SECTION 1: MAIN HUD — ROTATION ABILITIES
+    -- ========================================================
+    addRow("cooldowns", CreateSectionBanner(content, "1. MAIN HUD — ROTATION ABILITIES", "Sits directly below your Power Bar for core rotational abilities (" .. classLabel .. ")."), "main hud rotation abilities below power bar")
 
     addRow("cooldowns", CreatePillToggleCard(
-        content, "Enable Class Cooldowns HUD",
-        "Show the centered dynamic group of known class and racial cooldowns.",
+        content, "Enable Main & Cooldown HUDs",
+        "Show the centered dynamic group of known class rotation and cooldown abilities.",
         function() return GetDBVal("showCooldownHud") ~= false end,
         function(v)
             SetDBVal("showCooldownHud", v)
             RefreshCooldownHudNow(true)
         end
-    ), "enable show class cooldowns hud")
+    ), "enable show class cooldowns main hud")
 
     addRow("cooldowns", CreateDashboardCycleCard(
-        content, "HUD Anchor Mode",
+        content, "Main HUD Anchor Mode",
         COOLDOWN_ANCHOR_OPTIONS,
         function() return GetDBVal("cooldownHudAnchorMode") or "below_power" end,
         function(v)
@@ -3859,8 +3809,8 @@ local function BuildCooldownsTab(addRow, content)
     ), "cooldowns anchor mode below power detached")
 
     addRow("cooldowns", CreatePillToggleCard(
-        content, "Show Ready Cooldowns (All Known Centered)",
-        "ON: show all known cooldowns ready or ticking. OFF: dynamically collapse to only abilities currently on cooldown.",
+        content, "Show Ready Abilities (All Known Centered)",
+        "ON: show all known abilities ready or ticking. OFF: dynamically collapse to only abilities currently on cooldown.",
         function() return GetDBVal("cooldownHudShowReady") ~= false end,
         function(v)
             SetDBVal("cooldownHudShowReady", v)
@@ -3870,7 +3820,7 @@ local function BuildCooldownsTab(addRow, content)
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Hide Out of Combat (When Ready)",
-        "Hide the Cooldown HUD out of combat once all tracked abilities finish cooling down.",
+        "Hide the HUD out of combat once all tracked abilities finish cooling down.",
         function() return GetDBVal("cooldownHudHideOoc") == true end,
         function(v)
             SetDBVal("cooldownHudHideOoc", v)
@@ -3878,10 +3828,15 @@ local function BuildCooldownsTab(addRow, content)
         end
     ), "cooldowns hide out of combat ooc")
 
-    addRow("cooldowns", CreateSectionBanner(content, "CENTERED GEOMETRY & SIZING", "Tune icon scale, spacing, row wrapping, and vertical gap below the power bar."), "cooldowns sizing geometry layout gap spacing")
+    addRow("cooldowns", CreateDashboardCycleCard(
+        content, "HUD Visibility", COOLDOWN_HUD_VISIBILITY_OPTIONS,
+        function() return GetDBVal("cooldownHudVisibility") or "always" end,
+        function(v) SetDBVal("cooldownHudVisibility", v); RefreshCooldownHudNow(false) end,
+        "Always: HUD follows its other rules. In Combat: hidden out of combat. Combat or Target: also shown with an attackable target."
+    ), "cooldown hud visibility combat target")
 
     addRow("cooldowns", CreateDashboardSliderCard(
-        content, "Cooldown Icon Size (px)", 16, 56, 1,
+        content, "HUD Icon Size (px)", 16, 56, 1,
         function()
             local v = GetDBVal("cooldownHudIconSize")
             return v ~= nil and v or 25
@@ -3894,7 +3849,7 @@ local function BuildCooldownsTab(addRow, content)
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "Match Icon Size To Bar Width",
-        "Resize the cooldown icons so the fullest row spans the power bar exactly (SwedgeTimer hud_match_bar_width). Overrides the icon size slider while on.",
+        "Resize HUD icons so the fullest row spans the power bar exactly. Overrides the icon size slider while on.",
         function() return GetDBVal("cooldownHudMatchBarWidth") == true end,
         function(v)
             SetDBVal("cooldownHudMatchBarWidth", v)
@@ -3903,7 +3858,7 @@ local function BuildCooldownsTab(addRow, content)
     ), "cooldown match bar width size icons fit power")
 
     addRow("cooldowns", CreatePillToggleCard(
-        content, "Zoom Cooldown Icons",
+        content, "Zoom HUD Icons",
         "Crop the Blizzard icon bevel (0.07) so icons fill their cells. Off shows the full texture edge to edge.",
         function() return GetDBVal("cooldownHudZoomIcons") ~= false end,
         function(v)
@@ -3913,7 +3868,7 @@ local function BuildCooldownsTab(addRow, content)
     ), "cooldown zoom icons texcoord bevel")
 
     addRow("cooldowns", CreateDashboardSliderCard(
-        content, "Cooldown Icon Border (px)", 0, 4, 1,
+        content, "HUD Icon Border (px)", 0, 4, 1,
         function()
             local v = GetDBVal("cooldownHudBorderSize")
             return v ~= nil and v or 1
@@ -3949,29 +3904,13 @@ local function BuildCooldownsTab(addRow, content)
     , nil, nil, "cooldownHudGap"), "cooldown vertical y gap below power bar")
 
     addRow("cooldowns", CreateDashboardSliderCard(
-        content, "Max Icons Per Row (Before Balanced Wrap)", 2, 12, 1,
-        function() return GetDBVal("cooldownHudMaxPerRow") or 8 end,
+        content, "Main HUD Max Icons Per Row", 2, 12, 1,
+        function() return GetDBVal("cooldownHudMaxPerRow") or 6 end,
         function(v)
             SetDBVal("cooldownHudMaxPerRow", v)
             RefreshCooldownHudNow(false)
         end
-    , nil, nil, "cooldownHudMaxPerRow"), "cooldown max icons per row wrap")
-
-    addRow("cooldowns", CreatePillToggleCard(
-        content, "Split Utility Icons Right", "Render Defensive + Utility cooldowns in their own group right of the offensive row (off by default).",
-        function() return GetDBVal("cooldownHudSplitUtility") == true end,
-        function(v)
-            SetDBVal("cooldownHudSplitUtility", v)
-            RefreshCooldownHudNow(true)
-        end
-    ), "cooldown split utility group right")
-
-    addRow("cooldowns", CreateDashboardCycleCard(
-        content, "Cooldown HUD Visibility", COOLDOWN_HUD_VISIBILITY_OPTIONS,
-        function() return GetDBVal("cooldownHudVisibility") or "always" end,
-        function(v) SetDBVal("cooldownHudVisibility", v); RefreshCooldownHudNow(false) end,
-        "Always: HUD follows its other rules. In Combat: hidden out of combat. Combat or Target: also shown with an attackable target."
-    ), "cooldown hud visibility combat target")
+    , nil, nil, "cooldownHudMaxPerRow"), "main hud max icons per row wrap")
 
     addRow("cooldowns", CreateDashboardSliderCard(
         content, "Countdown Font Scale", 0.7, 1.6, 0.05,
@@ -3999,8 +3938,6 @@ local function BuildCooldownsTab(addRow, content)
             RefreshCooldownHudNow(false)
         end
     , nil, nil, "cooldownHudOocAlpha"), "cooldown out of combat alpha opacity")
-
-    addRow("cooldowns", CreateSectionBanner(content, "INVERTED SWIPE & 5s COMING-READY GLOW", "Starts dark on cooldown and lights up clockwise; glows gold in final ready window."), "cooldowns inverted swipe dark 5s ready glow numbers charges")
 
     addRow("cooldowns", CreatePillToggleCard(
         content, "5-Second Coming-Ready Gold Glow",
@@ -4051,8 +3988,6 @@ local function BuildCooldownsTab(addRow, content)
         end
     ), "cooldowns desaturate grayscale")
 
-    addRow("cooldowns", CreateSectionBanner(content, "CATEGORY FILTERS", "Filter broad ability groups dynamically across specs and racials."), "cooldowns categories offensive defensive utility")
-
     ---@param catKey string
     ---@param val boolean
     local function SetCategory(catKey, val)
@@ -4070,37 +4005,23 @@ local function BuildCooldownsTab(addRow, content)
     end
 
     addRow("cooldowns", CreatePillToggleCard(
-        content, "Track Offensive Cooldowns",
-        "Include major damage and throughput abilities (Recklessness, Bloodthirst, Avenging Wrath, Rapid Fire, etc.).",
+        content, "Track Main HUD Rotation Abilities",
+        "Include core rotational abilities in the Main HUD below your Power Bar.",
         function() return GetCategory("offensive") end,
         function(v) SetCategory("offensive", v) end
-    ), "cooldowns category offensive dps")
+    ), "cooldowns category offensive rotation dps main hud")
 
-    addRow("cooldowns", CreatePillToggleCard(
-        content, "Track Defensive Cooldowns",
-        "Include survival abilities (Shield Wall, Divine Shield, Barkskin, Evasion, Deterrence, Stoneform).",
-        function() return GetCategory("defensive") end,
-        function(v) SetCategory("defensive", v) end
-    ), "cooldowns category defensive survival")
+    local catalog = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(pClass) or {}
 
-    addRow("cooldowns", CreatePillToggleCard(
-        content, "Track Utility, Interrupt & Racial Cooldowns",
-        "Include mobility, interrupts, and CC/utility abilities (Pummel, Kick, Intercept, Blind, War Stomp, etc.).",
-        function() return GetCategory("utility") end,
-        function(v) SetCategory("utility", v) end
-    ), "cooldowns category utility interrupt racial")
-
-    addRow("cooldowns", CreateSectionBanner(content, "INDIVIDUAL ABILITY VISIBILITY (" .. classLabel:upper() .. ")", "Only [Known] spells ever appear in combat; unlearned spells unlock automatically while leveling."), "cooldowns spells list known filter")
-
-    local catalog = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(GetPlayerClassToken()) or {}
-    for _, item in ipairs(catalog) do
+    ---@param item table
+    local function AddCatalogSpellRow(item)
         local statusTag = item.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
         local catTag = tostring(item.category or "offensive"):gsub("^%l", string.upper)
         local itemRef = item
         local spellRow = CreateAbilityToggleCard(
             content,
             string.format("%s  %s", item.name, statusTag),
-            string.format("Category: %s  •  Toggle off to suppress this cooldown even when known.", catTag),
+            string.format("Category: %s  •  Toggle off to suppress this ability even when known.", catTag),
             function()
                 local dis = GetDBVal("cooldownHudDisabledSpells")
                 return not (type(dis) == "table" and dis[item.key] == true)
@@ -4115,7 +4036,7 @@ local function BuildCooldownsTab(addRow, content)
                 end
                 RefreshCooldownHudNow(true)
             end,
-            string.format("%s — Category: %s. Toggle off to suppress this cooldown even when known.", item.name, catTag),
+            string.format("%s — Category: %s. Toggle off to suppress this ability even when known.", item.name, catTag),
             function()
                 return ResolveDashboardSlotIcon(itemRef)
             end
@@ -4127,7 +4048,7 @@ local function BuildCooldownsTab(addRow, content)
         local itemName = item.name
         spellRow.refresh = function()
             if origSpellRefresh then origSpellRefresh() end
-            local liveList = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(GetPlayerClassToken())
+            local liveList = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(pClass)
             if type(liveList) == "table" and spellRow.text and spellRow.text.SetText then
                 for _, entry in ipairs(liveList) do
                     if entry.key == itemKey then
@@ -4141,9 +4062,58 @@ local function BuildCooldownsTab(addRow, content)
         addRow("cooldowns", spellRow, "cooldown ability " .. tostring(item.name) .. " " .. tostring(item.category) .. " " .. (item.isKnown and "known" or "unlearned"))
     end
 
+    for _, item in ipairs(catalog) do
+        if (item.category or "offensive") == "offensive" then
+            AddCatalogSpellRow(item)
+        end
+    end
+
+    -- ========================================================
+    -- SECTION 2: COOLDOWN HUD — MAJOR COOLDOWNS
+    -- ========================================================
+    addRow("cooldowns", CreateSectionBanner(content, "2. COOLDOWN HUD — MAJOR COOLDOWNS (" .. classLabel:upper() .. ")", "Dedicated group for major offensive/defensive cooldowns, interrupts, racials, trinkets & consumables."), "cooldown hud major cooldowns defensive utility")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Separate Cooldown HUD Group", "Render major cooldowns, defensives, racials & items in their own movable Cooldown HUD group.",
+        function() return GetDBVal("cooldownHudSplitUtility") == true end,
+        function(v)
+            SetDBVal("cooldownHudSplitUtility", v)
+            RefreshCooldownHudNow(true)
+        end
+    ), "cooldown split utility group right separate")
+
+    addRow("cooldowns", CreateDashboardSliderCard(
+        content, "Cooldown HUD Max Icons Per Row", 2, 12, 1,
+        function() return GetDBVal("cooldownHudUtilityMaxPerRow") or 6 end,
+        function(v)
+            SetDBVal("cooldownHudUtilityMaxPerRow", v)
+            RefreshCooldownHudNow(false)
+        end
+    , nil, nil, "cooldownHudUtilityMaxPerRow"), "cooldown hud max icons per row wrap 6")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Track Defensive Cooldowns",
+        "Include survival cooldowns (Shield Wall, Divine Shield, Barkskin, Evasion, Deterrence, Stoneform).",
+        function() return GetCategory("defensive") end,
+        function(v) SetCategory("defensive", v) end
+    ), "cooldowns category defensive survival")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Track Major Utility, Interrupt & Racial Cooldowns",
+        "Include major cooldowns, interrupts, racials, trinkets & potions (Death Wish, Recklessness, Rapid Fire, Pummel, Kick, etc.).",
+        function() return GetCategory("utility") end,
+        function(v) SetCategory("utility", v) end
+    ), "cooldowns category utility interrupt racial")
+
+    for _, item in ipairs(catalog) do
+        if (item.category or "offensive") ~= "offensive" then
+            AddCatalogSpellRow(item)
+        end
+    end
+
     addRow("cooldowns", CreateFlatActionCard(
         content,
-        "Re-enable All Filtered Class Cooldowns",
+        "Re-enable All Filtered " .. classLabel .. " Abilities",
         "Clear all per-spell suppressions and reset category filters to ON.",
         "Reset Filters",
         SST_THEME.borderBronze,
@@ -4155,6 +4125,103 @@ local function BuildCooldownsTab(addRow, content)
             if panel and panel.RefreshAll then panel.RefreshAll() end
         end
     ), "cooldowns reset spell filters")
+
+    -- ========================================================
+    -- SECTION 3: CLASS UTILITY HUD — LONG BUFFS, TRAPS & UTILITIES
+    -- ========================================================
+    addRow("cooldowns", CreateSectionBanner(content, "3. CLASS UTILITY HUD — LONG BUFFS & UTILITIES (" .. classLabel:upper() .. ")", "Movable group for long-duration class buffs (shouts, blessings, aspects), Hunter traps, and class utilities."), "class utility hud long buffs traps")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Show Class Utility HUD", "Display long-duration class buffs and utilities (shouts, blessings, aspects, shields, caster self-buffs).",
+        function() return GetDBVal("showUtilityIcons") ~= false end,
+        function(v) SetDBVal("showUtilityIcons", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end end
+    ), "class utility icons long buffs shouts blessings")
+
+    addRow("cooldowns", CreatePillToggleCard(
+        content, "Lock Class Utility HUD", "Locks the Class Utility HUD position. Unlock in Move Mode to drag it anywhere (including on WoW Forever).",
+        function() return GetDBVal("classUtilityHudLocked") ~= false end,
+        function(val)
+            SetDBVal("classUtilityHudLocked", val)
+            if ns.isMoveModeActive and ns.RecordMoveModeGroupLockChoice then
+                ns.RecordMoveModeGroupLockChoice("classUtility", val)
+            end
+            if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0) end
+            if ns.SyncUtilityGroupMoveState then ns.SyncUtilityGroupMoveState() end
+            if ns.RefreshForeverUtilityAnchor then ns.RefreshForeverUtilityAnchor() end
+        end
+    ), "lock class utility hud move drag")
+
+    addRow("cooldowns", CreateDashboardSliderCard(
+        content, "Class Utility Icon Size", 16, 40, 1,
+        function() return GetDBVal("utilityIconSize") or 25 end,
+        function(v) SetDBVal("utilityIconSize", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, nil) end end
+    , nil, nil, "utilityIconSize"), "utility icon size", true)
+
+    if ns.isForever == true then
+        addRow("cooldowns", CreateNoticeBox(
+            content,
+            SST_THEME.accentLime,
+            "Class Utility Icon Spacing (Classic/Titanforge)",
+            "On WoW Forever, spacing for the native aura rows is controlled by the Forever Aura Icon Spacing slider on the Forever & SoD tab."
+        ), "class utility icon spacing forever native", true)
+    else
+        addRow("cooldowns", CreateDashboardSliderCard(
+            content, "Class Utility Icon Spacing (px)", 0, 16, 1,
+            function() return GetDBVal("utilityIconSpacing") or 3 end,
+            function(v) SetDBVal("utilityIconSpacing", v); if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true, nil) end end
+        , nil, nil, "utilityIconSpacing"), "class utility icon spacing gap", true)
+    end
+
+    if pClass == "HUNTER" then
+        addRow("cooldowns", CreatePillToggleCard(
+            content, "Hunter Trap Icons (All 4 Traps)", "Immolation, Explosive, Freezing & Frost trap icons in the Class Utility HUD with cooldown sweeps and placed-duration bars.",
+            function() return GetDBVal("showTrapUtilityIcons") ~= false end,
+            function(v) SetDBVal("showTrapUtilityIcons", v); if ns.UpdateHunterTrapIcons then ns.UpdateHunterTrapIcons(true) end end
+        ), "hunter trap icons utility placed duration vertical immolation explosive freezing frost", true)
+    end
+
+    do
+        ---@type table<number, { spellId: number, name: string?, label: string? }>?
+        local classSpells = ns.CLASS_UTILITY_SPELLS and ns.CLASS_UTILITY_SPELLS[pClass]
+        if ns.isForever == true then
+            addRow("cooldowns", CreateNoticeBox(
+                content,
+                SST_THEME.accentLime,
+                "Class Utility Spells (WoW Forever)",
+                "On WoW Forever the Class Utility row uses the native AuraContainer (drag it via Lock Class Utility HUD above). Use the Forever & SoD tab to toggle native aura rows."
+            ), "utility icon forever native per spell")
+        elseif type(classSpells) == "table" then
+            for _, entry in ipairs(classSpells) do
+                ---@cast entry { spellId: number, name: string?, label: string? }
+                local spellId = entry.spellId
+                local spellLabel = entry.name or entry.label or tostring(spellId)
+                local entryRef = entry
+                addRow("cooldowns", CreateAbilityToggleCard(
+                    content,
+                    "Show Utility Icon: " .. spellLabel,
+                    "Show this spell's icon on the Class Utility HUD.",
+                    function()
+                        local hidden = GetDBVal("utilityIconsHidden")
+                        return not (type(hidden) == "table" and hidden[spellId] == true)
+                    end,
+                    function(v)
+                        local db = EnsureDB()
+                        db.utilityIconsHidden = db.utilityIconsHidden or {}
+                        if v then
+                            db.utilityIconsHidden[spellId] = nil
+                        else
+                            db.utilityIconsHidden[spellId] = true
+                        end
+                        if ns.UpdateUtilityIcons then ns.UpdateUtilityIcons(0, true) end
+                    end,
+                    "Show " .. spellLabel .. " on the Class Utility HUD.",
+                    function()
+                        return ResolveDashboardSlotIcon(entryRef)
+                    end
+                ), "utility icon show " .. spellLabel:lower() .. " per spell", true)
+            end
+        end
+    end
 end
 
 ---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
@@ -4163,6 +4230,7 @@ local function BuildResetTab(addRow, content)
     local hero = CreateOptionalBackdropFrame("Frame", nil, content)
     hero:SetHeight(148)
     hero.layoutHeight = 148
+    hero.isFullWidth = true
     PaintFlatBox(hero, SST_THEME.bgHeader, SST_THEME.borderBronze)
 
     local logo = hero:CreateTexture(nil, "ARTWORK")
@@ -4436,7 +4504,7 @@ local TAB_DEFS = {
     { id = "visuals",     label = "Textures & Spark",  dividerAfter = false },
     { id = "colors",      label = "Colors & Seals",    dividerAfter = false },
     { id = "class",       label = "Class Modules",     dividerAfter = false },
-    { id = "cooldowns",   label = "Class Cooldowns",   dividerAfter = false },
+    { id = "cooldowns",   label = "HUD & Cooldowns",   dividerAfter = false },
     { id = "forever",     label = "Forever & SoD",     dividerAfter = true  },
     { id = "diagnostics", label = "Diagnostics",       dividerAfter = false },
     { id = "reset",       label = "Reset & Info",      dividerAfter = false },
@@ -4511,6 +4579,7 @@ local function BuildConfigPanel()
     -- Preview button anchors to the class icon when present (otherwise
     -- to the close button) so the two never overlap.
     local headerClassTex = GetClassIconTexture(GetPlayerClassToken())
+    ---@type Region
     local headerRightAnchor = closeBtn
     if headerClassTex ~= nil then
         local classIcon = header:CreateTexture(nil, "ARTWORK")
@@ -4686,7 +4755,7 @@ local function BuildConfigPanel()
 
         -- Update sidebar match counts & active styling
         local quickTabButtons = panel.quickTabButtons
-        ---@cast quickTabButtons { tabId: string }[]
+        ---@cast quickTabButtons { tabId: string, matchCount?: integer, matchBadge?: FontString, refresh?: fun() }[]
         for _, tbtn in ipairs(quickTabButtons) do
             local tid = tbtn.tabId
             local matches = 0
@@ -4731,6 +4800,12 @@ local function BuildConfigPanel()
 
         local yCursor = -CONTENT_PADDING_TOP
         local shownCount = 0
+        local contentW = math.max(content:GetWidth() or (DASHBOARD_WIDTH - SIDEBAR_WIDTH - CONTENT_PADDING_X * 2 - SCROLLBAR_GUTTER), 300)
+        local COL_GAP = 10
+        local colW = math.floor((contentW - COL_GAP) / 2)
+        local colIdx = 0
+        local rowTopY = yCursor
+        local rowMaxH = 0
         for _, r in ipairs(allRows) do
             local visible = (r._tabId == activeTab)
             if hasQuery then
@@ -4741,16 +4816,45 @@ local function BuildConfigPanel()
             end
 
             if visible then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, yCursor)
-                r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, yCursor)
-                r:Show()
                 local rh = r.layoutHeight or (r.GetHeight and r:GetHeight()) or 40
-                yCursor = yCursor - rh - (r.isHeader and SECTION_GAP or ROW_GAP)
+                if r.isFullWidth or r.isHeader then
+                    if colIdx == 1 then
+                        yCursor = rowTopY - rowMaxH - ROW_GAP
+                        colIdx = 0
+                        rowMaxH = 0
+                    end
+                    r:ClearAllPoints()
+                    r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, yCursor)
+                    r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, yCursor)
+                    r:Show()
+                    yCursor = yCursor - rh - (r.isHeader and SECTION_GAP or ROW_GAP)
+                else
+                    if colIdx == 0 then
+                        rowTopY = yCursor
+                        rowMaxH = rh
+                        r:ClearAllPoints()
+                        r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, rowTopY)
+                        r:SetWidth(colW)
+                        r:Show()
+                        colIdx = 1
+                    else
+                        rowMaxH = math.max(rowMaxH, rh)
+                        r:ClearAllPoints()
+                        r:SetPoint("TOPLEFT", content, "TOPLEFT", colW + COL_GAP, rowTopY)
+                        r:SetWidth(colW)
+                        r:Show()
+                        yCursor = rowTopY - rowMaxH - ROW_GAP
+                        colIdx = 0
+                        rowMaxH = 0
+                    end
+                end
                 shownCount = shownCount + 1
             else
                 r:Hide()
             end
+        end
+        if colIdx == 1 then
+            yCursor = rowTopY - rowMaxH - ROW_GAP
         end
 
         if hasQuery and shownCount == 0 then
