@@ -8692,11 +8692,34 @@ local function RegisterSSTTests()
         AreEqual(ns.DB_DEFAULTS.cooldownHudUtilityMaxPerRow, 6, "Cooldown HUD defaults to 6 icons per row")
         AreEqual(ns.DB_DEFAULTS.barBackgroundAlpha, 0.85, "Bar background alpha defaults to 0.85")
         AreEqual(ns.DB_CURRENT_VERSION, 77, "DB_CURRENT_VERSION is 77")
-        local custom = { version = 76, cooldownHudUtilityMaxPerRow = 10, barBackgroundAlpha = 0.6 }
+
+        local freshUpgrade = { version = 76 }
+        ns.MigrateDB(freshUpgrade)
+        AreEqual(freshUpgrade.version, 77, "Minimal v76 table migrates to v77")
+        AreEqual(freshUpgrade.cooldownHudMaxPerRow, 6, "Migration v77 seeds cooldownHudMaxPerRow = 6 when unset")
+        AreEqual(freshUpgrade.cooldownHudUtilityMaxPerRow, 6, "Migration v77 seeds cooldownHudUtilityMaxPerRow = 6 when unset")
+        AreEqual(freshUpgrade.barBackgroundAlpha, 0.85, "Migration v77 seeds barBackgroundAlpha = 0.85 when unset")
+        AreEqual(freshUpgrade.barBackgroundColor and freshUpgrade.barBackgroundColor.a, 0.85, "Migration v77 seeds barBackgroundColor.a = 0.85 when unset")
+
+        local custom = {
+            version = 76,
+            cooldownHudMaxPerRow = 8,
+            cooldownHudUtilityMaxPerRow = 10,
+            barBackgroundAlpha = 0.6,
+            barBackgroundColor = { r = 0.1, g = 0.1, b = 0.1, a = 0.6 },
+        }
         ns.MigrateDB(custom)
         AreEqual(custom.version, 77, "Migrated to v77")
+        AreEqual(custom.cooldownHudMaxPerRow, 8, "Migration v77 preserves user main max per row")
         AreEqual(custom.cooldownHudUtilityMaxPerRow, 10, "Migration v77 preserves user utility max per row")
         AreEqual(custom.barBackgroundAlpha, 0.6, "Migration v77 preserves user bar background alpha")
+        AreEqual(custom.barBackgroundColor.a, 0.6, "Migration v77 preserves user bar background color alpha")
+
+        ns.MigrateDB(custom)
+        AreEqual(custom.version, 77, "Migration v77 is idempotent")
+        AreEqual(custom.cooldownHudMaxPerRow, 8, "Idempotent pass preserves main max per row")
+        AreEqual(custom.cooldownHudUtilityMaxPerRow, 10, "Idempotent pass preserves utility max per row")
+        AreEqual(custom.barBackgroundAlpha, 0.6, "Idempotent pass preserves bar background alpha")
     end
 
     function V047:HunterFourTrapsAndForeverSingleActive()

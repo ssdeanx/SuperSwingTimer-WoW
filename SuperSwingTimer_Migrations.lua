@@ -1529,11 +1529,24 @@ local function MigrateDB(targetDb)
             version = 77,
             ---@param db SSTSavedDB
             apply = function(db)
+                -- v0.4.7: seed-if-unset only (never rewrite existing player values).
+                if db.cooldownHudMaxPerRow == nil then
+                    db.cooldownHudMaxPerRow = (ns.DB_DEFAULTS and ns.DB_DEFAULTS.cooldownHudMaxPerRow) or 6
+                end
                 if db.cooldownHudUtilityMaxPerRow == nil then
-                    db.cooldownHudUtilityMaxPerRow = 6
+                    db.cooldownHudUtilityMaxPerRow = (ns.DB_DEFAULTS and ns.DB_DEFAULTS.cooldownHudUtilityMaxPerRow) or 6
                 end
                 if db.barBackgroundAlpha == nil then
                     db.barBackgroundAlpha = (ns.DB_DEFAULTS and ns.DB_DEFAULTS.barBackgroundAlpha) or 0.85
+                end
+                if db.barBackgroundColor == nil and ns.DB_DEFAULTS and ns.DB_DEFAULTS.barBackgroundColor then
+                    local defBg = ns.DB_DEFAULTS.barBackgroundColor
+                    db.barBackgroundColor = {
+                        r = defBg.r,
+                        g = defBg.g,
+                        b = defBg.b,
+                        a = db.barBackgroundAlpha ~= nil and db.barBackgroundAlpha or defBg.a,
+                    }
                 end
             end
         }
