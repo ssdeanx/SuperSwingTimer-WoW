@@ -1152,7 +1152,7 @@ function ns.FireSwingLanding(slot, succeeded)
     elseif ns.OnMeleeSwing then
         ns.OnMeleeSwing(slot)
     end
-    if succeeded ~= false and ns.TriggerSwingLandingFlash then
+    if succeeded == true and ns.TriggerSwingLandingFlash then
         ns.TriggerSwingLandingFlash(slot)
     end
 end
@@ -2016,7 +2016,8 @@ function ns.HandleUnitCombat(unitTarget, combatEvent, _flagText, schoolMask)
         end
     end
     if bestSlot then
-        ns.FireSwingLanding(bestSlot)
+        local hitSucceeded = (tag == "WOUND" or tag == "BLOCK" or tag == "ABSORB")
+        ns.FireSwingLanding(bestSlot, hitSucceeded)
     end
 end
 

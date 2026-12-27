@@ -11238,22 +11238,40 @@ local function SetupHunter()
         if type(db) ~= "table" then return end
         local saved = db.hunterArmedTrapsSaved
         db.hunterArmedTrapsSaved = nil
-        if isReloadingUi ~= true or type(saved) ~= "table" then return end
+        if isReloadingUi ~= true or type(saved) ~= "table" or not ns.ArmHunterTrap then return end
         local now = GetCurrentTime()
+        ---@type { slot: string, spellId: number, startTime: number }[]
+        local validEntries = {}
         for i = 1, #saved do
             local one = saved[i]
             if type(one) == "table"
                 and (one.slot == "immolation" or one.slot == "explosive" or one.slot == "freezing" or one.slot == "frost" or one.slot == "fire")
-                and type(one.spellId) == "number" and type(one.startTime) == "number"
-                and ns.ArmHunterTrap then
-                -- Re-arming re-derives duration from the spell description
-                -- (same value it had), preserving the original start.
+                and type(one.spellId) == "number" and type(one.startTime) == "number" then
                 local restoredSlot = NormalizeTrapSlotAlias(one.slot, one.spellId) or one.slot
-                ns.ArmHunterTrap(restoredSlot, one.spellId, one.startTime)
-                local entry = ns.hunterArmedTraps[restoredSlot]
-                if entry ~= nil and entry.expiresAt ~= nil and entry.expiresAt <= now then
-                    ns.ClearHunterArmedTrap(restoredSlot)
+                local placedDuration = ns.GetTrapPlacedDuration(one.spellId)
+                    or HUNTER_TRAP_PLACED_DURATIONS[restoredSlot] or HUNTER_TRAP_ARMED_DURATION
+                if (one.startTime + placedDuration) > now then
+                    validEntries[#validEntries + 1] = {
+                        slot = restoredSlot,
+                        spellId = one.spellId,
+                        startTime = one.startTime,
+                    }
                 end
+            end
+        end
+        if #validEntries == 0 then return end
+        if ns.isForever == true then
+            local newest = validEntries[1]
+            for i = 2, #validEntries do
+                if validEntries[i].startTime >= newest.startTime then
+                    newest = validEntries[i]
+                end
+            end
+            ns.ArmHunterTrap(newest.slot, newest.spellId, newest.startTime)
+        else
+            for i = 1, #validEntries do
+                local entry = validEntries[i]
+                ns.ArmHunterTrap(entry.slot, entry.spellId, entry.startTime)
             end
         end
     end

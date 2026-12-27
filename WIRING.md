@@ -185,7 +185,7 @@ Every event is registered in `SuperSwingTimer.lua` and dispatched to handler fun
 4. UpdateMeleeBar("mh") → MH bar (queue tints, cue slice, seal zone)
 5. UpdateMeleeBar("oh") → OH bar
 6. UpdateGcdTicker(elapsed) → GCD indicator
-7. UpdateSwingFlash(elapsed) + RenderSwingFlash() (hit-only `FireSwingLanding(slot, succeeded)`)
+7. UpdateSwingFlash(elapsed) + RenderSwingFlash() (hit-only: `FireSwingLanding(slot, succeeded == true)` across CLEU & native `HandleUnitCombat`; timer-only fallbacks never flash)
 8. ns.UpdateWarriorQueueTint / UpdateDruidQueueTint / UpdateHunterQueueTint
 9. ns.UpdateHunterRangeHelperVisual / UpdateHunterRapidFire
 10. UpdateRogueAdrenalineRush / UpdateShamanWindfuryIcd

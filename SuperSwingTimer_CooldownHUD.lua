@@ -1444,13 +1444,17 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         end
     end
 
+    local utilPerRow = math_max(1, math_floor(tonumber(GetDB().cooldownHudUtilityMaxPerRow) or 6))
+
     -- Match-bar-width (SwedgeTimer hud_match_bar_width parity): size the icons
     -- so the fullest row exactly spans the anchor bar as drawn. Fractional
     -- sizes are kept here (not integer-snapped) so the row ends flush with the
     -- bar instead of leaving up to `count` px of slack. Off by default.
     do
         local layoutDb = GetDB()
-        local fullestCols = math_min(math_max(#mainButtons, utilityButtons and #utilityButtons or 0), perRow)
+        local mainCols = math_min(#mainButtons, perRow)
+        local utilCols = utilityButtons and math_min(#utilityButtons, utilPerRow) or 0
+        local fullestCols = math_max(mainCols, utilCols)
         if layoutDb and layoutDb.cooldownHudMatchBarWidth == true and fullestCols > 0 then
             local anchor = ResolveAnchorTarget()
             local barW = anchor and anchor.GetWidth and ns.SafeNumber(anchor:GetWidth()) or nil
@@ -1472,7 +1476,6 @@ local function LayoutVisibleButtons(buttons, iconSize, spacing, maxPerRow, force
         return
     end
 
-    local utilPerRow = math_max(1, math_floor(tonumber(GetDB().cooldownHudUtilityMaxPerRow) or 6))
     ---@param list SSTCooldownHUDButton[]
     ---@param cols number?
     local function groupMetrics(list, cols)

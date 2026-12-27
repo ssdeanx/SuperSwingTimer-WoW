@@ -3571,7 +3571,7 @@ local function RegisterSSTTests()
 
         ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.01)
         AreEqual(meleeCalls, 1, 'the landing callback runs when the swing lands')
-        AreEqual(flashCalls, 1, 'the landing flash runs when the swing lands')
+        AreEqual(flashCalls, 0, 'timer-only fallback does not flash without hit confirmation')
 
         ns.UpdatePendingSwingLandings((expectedAt or 0) + 0.5)
         AreEqual(meleeCalls, 1, 'the landing callbacks must fire exactly once per swing')
@@ -8647,8 +8647,21 @@ local function RegisterSSTTests()
         AreEqual(#calls, 0, "miss does not trigger swing flash")
         ns.timers.mh.landingPending = true
         ns.timers.mh.landingFired = false
-        ns.FireSwingLanding("mh", true)
-        AreEqual(#calls, 1, "hit triggers swing flash")
+        ns.FireSwingLanding("mh")
+        AreEqual(#calls, 0, "unconfirmed timer completion does not trigger swing flash")
+
+        SetMockTime(1000)
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = 1000
+        ns.HandleUnitCombat("target", "MISS", nil, 1)
+        AreEqual(#calls, 0, "native HandleUnitCombat MISS does not trigger swing flash")
+
+        ns.timers.mh.landingPending = true
+        ns.timers.mh.landingFired = false
+        ns.timers.mh.landingExpectedAt = 1000
+        ns.HandleUnitCombat("target", "WOUND", nil, 1)
+        AreEqual(#calls, 1, "native HandleUnitCombat WOUND triggers swing flash")
         AreEqual(calls[1], "mh", "hit flashes mh slot")
         ns.TriggerSwingLandingFlash = origTrigger
     end
@@ -8709,6 +8722,25 @@ local function RegisterSSTTests()
         ns.ArmHunterTrap("freezing", 1499, 1005)
         IsTrue(ns.hunterArmedTraps.immolation == nil, "Forever replaces prior trap when arming a new trap")
         IsTrue(ns.hunterArmedTraps.freezing ~= nil, "Forever keeps latest armed trap")
+
+        ns.ClearHunterArmedTrap()
+        SetMockTime(1015)
+        SuperSwingTimerDB.hunterArmedTrapsSaved = {
+            { slot = "fire", spellId = 13795, startTime = 1000 },
+            { slot = "frost", spellId = 1499, startTime = 950 },
+        }
+        ns.RestoreHunterArmedTraps(true)
+        IsTrue(ns.hunterArmedTraps.immolation ~= nil, "RestoreHunterArmedTraps keeps valid fire trap")
+        IsTrue(ns.hunterArmedTraps.freezing == nil, "RestoreHunterArmedTraps rejects expired frost trap")
+
+        ns.ClearHunterArmedTrap()
+        SuperSwingTimerDB.hunterArmedTrapsSaved = {
+            { slot = "freezing", spellId = 1499, startTime = 1010 },
+            { slot = "immolation", spellId = 13795, startTime = 1000 },
+        }
+        ns.RestoreHunterArmedTraps(true)
+        IsTrue(ns.hunterArmedTraps.freezing ~= nil, "RestoreHunterArmedTraps on Forever picks newest valid trap regardless of order")
+        IsTrue(ns.hunterArmedTraps.immolation == nil, "RestoreHunterArmedTraps on Forever does not let older trap overwrite newer one")
 
         ns.ClearHunterArmedTrap()
         ns.isForever = prevForever
