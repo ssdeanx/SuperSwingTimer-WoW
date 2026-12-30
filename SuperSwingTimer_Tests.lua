@@ -8807,14 +8807,27 @@ local function RegisterSSTTests()
         local usableIds = {}
         local overlayIds = {}
         _G.IsPlayerSpell = function(id) return id == 19306 or id == 1495 or id == 7384 or id == 6572 or id == 14251 end
+        local nilTexIds = {}
         _G.C_Spell = {
             IsSpellUsable = function(id) return usableIds[id] == true, false end,
-            GetSpellTexture = function(id) return 100000 + (id or 0) end,
+            GetSpellTexture = function(id)
+                if nilTexIds[id] then return nil end
+                return 100000 + (id or 0)
+            end,
             GetSpellCooldown = function() return { startTime = 0, duration = 0 } end,
         }
         _G.C_SpellActivationOverlay = {
             IsSpellOverlayed = function(id) return overlayIds[id] == true end,
         }
+
+        local function countShownReactiveIcons()
+            local shown = 0
+            local pool = ns.foreverAura.reactiveIcons or {}
+            for i = 1, #pool do
+                if pool[i]:IsShown() then shown = shown + 1 end
+            end
+            return shown
+        end
 
         -- Hunter: Counterattack via IsSpellUsable + Mongoose Bite via overlay
         ns.playerClass = "HUNTER"
@@ -8823,6 +8836,12 @@ local function RegisterSSTTests()
         ns.UpdateForeverReactiveProcs()
         Exists(ns.foreverAura.reactiveContainer, "Forever reactive container created")
         IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Hunter Counterattack + Mongoose Bite shown on Forever")
+        AreEqual(countShownReactiveIcons(), 2, "Hunter renders both Counterattack and Mongoose Bite icons")
+        local hIcons = ns.foreverAura.reactiveIcons
+        AreEqual(hIcons[1]._lastSpellId, 19306, "Hunter slot 1 is Counterattack")
+        AreEqual(hIcons[1]._lastTex, 119306, "Hunter slot 1 texture is Counterattack")
+        AreEqual(hIcons[2]._lastSpellId, 1495, "Hunter slot 2 is Mongoose Bite")
+        AreEqual(hIcons[2]._lastTex, 101495, "Hunter slot 2 texture is Mongoose Bite")
         if ns.foreverAura.buffContainer and ns.foreverAura.reactiveContainer.GetPoint then
             local pt, relTo, relPt = ns.foreverAura.reactiveContainer:GetPoint(1)
             AreEqual(pt, "BOTTOMLEFT", "Reactive procs anchor inline on the Buffs/Procs row")
@@ -8835,12 +8854,26 @@ local function RegisterSSTTests()
         overlayIds = {}
         ns.UpdateForeverReactiveProcs()
         IsFalse(ns.foreverAura.reactiveContainer:IsShown(), "Reactive container hides when no procs are active")
+        AreEqual(countShownReactiveIcons(), 0, "All reactive slots hide when cleared")
 
         -- Warrior: Overpower + Revenge via IsSpellUsable
         ns.playerClass = "WARRIOR"
         usableIds = { [7384] = true, [6572] = true }
         ns.UpdateForeverReactiveProcs()
         IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Warrior Overpower + Revenge shown on Forever")
+        AreEqual(countShownReactiveIcons(), 2, "Warrior renders both Overpower and Revenge icons")
+        local wIcons = ns.foreverAura.reactiveIcons
+        AreEqual(wIcons[1]._lastSpellId, 7384, "Warrior slot 1 is Overpower")
+        AreEqual(wIcons[1]._lastTex, 107384, "Warrior slot 1 texture is Overpower")
+        AreEqual(wIcons[2]._lastSpellId, 6572, "Warrior slot 2 is Revenge")
+        AreEqual(wIcons[2]._lastTex, 106572, "Warrior slot 2 texture is Revenge")
+
+        -- Changing slot spell when new spell texture is nil must clear stale texture to fallback
+        nilTexIds = { [6572] = true }
+        ns.UpdateForeverReactiveProcs()
+        AreEqual(wIcons[2]._lastTex, "Interface\\Icons\\INV_Misc_QuestionMark",
+            "Pooled reactive slot clears prior texture when new texture resolves nil")
+        nilTexIds = {}
 
         -- Rogue: Riposte via SPELL_ACTIVATION_OVERLAY_GLOW_SHOW / HIDE event
         ns.playerClass = "ROGUE"
@@ -8848,6 +8881,19 @@ local function RegisterSSTTests()
         ns.OnSpellActivationOverlayEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 14251)
         ns.UpdateForeverReactiveProcs()
         IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Rogue Riposte shown via overlay event")
+        AreEqual(countShownReactiveIcons(), 1, "Rogue renders 1 reactive icon for Riposte")
+        AreEqual(ns.foreverAura.reactiveIcons[1]._lastSpellId, 14251, "Rogue slot 1 is Riposte")
+        AreEqual(ns.foreverAura.reactiveIcons[1]._lastTex, 114251, "Rogue slot 1 texture is Riposte")
+
+        -- Handover: when auras are readable (not secret), legacy renderer owns the row
+        _G.C_Secrets = { ShouldAurasBeSecret = function() return false end }
+        SetMockTime(GetMockTime() + 0.2)
+        ns.UpdateForeverReactiveProcs()
+        IsFalse(ns.foreverAura.reactiveContainer:IsShown(),
+            "Forever reactive row stands down when aura data is readable")
+        _G.C_Secrets = { ShouldAurasBeSecret = function() return true end }
+        SetMockTime(GetMockTime() + 0.2)
+
         ns.OnSpellActivationOverlayEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 14251)
         ns.UpdateForeverReactiveProcs()
         IsFalse(ns.foreverAura.reactiveContainer:IsShown(), "Rogue Riposte hides on overlay hide event")
@@ -8924,6 +8970,28 @@ local function RegisterSSTTests()
         AreEqual(eraByKey.shatter_curse, nil, "Classic Era excludes Forever Shatter Curse")
         AreEqual(eraByKey.strider_kick, nil, "Classic Era excludes Forever Strider Kick")
         AreEqual(eraByKey.summon_hawk, nil, "Classic Era excludes Forever Summon Hawk")
+
+        -- Plain Classic Era excludes SoD-enabled tbcPlus spells; SoD allows them
+        local function catalogKeysFor(cls)
+            local map = {}
+            for _, item in ipairs(ns.GetCooldownHUDCatalogForClass(cls)) do
+                map[item.key] = true
+            end
+            return map
+        end
+        ns.isSoD = false
+        IsFalse(catalogKeysFor("WARRIOR").victory_rush == true, "Plain Era excludes SoD/TBC Victory Rush")
+        IsFalse(catalogKeysFor("SHAMAN").shamanistic_rage == true, "Plain Era excludes SoD/TBC Shamanistic Rage")
+        IsFalse(catalogKeysFor("ROGUE").shadowstep == true, "Plain Era excludes SoD/TBC Shadowstep")
+        IsFalse(catalogKeysFor("DRUID").mangle_bear == true, "Plain Era excludes SoD/TBC Mangle (Bear)")
+        IsFalse(catalogKeysFor("PRIEST").shadow_word_death == true, "Plain Era excludes SoD/TBC Shadow Word: Death")
+
+        ns.isSoD = true
+        IsTrue(catalogKeysFor("WARRIOR").victory_rush == true, "SoD includes Victory Rush")
+        IsTrue(catalogKeysFor("SHAMAN").shamanistic_rage == true, "SoD includes Shamanistic Rage")
+        IsTrue(catalogKeysFor("ROGUE").shadowstep == true, "SoD includes Shadowstep")
+        IsTrue(catalogKeysFor("DRUID").mangle_bear == true, "SoD includes Mangle (Bear)")
+        IsTrue(catalogKeysFor("PRIEST").shadow_word_death == true, "SoD includes Shadow Word: Death")
 
         ns.isForever = prevForever
         ns.isClassicEra = prevClassic

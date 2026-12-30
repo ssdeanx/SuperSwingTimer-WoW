@@ -101,7 +101,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bladestorm",         name = "Bladestorm",           category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 46924 } },
         { key = "raging_blow",        name = "Raging Blow",          category = "offensive", sodOnly = true, excludeForever = true, spellIDs = { 402911 } },
         { key = "quick_strike",       name = "Quick Strike",         category = "offensive", sodOnly = true, excludeForever = true, spellIDs = { 429765 } },
-        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", tbcPlus = true, spellIDs = { 402927, 34428 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", tbcPlus = true, allowSoD = true, spellIDs = { 402927, 34428 } },
         { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", foreverOnly = true, spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "utility",   spellIDs = { 12292 } },
         { key = "recklessness",       name = "Recklessness",         category = "utility",   spellIDs = { 1719 } },
@@ -154,7 +154,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "chain_lightning",    name = "Chain Lightning",      category = "offensive", spellIDs = { 421, 930, 2860, 10605, 25439, 25442 } },
         { key = "fire_nova",          name = "Fire Nova",            category = "offensive", spellIDs = { 1535, 8498, 8499, 11314, 11315, 25547, 408331, 408341 } },
         { key = "feral_spirit",       name = "Feral Spirit",         category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 51533 } },
-        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "utility",   tbcPlus = true, spellIDs = { 30823, 425336 } },
+        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "utility",   tbcPlus = true, allowSoD = true, spellIDs = { 30823, 425336 } },
         { key = "fire_elemental",     name = "Fire Elemental Totem", category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 2894 } },
         { key = "bloodlust",          name = "Bloodlust / Heroism",  category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 2825, 32182 } },
         { key = "elemental_mastery",  name = "Elemental Mastery",    category = "utility",   spellIDs = { 16166 } },
@@ -205,7 +205,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "preparation",        name = "Preparation",          category = "utility",   spellIDs = { 14185 } },
         { key = "kick",               name = "Kick",                 category = "utility",   spellIDs = { 1766, 1767, 1768, 1769, 38768 } },
         { key = "kidney_shot",        name = "Kidney Shot",          category = "utility",   spellIDs = { 408, 8643 } },
-        { key = "shadowstep",         name = "Shadowstep",           category = "utility",   tbcPlus = true, spellIDs = { 36554, 400016 } },
+        { key = "shadowstep",         name = "Shadowstep",           category = "utility",   tbcPlus = true, allowSoD = true, spellIDs = { 36554, 400016 } },
         { key = "blind",              name = "Blind",                category = "utility",   spellIDs = { 2094 } },
         { key = "gouge",              name = "Gouge",                category = "utility",   spellIDs = { 1776 } },
         { key = "sprint",             name = "Sprint",               category = "defensive", spellIDs = { 2983, 8696, 11305 } },
@@ -217,7 +217,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "tigers_fury",        name = "Tiger's Fury",         category = "offensive", spellIDs = { 5217, 6793, 9845, 9846 } },
         { key = "berserk",            name = "Berserk",              category = "utility",   wotlkOrSoD = true, spellIDs = { 50334, 417141, 106951 } },
         { key = "primal_bite",        name = "Primal Bite",          category = "offensive", spellIDs = { 407995 }, foreverOnly = true },
-        { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", tbcPlus = true, excludeForever = true, spellIDs = { 33878, 33986, 33987, 409805 } },
+        { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", tbcPlus = true, allowSoD = true, excludeForever = true, spellIDs = { 33878, 33986, 33987, 409805 } },
         { key = "enrage_druid",       name = "Enrage",               category = "utility",   spellIDs = { 5229 } },
         { key = "starfall",           name = "Starfall",             category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 48505, 53201 } },
         { key = "force_of_nature",    name = "Force of Nature",      category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 33831 } },
@@ -261,7 +261,7 @@ local CLASS_COOLDOWN_CATALOG = {
     },
     PRIEST = {
         { key = "mind_blast",         name = "Mind Blast",           category = "offensive", spellIDs = { 8092, 8102, 8103, 8104, 8105, 8106, 10945, 10946, 10947, 25372, 25375 } },
-        { key = "shadow_word_death",  name = "Shadow Word: Death",   category = "offensive", tbcPlus = true, excludeForever = true, spellIDs = { 32379, 32996, 401977 } },
+        { key = "shadow_word_death",  name = "Shadow Word: Death",   category = "offensive", tbcPlus = true, allowSoD = true, excludeForever = true, spellIDs = { 32379, 32996, 401977 } },
         { key = "penance",            name = "Penance",              category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 47540, 402174 } },
         { key = "power_infusion",     name = "Power Infusion",       category = "utility",   spellIDs = { 10060 } },
         { key = "shadowfiend",        name = "Shadowfiend",          category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 34433 } },
@@ -320,6 +320,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field foreverOnly boolean?
 ---@field excludeForever boolean?
 ---@field sodOnly boolean?
+---@field allowSoD boolean?
 ---@field tbcPlus boolean?
 ---@field wotlkPlus boolean?
 ---@field wotlkOrSoD boolean?
@@ -603,9 +604,10 @@ local function TryResolveExistingTexture(spellID)
 end
 
 ---@param spellID integer?
+---@param fallbackIcon (string|number)?
 ---@return string|number
-local function ResolveSpellTexture(spellID)
-    return TryResolveExistingTexture(spellID) or DEFAULT_FALLBACK_ICON
+local function ResolveSpellTexture(spellID, fallbackIcon)
+    return TryResolveExistingTexture(spellID) or fallbackIcon or DEFAULT_FALLBACK_ICON
 end
 
 ---@param spellID integer?
@@ -782,7 +784,7 @@ local function IsEntryAllowedForClient(entry, isForever)
         if entry.sodOnly and not isSoD and not (entry.tbcPlus and (isTBC or isTitan)) then
             return false
         end
-        if entry.tbcPlus and not (isTBC or isTitan or isForever or (entry.sodOnly and isSoD)) then
+        if entry.tbcPlus and not (isTBC or isTitan or isForever or ((entry.sodOnly or entry.allowSoD) and isSoD)) then
             return false
         end
         if entry.wotlkPlus and not isTitan then
@@ -2158,7 +2160,7 @@ function ns.RebuildKnownCooldowns()
                 local resolvedName = ResolveSpellName(knownId) or entry.name
                 if not seenNames[resolvedName] then
                     seenNames[resolvedName] = true
-                    local resolvedTex = ResolveSpellTexture(knownId)
+                    local resolvedTex = ResolveSpellTexture(knownId, entry.fallbackIcon)
                     knownEntries[#knownEntries + 1] = {
                         key = entry.key,
                         name = resolvedName,
@@ -2660,7 +2662,7 @@ local function BuildPreviewEntries(db)
                 name = entry.name,
                 spellID = sid,
                 category = entry.category or "offensive",
-                texture = ResolveSpellTexture(sid),
+                texture = ResolveSpellTexture(sid, entry.fallbackIcon),
             }
             seenKeys[entry.key] = true
             if #out >= 4 then break end

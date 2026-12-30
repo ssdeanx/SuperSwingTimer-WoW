@@ -80,6 +80,7 @@ local _, ns = ...
 ---@field debuffContainer SSTForeverAuraContainer?
 ---@field utilityContainer SSTForeverAuraContainer?
 ---@field reactiveContainer Frame?
+---@field reactiveIcons SSTForeverReactiveIcon[]?
 ---@field stanceContainer Frame?
 ---@field stanceSlot Frame?
 ---@field utilityWidth number?
@@ -3285,9 +3286,11 @@ end
 ---@field texture Texture
 ---@field glowEdges Texture[]?
 ---@field _lastTex (string|number)?
+---@field _lastSpellId integer?
 
 ---@type SSTForeverReactiveIcon[]
 local reactiveIconPool = {}
+local REACTIVE_FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 ---@type integer[]
 local activeReactiveSpellIds = {}
 
@@ -3359,9 +3362,12 @@ function ns.UpdateForeverReactiveProcs()
     ---@type SSTForeverAuraState
     local state = ns.foreverAura
     local db = GetDB()
-    local showProcs = GetBuffToggle() and (not db or db.showGlowEffects ~= false or true)
+    local showProcs = GetBuffToggle() and ns.IsAuraDataSecret()
     local reactiveList = ns.REACTIVE_PROC_SPELLS and ns.playerClass and ns.REACTIVE_PROC_SPELLS[ns.playerClass] or nil
     if not showProcs or type(reactiveList) ~= "table" or not ns.IsReactiveProcActive then
+        for i = 1, #reactiveIconPool do
+            reactiveIconPool[i]:Hide()
+        end
         if state.reactiveContainer and state.reactiveContainer.Hide then
             state.reactiveContainer:Hide()
         end
@@ -3379,6 +3385,9 @@ function ns.UpdateForeverReactiveProcs()
     end
 
     if count == 0 then
+        for i = 1, #reactiveIconPool do
+            reactiveIconPool[i]:Hide()
+        end
         if state.reactiveContainer and state.reactiveContainer.Hide then
             state.reactiveContainer:Hide()
         end
@@ -3395,6 +3404,7 @@ function ns.UpdateForeverReactiveProcs()
 
     local container = state.reactiveContainer
     if not container then return end
+    state.reactiveIcons = reactiveIconPool
 
     local iconW = state.buffWidth or 30
     local iconH = state.buffHeight or 25
@@ -3410,10 +3420,11 @@ function ns.UpdateForeverReactiveProcs()
             reactiveIconPool[i] = slot
         end
         local spellId = activeReactiveSpellIds[i]
-        local tex = ResolveReactiveTexture(spellId)
-        if tex and slot._lastTex ~= tex then
-            slot._lastTex = tex
-            slot.texture:SetTexture(tex)
+        local resolvedTex = ResolveReactiveTexture(spellId) or REACTIVE_FALLBACK_ICON
+        if slot._lastSpellId ~= spellId or slot._lastTex ~= resolvedTex then
+            slot._lastSpellId = spellId
+            slot._lastTex = resolvedTex
+            slot.texture:SetTexture(resolvedTex)
         end
         slot:SetSize(iconW, iconH)
         slot:ClearAllPoints()

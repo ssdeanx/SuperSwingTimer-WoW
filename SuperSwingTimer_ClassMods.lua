@@ -5973,7 +5973,7 @@ local function SetupWarrior()
         end
         if (info.spellId == 7384 or info.spellId == 6572) and ns.IsReactiveProcActive then
             if ns.IsReactiveProcActive(info) then
-                return 5, 5, 0
+                return 99999, 99999, 0
             end
         end
         return nil, nil, nil
@@ -9454,7 +9454,7 @@ local function SetupHunter()
         end
         if (info.spellId == 19306 or info.spellId == 1495) and ns.IsReactiveProcActive then
             if ns.IsReactiveProcActive(info) then
-                return 5, 5, 0
+                return 99999, 99999, 0
             end
         end
         return nil, nil, nil
@@ -12974,7 +12974,7 @@ local function SetupRogue()
         end
         if info.spellId == 14251 and ns.IsReactiveProcActive then
             if ns.IsReactiveProcActive(info) then
-                return 5, 5, 0
+                return 99999, 99999, 0
             end
         end
         return nil, nil, nil

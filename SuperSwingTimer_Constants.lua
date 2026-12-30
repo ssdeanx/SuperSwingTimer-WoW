@@ -3716,7 +3716,7 @@ end
 
 --- Return true and the active spell ID when a reactive proc ability is currently
 --- available via SpellActivationOverlay or IsSpellUsable (known-spell gated).
----@param entry SSTReactiveProcEntry|{ spellId: integer?, spellIDs: integer[]? }?
+---@param entry SSTReactiveProcEntry|{ spellId: integer?, spellIDs: integer[]?, altSpellIds: table<integer, boolean>? }?
 ---@return boolean active, integer? activeSpellId
 function ns.IsReactiveProcActive(entry)
     if type(entry) ~= "table" then
@@ -3739,15 +3739,39 @@ function ns.IsReactiveProcActive(entry)
                 end
             end
         end
-    elseif type(entry.spellId) == "number" then
-        local id = entry.spellId --[[@as integer]]
-        if ns.IsSpellOverlayActiveSafe(id) then
-            return true, id
-        end
-        if ns.IsSpellKnownSafe(id) then
-            local usable, insufficientPower = ns.IsSpellUsableSafe(id)
-            if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(id) then
+    else
+        local baseId = entry.spellId
+        if type(baseId) == "number" then
+            local id = baseId --[[@as integer]]
+            if ns.IsSpellOverlayActiveSafe(id) then
                 return true, id
+            end
+        end
+        local alts = entry.altSpellIds
+        if type(alts) == "table" then
+            for altId in pairs(alts) do
+                if type(altId) == "number" and ns.IsSpellOverlayActiveSafe(altId) then
+                    return true, altId
+                end
+            end
+        end
+        if type(baseId) == "number" then
+            local id = baseId --[[@as integer]]
+            if ns.IsSpellKnownSafe(id) then
+                local usable, insufficientPower = ns.IsSpellUsableSafe(id)
+                if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(id) then
+                    return true, id
+                end
+            end
+        end
+        if type(alts) == "table" then
+            for altId in pairs(alts) do
+                if type(altId) == "number" and ns.IsSpellKnownSafe(altId) then
+                    local usable, insufficientPower = ns.IsSpellUsableSafe(altId)
+                    if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(altId) then
+                        return true, altId
+                    end
+                end
             end
         end
     end
