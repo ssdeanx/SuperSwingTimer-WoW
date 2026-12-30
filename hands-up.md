@@ -13,6 +13,22 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-12-30:** re-read against v0.4.8 (on `feat-v0-4-4-class-hud-fixes`).
+HU-007 is still open with no operator verdict. v0.4.8 landed: secret-safe
+Reactive Proc Engine (`C_SpellActivationOverlay` + `C_Spell.IsSpellUsable` /
+`IsUsableSpell`, inline on the Forever Buffs/Procs row for Hunter
+Counterattack/Mongoose Bite, Warrior Overpower/Revenge/Victory Rush, and Rogue
+Riposte), Forever Orc racial **Shatter Curse** (`1299026`, icon `136082`),
+race & client-flavor filtering in `SHARED_RACIAL_CATALOG` /
+`CLASS_COOLDOWN_CATALOG` with Forever `DoesSpellExist` gating, Dashboard HUD
+icon & cached live-refresh fixes, cross-client Cooldown HUD mana/range tinting,
+`ns.SafeNumber` / zero-alloc `ShallowTablesEqual` hot-path optimizations, and
+53 `wowlua_ls` hint + 10 `Lua Diagnostics.` `cast-local-type` cleanups.
+In-place gates: `lua5.1 run_tests.lua` **350/350**, `wowlua_ls check .`
+**0 errors / 8 baseline `unused-function` warnings / 99.7% coverage**,
+`lua-language-server --check . --checklevel=Warning` **0 problems**.
+No new hands-up raised.
+
 **sync 2026-12-27:** re-read against v0.4.7 (uncommitted on top of HEAD
 `e670ce4`, v0.4.4; includes v0.4.6 migration split). HU-007 is still open
 with no operator verdict. v0.4.7 landed: spark sync & combat-end hide,

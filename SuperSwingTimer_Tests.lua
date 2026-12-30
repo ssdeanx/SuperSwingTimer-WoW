@@ -166,7 +166,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.7", 1, true) ~= nil, "TOC Version must be v0.4.7")
+        IsTrue(content:find("## Version: v0.4.8", 1, true) ~= nil, "TOC Version must be v0.4.8")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -8784,6 +8784,208 @@ local function RegisterSSTTests()
             IsTrue(cf:find('3. CLASS UTILITY HUD — LONG BUFFS & UTILITIES', 1, true) ~= nil, "Class Utility HUD section present")
             IsTrue(cf:find('colIdx == 0', 1, true) ~= nil, "ReflowDashboard uses 2-column grid")
         end
+    end
+
+    -- ========================================================
+    -- v0.4.8 Forever Reactive Procs, Catalog Filtering, Icons & Tints
+    -- ========================================================
+    local V048 = WoWUnit("SST-V048")
+
+    function V048:ForeverReactiveProcs_HunterWarriorRogue()
+        local prevForever = ns.isForever
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevClass = ns.playerClass
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevSAO = rawget(_G, "C_SpellActivationOverlay")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevCSecrets = rawget(_G, "C_Secrets")
+
+        ns.isForever = true
+        ns.foreverNativeAuraIcons = true
+        _G.C_Secrets = { ShouldAurasBeSecret = function() return true end }
+
+        local usableIds = {}
+        local overlayIds = {}
+        _G.IsPlayerSpell = function(id) return id == 19306 or id == 1495 or id == 7384 or id == 6572 or id == 14251 end
+        _G.C_Spell = {
+            IsSpellUsable = function(id) return usableIds[id] == true, false end,
+            GetSpellTexture = function(id) return 100000 + (id or 0) end,
+            GetSpellCooldown = function() return { startTime = 0, duration = 0 } end,
+        }
+        _G.C_SpellActivationOverlay = {
+            IsSpellOverlayed = function(id) return overlayIds[id] == true end,
+        }
+
+        -- Hunter: Counterattack via IsSpellUsable + Mongoose Bite via overlay
+        ns.playerClass = "HUNTER"
+        usableIds = { [19306] = true }
+        overlayIds = { [1495] = true }
+        ns.UpdateForeverReactiveProcs()
+        Exists(ns.foreverAura.reactiveContainer, "Forever reactive container created")
+        IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Hunter Counterattack + Mongoose Bite shown on Forever")
+        if ns.foreverAura.buffContainer and ns.foreverAura.reactiveContainer.GetPoint then
+            local pt, relTo, relPt = ns.foreverAura.reactiveContainer:GetPoint(1)
+            AreEqual(pt, "BOTTOMLEFT", "Reactive procs anchor inline on the Buffs/Procs row")
+            AreEqual(relTo, ns.foreverAura.buffContainer, "Reactive procs anchor to buffContainer")
+            AreEqual(relPt, "BOTTOMRIGHT", "Reactive procs sit to the right of buffContainer")
+        end
+
+        -- Clear Hunter procs -> hides container
+        usableIds = {}
+        overlayIds = {}
+        ns.UpdateForeverReactiveProcs()
+        IsFalse(ns.foreverAura.reactiveContainer:IsShown(), "Reactive container hides when no procs are active")
+
+        -- Warrior: Overpower + Revenge via IsSpellUsable
+        ns.playerClass = "WARRIOR"
+        usableIds = { [7384] = true, [6572] = true }
+        ns.UpdateForeverReactiveProcs()
+        IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Warrior Overpower + Revenge shown on Forever")
+
+        -- Rogue: Riposte via SPELL_ACTIVATION_OVERLAY_GLOW_SHOW / HIDE event
+        ns.playerClass = "ROGUE"
+        usableIds = {}
+        ns.OnSpellActivationOverlayEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 14251)
+        ns.UpdateForeverReactiveProcs()
+        IsTrue(ns.foreverAura.reactiveContainer:IsShown(), "Rogue Riposte shown via overlay event")
+        ns.OnSpellActivationOverlayEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 14251)
+        ns.UpdateForeverReactiveProcs()
+        IsFalse(ns.foreverAura.reactiveContainer:IsShown(), "Rogue Riposte hides on overlay hide event")
+
+        ns.isForever = prevForever
+        ns.foreverNativeAuraIcons = prevNative
+        ns.playerClass = prevClass
+        _G.C_Spell = prevCSpell
+        _G.C_SpellActivationOverlay = prevSAO
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.C_Secrets = prevCSecrets
+    end
+
+    function V048:ForeverOrcCatalog_ShatterCurseAndFlavorFiltering()
+        local prevForever = ns.isForever
+        local prevClassic = ns.isClassicEra
+        local prevTBC = ns.isTBC
+        local prevTitan = ns.isTitanforge
+        local prevSoD = ns.isSoD
+        local prevUnitRace = rawget(_G, "UnitRace")
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevGetSpellTexture = rawget(_G, "GetSpellTexture")
+        local prevGetSpellInfo = rawget(_G, "GetSpellInfo")
+
+        ns.isForever = true
+        ns.isClassicEra = false
+        ns.isTBC = false
+        ns.isTitanforge = false
+        ns.isSoD = false
+        _G.UnitRace = function() return "Orc", "Orc" end
+        _G.GetSpellTexture = function(id)
+            if id == 27065 or id == 185358 then return nil end
+            return 130000 + (id or 0)
+        end
+        _G.GetSpellInfo = function(id)
+            if id == 27065 or id == 185358 then return nil end
+            return "Spell" .. tostring(id), nil, 130000 + (id or 0)
+        end
+        _G.C_Spell = {
+            DoesSpellExist = function(id)
+                return id ~= 27065 and id ~= 185358
+            end,
+            GetSpellTexture = function(id)
+                if id == 27065 or id == 185358 then return nil end
+                return 130000 + (id or 0)
+            end,
+        }
+
+        local cat = ns.GetCooldownHUDCatalogForClass("HUNTER")
+        local byKey = {}
+        for _, item in ipairs(cat) do
+            byKey[item.key] = item
+        end
+
+        Exists(byKey.shatter_curse, "Forever Orc catalog includes Shatter Curse")
+        AreEqual(byKey.shatter_curse.fallbackIcon, 136082, "Shatter Curse carries iconID 136082 fallback")
+        Exists(byKey.blood_fury, "Forever Orc catalog includes Blood Fury")
+        AreEqual(byKey.berserking, nil, "Orc catalog excludes Troll Berserking")
+        AreEqual(byKey.arcane_torrent, nil, "Forever Orc catalog excludes Blood Elf Arcane Torrent")
+        AreEqual(byKey.kill_command, nil, "Forever Hunter catalog excludes TBC Kill Command")
+        AreEqual(byKey.chimera_shot, nil, "Forever Hunter catalog excludes WotLK Chimera Shot")
+        AreEqual(byKey.explosive_shot, nil, "Forever Hunter catalog excludes WotLK Explosive Shot")
+        AreEqual(byKey.flanking_strike, nil, "Forever Hunter catalog excludes SoD Flanking Strike")
+        AreEqual(byKey.misdirection, nil, "Forever Hunter catalog excludes TBC Misdirection")
+        IsTrue(byKey.aimed_shot and byKey.aimed_shot.previewSpellId ~= 27065,
+            "Unlearned Aimed Shot preview falls back to existing Forever rank instead of TBC 27065")
+
+        -- Non-Forever Classic Era excludes Forever-only spells & Shatter Curse
+        ns.isForever = false
+        ns.isClassicEra = true
+        local eraCat = ns.GetCooldownHUDCatalogForClass("HUNTER")
+        local eraByKey = {}
+        for _, item in ipairs(eraCat) do eraByKey[item.key] = item end
+        AreEqual(eraByKey.shatter_curse, nil, "Classic Era excludes Forever Shatter Curse")
+        AreEqual(eraByKey.strider_kick, nil, "Classic Era excludes Forever Strider Kick")
+        AreEqual(eraByKey.summon_hawk, nil, "Classic Era excludes Forever Summon Hawk")
+
+        ns.isForever = prevForever
+        ns.isClassicEra = prevClassic
+        ns.isTBC = prevTBC
+        ns.isTitanforge = prevTitan
+        ns.isSoD = prevSoD
+        _G.UnitRace = prevUnitRace
+        _G.C_Spell = prevCSpell
+        _G.GetSpellTexture = prevGetSpellTexture
+        _G.GetSpellInfo = prevGetSpellInfo
+    end
+
+    function V048:CooldownHUD_ManaAndRangeTints()
+        local prevClass = ns.playerClass
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevUnitExists = rawget(_G, "UnitExists")
+        local prevUnitCanAttack = rawget(_G, "UnitCanAttack")
+        local prevShowReady = SuperSwingTimerDB.cooldownHudShowReady
+        local prevManaTint = SuperSwingTimerDB.cooldownHudManaTint
+        local prevRangeTint = SuperSwingTimerDB.cooldownHudRangeTint
+
+        ns.playerClass = "HUNTER"
+        SuperSwingTimerDB.cooldownHudShowReady = true
+        SuperSwingTimerDB.cooldownHudManaTint = true
+        SuperSwingTimerDB.cooldownHudRangeTint = true
+        _G.IsPlayerSpell = function(id) return id == 3044 end
+        _G.UnitExists = function() return true end
+        _G.UnitCanAttack = function() return true end
+
+        local noMana = true
+        local inRange = true
+        _G.C_Spell = {
+            IsSpellUsable = function() return not noMana, noMana end,
+            IsSpellInRange = function() return inRange end,
+            GetSpellCooldown = function() return { startTime = 0, duration = 0 } end,
+            GetSpellTexture = function() return 132218 end,
+        }
+
+        ns.RefreshCooldownHUD()
+        local st = ns.GetCooldownHUDState()
+        IsTrue(st.visibleCount >= 1, "Arcane Shot visible in Cooldown HUD")
+        local btn = st.buttons[1]
+        AreEqual(btn._lastTintB, 1.0, "Insufficient mana tints icon blue")
+        AreEqual(btn._lastTintR, 0.5, "Insufficient mana sets R=0.5")
+
+        noMana = false
+        inRange = false
+        SetMockTime(GetMockTime() + 0.25)
+        ns.UpdateCooldownHUD(true)
+        AreEqual(btn._lastTintR, 1.0, "Out-of-range tints icon red")
+        AreEqual(btn._lastTintB, 0.25, "Out-of-range sets B=0.25")
+
+        ns.playerClass = prevClass
+        _G.C_Spell = prevCSpell
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        _G.UnitExists = prevUnitExists
+        _G.UnitCanAttack = prevUnitCanAttack
+        SuperSwingTimerDB.cooldownHudShowReady = prevShowReady
+        SuperSwingTimerDB.cooldownHudManaTint = prevManaTint
+        SuperSwingTimerDB.cooldownHudRangeTint = prevRangeTint
+        ns.RefreshCooldownHUD()
     end
 
     local nGroups = 0

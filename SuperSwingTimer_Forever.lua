@@ -79,6 +79,7 @@ local _, ns = ...
 ---@field buffContainer SSTForeverAuraContainer?
 ---@field debuffContainer SSTForeverAuraContainer?
 ---@field utilityContainer SSTForeverAuraContainer?
+---@field reactiveContainer Frame?
 ---@field stanceContainer Frame?
 ---@field stanceSlot Frame?
 ---@field utilityWidth number?
@@ -287,8 +288,8 @@ function ns.GetForeverPlayerAura(spellID)
         return nil
     end
     if not ns.CanAccessAllValues(
-        auraData.spellId, auraData.applications, auraData.duration, auraData.expirationTime
-    ) then
+            auraData.spellId, auraData.applications, auraData.duration, auraData.expirationTime
+        ) then
         return nil
     end
     if ns.IsSecretValue(auraData.spellId) or ns.IsSecretValue(auraData.applications)
@@ -494,9 +495,9 @@ ns.FOREVER_STANCE_SPELLS = {
         -- (FOREVER_UTILITY_SPELLS.HUNTER) so they are never double-shown.
     },
     WARRIOR = {
-        2457,  -- Battle Stance
-        71,    -- Defensive Stance
-        2458,  -- Berserker Stance
+        2457, -- Battle Stance
+        71,   -- Defensive Stance
+        2458, -- Berserker Stance
     },
     PALADIN = {
         -- Seal of Command r1-r5
@@ -536,21 +537,21 @@ ns.FOREVER_BUFF_SPELLS = {
     WARRIOR = {
         -- Overpower r1-r4
         7384, 7887, 11584, 11585,
-        2565,  -- Shield Block (Forever: 7 s)
+        2565,                                            -- Shield Block (Forever: 7 s)
         12319, 12320, 12966, 12967, 12968, 12969, 12970, -- Flurry talent + buff aura ranks
-        29131, -- Bloodrage buff aura (triggered by 2687)
-        402913, -- Enraged Regeneration (Forever: new)
-        12292, -- Death Wish (Forever: 30 s)
-        1719,  -- Recklessness (Forever: 15 s)
-        12328, -- Sweeping Strikes
-        20230, -- Retaliation
-        871,   -- Shield Wall (Forever: 12 s)
-        12975, -- Last Stand
-        23920, -- Spell Reflection
-        18499, -- Berserker Rage
-        30033, -- Rampage
-        2687,  -- Bloodrage
-        12317, -- Enrage
+        29131,                                           -- Bloodrage buff aura (triggered by 2687)
+        402913,                                          -- Enraged Regeneration (Forever: new)
+        12292,                                           -- Death Wish (Forever: 30 s)
+        1719,                                            -- Recklessness (Forever: 15 s)
+        12328,                                           -- Sweeping Strikes
+        20230,                                           -- Retaliation
+        871,                                             -- Shield Wall (Forever: 12 s)
+        12975,                                           -- Last Stand
+        23920,                                           -- Spell Reflection
+        18499,                                           -- Berserker Rage
+        30033,                                           -- Rampage
+        2687,                                            -- Bloodrage
+        12317,                                           -- Enrage
         -- Bloodthirst r1-r4 (Forever: new 10 s self buff)
         23881, 23892, 23893, 23894,
         1329555, -- Reckless Swings (Forever: new, 8 s)
@@ -560,15 +561,15 @@ ns.FOREVER_BUFF_SPELLS = {
         402975, 1282733, 1289681, 1289682, 1310318, 1323966, 1323969,
     },
     PALADIN = {
-        31884, 407788, -- Avenging Wrath (Classic + Forever rank)
-        20178, -- Reckoning (proc)
-        20216, -- Divine Favor
-        642, 1020, -- Divine Shield r1-r2
-        10278, 1022, 5599, -- Blessing of Protection r1-r3
+        31884, 407788,                -- Avenging Wrath (Classic + Forever rank)
+        20178,                        -- Reckoning (proc)
+        20216,                        -- Divine Favor
+        642, 1020,                    -- Divine Shield r1-r2
+        10278, 1022, 5599,            -- Blessing of Protection r1-r3
         20925, 20927, 20928, 1239570, -- Holy Shield r1-r4 (r4 new in Forever)
-        498, 5573, -- Divine Protection r1-r2
-        20049, 20050, -- Vengeance talent + rank-1 buff aura
-        1310735, -- Unsealed Wrath (Forever: new, 15 s / 3 stacks)
+        498, 5573,                    -- Divine Protection r1-r2
+        20049, 20050,                 -- Vengeance talent + rank-1 buff aura
+        1310735,                      -- Unsealed Wrath (Forever: new, 15 s / 3 stacks)
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         1044, 20052, 20053, 20054, 20055, 20128, 54149, 425600, 437063, 456544,
@@ -577,33 +578,33 @@ ns.FOREVER_BUFF_SPELLS = {
         1328551,
     },
     SHAMAN = {
-        30823, -- Shamanistic Rage
-        16280, -- Flurry (Classic rank)
-        16256, -- Flurry (Forever talent; buff aura is server-side)
-        29180, -- Elemental Devastation
-        425336, -- Rage of the Farseer (Forever: new, +30% attack speed, 25 s)
-        408505, -- Maelstrom Weapon aura (Instant, 30 s, -20% Lightning Bolt)
-        408498, -- Maelstrom Weapon talent/buff record (passive; harmless if not an aura)
+        30823,   -- Shamanistic Rage
+        16280,   -- Flurry (Classic rank)
+        16256,   -- Flurry (Forever talent; buff aura is server-side)
+        29180,   -- Elemental Devastation
+        425336,  -- Rage of the Farseer (Forever: new, +30% attack speed, 25 s)
+        408505,  -- Maelstrom Weapon aura (Instant, 30 s, -20% Lightning Bolt)
+        408498,  -- Maelstrom Weapon talent/buff record (passive; harmless if not an aura)
         1223031, -- Improved Stormstrike (Forever: 15 s mana-regen buff)
-        16166, -- Elemental Mastery
-        16188, -- Nature's Swiftness
-        16246, -- Clearcasting (Nature's Swiftness chain proc)
+        16166,   -- Elemental Mastery
+        16188,   -- Nature's Swiftness
+        16246,   -- Clearcasting (Nature's Swiftness chain proc)
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         8179, 16177, 16257, 16277, 16278, 16279, 29177, 29178, 29179, 30165,
         408501, 408521, 1238931, 1239242, 1239243,
     },
     DRUID = {
-        16870, -- Clearcasting
-        5217, 6793, 9845, 9846, -- Tiger's Fury r1-r4
-        22842, 22895, 22896, -- Frenzied Regeneration r1-r3
-        22812, -- Barkskin
-        1850, 9821, 9820, -- Dash r1-r3
-        5229,  -- Enrage
-        29166, -- Innervate
+        16870,                             -- Clearcasting
+        5217, 6793, 9845, 9846,            -- Tiger's Fury r1-r4
+        22842, 22895, 22896,               -- Frenzied Regeneration r1-r3
+        22812,                             -- Barkskin
+        1850, 9821, 9820,                  -- Dash r1-r3
+        5229,                              -- Enrage
+        29166,                             -- Innervate
         16689, 16810, 16811, 16812, 16813, -- Nature's Grasp r1-r5
-        408024, -- Survival Instincts (Forever)
-        417141, -- Berserk (Forever rank)
+        408024,                            -- Survival Instincts (Forever)
+        417141,                            -- Berserk (Forever rank)
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         9913, 16886, 17080, 17081, 17116, 17329, 27009, 408120, 408255, 417053,
@@ -626,19 +627,19 @@ ns.FOREVER_BUFF_SPELLS = {
         415320, 415407, 1221416, 1242512, 1242688, 1310532, 1310612, 1310617, 1310726,
     },
     ROGUE = {
-        5171, 6774, -- Slice and Dice r1-r2 (Forever: 9-21 s by CP)
-        13750, -- Adrenaline Rush
-        13877, -- Blade Flurry (Forever: +20% attack speed, 15 s)
-        14177, -- Cold Blood
-        5277,  -- Evasion
+        5171, 6774,        -- Slice and Dice r1-r2 (Forever: 9-21 s by CP)
+        13750,             -- Adrenaline Rush
+        13877,             -- Blade Flurry (Forever: +20% attack speed, 15 s)
+        14177,             -- Cold Blood
+        5277,              -- Evasion
         2983, 8696, 11305, -- Sprint r1-r3
-        1856, 1857, -- Vanish r1-r2
-        14179, -- Premeditation (Classic rank)
-        14183, -- Premeditation (Forever: 20 s)
-        36554, -- Shadowstep
-        31209, -- Cloak of Shadows
-        14278, -- Ghostly Strike (Forever: 7 s)
-        1329328, 1310703, -- Venom ability + triggered buff aura
+        1856, 1857,        -- Vanish r1-r2
+        14179,             -- Premeditation (Classic rank)
+        14183,             -- Premeditation (Forever: 20 s)
+        36554,             -- Shadowstep
+        31209,             -- Cloak of Shadows
+        14278,             -- Ghostly Strike (Forever: 7 s)
+        1329328, 1310703,  -- Venom ability + triggered buff aura
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         5302, 11327, 11329, 14143, 14149, 18461, 26669, 30918, 462707, 1310710,
@@ -672,11 +673,11 @@ ns.FOREVER_DEBUFF_SPELLS = {
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, -- Rupture (Forever r6 = 11275)
-        8647, 8649, 8650, 11197, 11198, 26996,       -- Expose Armor (Forever: 30 s)
-        16511,                                       -- Hemorrhage (Forever: 15 s)
-        1094, 703, 707, 11113, 11114, 11115, 26889,  -- Garrote r1-r7
-        1833,                                        -- Cheap Shot
-        8643,                                        -- Kidney Shot
+        8647, 8649, 8650, 11197, 11198, 26996,              -- Expose Armor (Forever: 30 s)
+        16511,                                              -- Hemorrhage (Forever: 15 s)
+        1094, 703, 707, 11113, 11114, 11115, 26889,         -- Garrote r1-r7
+        1833,                                               -- Cheap Shot
+        8643,                                               -- Kidney Shot
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         408, 1776, 1777, 2070, 2094, 2818, 2819, 3409, 5760, 6770,
@@ -686,11 +687,11 @@ ns.FOREVER_DEBUFF_SPELLS = {
         1329549,
     },
     DRUID = {
-        1079, 9492, 9493, 9752, 9894, 9896, 27008,    -- Rip (Forever: 12 s)
-        1822, 1823, 1824, 9904, 27006,                -- Rake (r4 = 9904; 9907 is Faerie Fire)
-        1328617, 1328616, 414644, 1235826, 1235827,   -- Lacerate (Forever r1-r5, 15 s / 5)
-        770, 778, 9749, 9907,                         -- Faerie Fire (Forever: usable in forms, 40 s)
-        99, 1735, 9490, 9747, 9898,                   -- Demoralizing Roar (Forever: 30 s)
+        1079, 9492, 9493, 9752, 9894, 9896, 27008,  -- Rip (Forever: 12 s)
+        1822, 1823, 1824, 9904, 27006,              -- Rake (r4 = 9904; 9907 is Faerie Fire)
+        1328617, 1328616, 414644, 1235826, 1235827, -- Lacerate (Forever r1-r5, 15 s / 5)
+        770, 778, 9749, 9907,                       -- Faerie Fire (Forever: usable in forms, 40 s)
+        99, 1735, 9490, 9747, 9898,                 -- Demoralizing Roar (Forever: 30 s)
         -- Mangle 33876/33878 and Faerie Fire (Feral) 16857 were removed from
         -- Forever 1.60.1 (Primal Bite 407995 replaces Mangle and has no
         -- debuff); do not add them back.
@@ -702,13 +703,13 @@ ns.FOREVER_DEBUFF_SPELLS = {
         18658, 19675, 24974, 24975, 24976, 24977, 414684, 414687, 414689, 1299332,
     },
     SHAMAN = {
-        8050, 8052, 8053, 10447, 10448, 29228,        -- Flame Shock (Forever: 12 s)
-        17364,                                        -- Stormstrike (Forever: 12 s)
-        8056, 8058, 10472, 10473,                     -- Frost Shock (Forever: 8 s slow)
+        8050, 8052, 8053, 10447, 10448, 29228, -- Flame Shock (Forever: 12 s)
+        17364,                                 -- Stormstrike (Forever: 12 s)
+        8056, 8058, 10472, 10473,              -- Frost Shock (Forever: 8 s slow)
         -- Earth Shock r1-r7 (2 s school lockout; harmless if the client
         -- exposes it as a plain debuff aura).
         8042, 8044, 8045, 8046, 10412, 10413, 10414,
-        3600,                                        -- Earthbind slow aura
+        3600, -- Earthbind slow aura
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         25457, 425339, 1238289,
@@ -738,17 +739,17 @@ ns.FOREVER_DEBUFF_SPELLS = {
         425728, 425729, 425730, 425731, 425732, 425733, 425734, 425735, 425736, 425737,
         -- Wing Clip: Forever ranks 2/3 are 14267/14268.
         2974, 14267, 14268,
-        5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068,         -- Concussion Shot
-        13795, 14302, 14303, 14304, 14305,                            -- Immolation Trap cast r1-r5
-        13797, 14298, 14299, 14300, 14301,                            -- Immolation Trap Effect r1-r5
-        13813, 14316, 14317,                                          -- Explosive Trap cast r1-r3
-        13812, 14314, 14315,                                          -- Explosive Trap Effect r1-r3
-        1499, 14310, 14311, 3355, 14308, 14309,                        -- Freezing Trap
-        13809, 13810,                                                  -- Frost Trap
+        5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068, -- Concussion Shot
+        13795, 14302, 14303, 14304, 14305,                     -- Immolation Trap cast r1-r5
+        13797, 14298, 14299, 14300, 14301,                     -- Immolation Trap Effect r1-r5
+        13813, 14316, 14317,                                   -- Explosive Trap cast r1-r3
+        13812, 14314, 14315,                                   -- Explosive Trap Effect r1-r3
+        1499, 14310, 14311, 3355, 14308, 14309,                -- Freezing Trap
+        13809, 13810,                                          -- Frost Trap
         -- Hunter's Mark: Forever ranks 1-4 are 1130/14323/14324/14325 (120 s).
         1130, 14323, 14324, 14325,
-        1310533,                                                       -- Lacerating Strikes (Forever: 21 s bleed)
-        1265831,                                                       -- Savage Rend (Forever pet bleed, 18 s)
+        1310533, -- Lacerating Strikes (Forever: 21 s bleed)
+        1265831, -- Savage Rend (Forever pet bleed, 18 s)
         -- Full ladder ported from SwedgeTimer aura_icons (Forever-verified);
         -- utility-owned IDs excluded (utility container owns those).
         3034, 3043, 3674, 14275, 14276, 14277, 14279, 14280, 14296, 19185,
@@ -782,7 +783,7 @@ ns.FOREVER_NEW_ABILITY_CANDIDATES = {
         417051,  -- Natural Reaction (passive; no aura, harmless)
     },
     SHAMAN = {
-        408341,  -- Fire Nova
+        408341, -- Fire Nova
     },
     PALADIN = {
         679,     -- Holy Strike
@@ -807,21 +808,21 @@ ns.FOREVER_SHARED_BUFFS = {
     28507, -- Haste Potion
     -- Weapon enchants, trinkets and potion auras (DB2-verified on Forever;
     -- a wrong/absent ID is a harmless no-op in includeSpellIDs).
-    20007, -- Holy Strength (Crusader weapon proc)
-    28093, -- Lightning Speed (Mongoose weapon proc)
-    25891, -- Earthstrike
-    26480, 26481, -- Badge of the Swarmguard
-    28866, -- Kiss of the Spider
-    28777, -- Slayer's Crest
-    29602, 29604, -- Jom Gabbar
-    24352, -- Devilsaur Fury (Devilsaur Eye)
-    24658, 24659, 24662, -- Zandalarian Hero Charm / Medallion
-    24427, -- Diamond Flask
-    21153, -- Bonereaver's Edge
-    24388, -- Brain Hacker / Fury of Forgewright
-    17528, -- Mighty Rage Potion aura
-    6615,  -- Free Action Potion
-    24364, -- Living Action Potion
+    20007,                                                -- Holy Strength (Crusader weapon proc)
+    28093,                                                -- Lightning Speed (Mongoose weapon proc)
+    25891,                                                -- Earthstrike
+    26480, 26481,                                         -- Badge of the Swarmguard
+    28866,                                                -- Kiss of the Spider
+    28777,                                                -- Slayer's Crest
+    29602, 29604,                                         -- Jom Gabbar
+    24352,                                                -- Devilsaur Fury (Devilsaur Eye)
+    24658, 24659, 24662,                                  -- Zandalarian Hero Charm / Medallion
+    24427,                                                -- Diamond Flask
+    21153,                                                -- Bonereaver's Edge
+    24388,                                                -- Brain Hacker / Fury of Forgewright
+    17528,                                                -- Mighty Rage Potion aura
+    6615,                                                 -- Free Action Potion
+    24364,                                                -- Living Action Potion
     1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Potion auras
     1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Potion auras
 }
@@ -830,26 +831,26 @@ ns.FOREVER_SHARED_BUFFS = {
 -- in the capped proc row (180s); they paint in the Class Utility container
 -- (7200s cap) instead. IDs DB2-verified on Forever.
 ns.FOREVER_SHARED_LONG_BUFFS = {
-    17628, -- Flask of Supreme Power
-    17626, -- Flask of the Titans
-    17627, -- Flask of Distilled Wisdom
+    17628,   -- Flask of Supreme Power
+    17626,   -- Flask of the Titans
+    17627,   -- Flask of Distilled Wisdom
     1293741, -- Flask of Natural Aggression
-    17538, -- Elixir of the Mongoose
+    17538,   -- Elixir of the Mongoose
     1250931, -- Elixir of Greater Fortitude
-    11405, -- Greater Strength (Elixir of Greater Strength)
+    11405,   -- Greater Strength (Elixir of Greater Strength)
     1250920, -- Elixir of the Phalanx
-    11348, -- Greater Armor (Elixir of Greater Defense)
-    7844, -- Fire Power (Elixir of Fire Power)
+    11348,   -- Greater Armor (Elixir of Greater Defense)
+    7844,    -- Fire Power (Elixir of Fire Power)
     1250972, -- Elixir of Nature Power
-    11474, -- Shadow Power (Elixir of Shadow Power)
+    11474,   -- Shadow Power (Elixir of Shadow Power)
     1310077, -- Holy Power (Elixir of Holy Power)
     1250985, -- Elixir of Ferocity
-    17539, -- Greater Arcane Elixir
+    17539,   -- Greater Arcane Elixir
     1250948, -- Greater Mageblood Elixir
     1250940, -- Elixir of the Owl
     1250941, -- Elixir of Sages
-    11371, -- Gift of Arthas
-    3223, -- Troll's Blood Elixir
+    11371,   -- Gift of Arthas
+    3223,    -- Troll's Blood Elixir
     1245249, -- ported from SwedgeTimer SHARED_LONG
 }
 
@@ -857,16 +858,16 @@ ns.FOREVER_SHARED_LONG_BUFFS = {
 -- localized name as a fallback). A class list never carries another race's
 -- racial.
 ns.FOREVER_RACIAL_BUFFS = {
-    Orc = { 20572 },        -- Blood Fury
-    Troll = { 26297 },      -- Berserking
-    Draenei = { 28880 },    -- Gift of the Naaru
-    BloodElf = { 28730 },   -- Arcane Torrent
-    Human = { 20600 },      -- Perception
-    Dwarf = { 20594 },      -- Stoneform
-    Gnome = { 20589 },      -- Escape Artist
-    Undead = { 7744 },      -- Will of the Forsaken
-    Scourge = { 7744 },     -- UnitRace file token for Undead
-    NightElf = { 58984 },   -- Shadowmeld
+    Orc = { 20572 },      -- Blood Fury
+    Troll = { 26297 },    -- Berserking
+    Draenei = { 28880 },  -- Gift of the Naaru
+    BloodElf = { 28730 }, -- Arcane Torrent
+    Human = { 20600 },    -- Perception
+    Dwarf = { 20594 },    -- Stoneform
+    Gnome = { 20589 },    -- Escape Artist
+    Undead = { 7744 },    -- Will of the Forsaken
+    Scourge = { 7744 },   -- UnitRace file token for Undead
+    NightElf = { 58984 }, -- Shadowmeld
 }
 
 ---@param list number[]
@@ -1632,6 +1633,7 @@ end
 function ns.GetForeverAuraGlowFailures()
     return glowArtFailures, glowUpdateFailures
 end
+
 ns.GetForeverExpiringGlowCurve = GetForeverExpiringGlowCurve
 ns.FOREVER_GLOW_TEXTURE = FOREVER_GLOW_TEXTURE
 
@@ -1689,10 +1691,10 @@ local function StyleAuraButton(frame, options)
     -- 4-edge outline border, matching the classic icon groups.
     pcall(function()
         local edges = {
-            { "TOPLEFT", -1, 1, "TOPRIGHT", 1, 1, "HEIGHT" },
-            { "BOTTOMLEFT", -1, -1, "BOTTOMRIGHT", 1, -1, "HEIGHT" },
-            { "TOPLEFT", -1, 1, "BOTTOMLEFT", -1, -1, "WIDTH" },
-            { "TOPRIGHT", 1, 1, "BOTTOMRIGHT", 1, -1, "WIDTH" },
+            { "TOPLEFT",    -1, 1,  "TOPRIGHT",    1,  1,  "HEIGHT" },
+            { "BOTTOMLEFT", -1, -1, "BOTTOMRIGHT", 1,  -1, "HEIGHT" },
+            { "TOPLEFT",    -1, 1,  "BOTTOMLEFT",  -1, -1, "WIDTH" },
+            { "TOPRIGHT",   1,  1,  "BOTTOMRIGHT", 1,  -1, "WIDTH" },
         }
         for _, edge in ipairs(edges) do
             local texture = frame:CreateTexture(nil, "OVERLAY", nil, -1)
@@ -2226,10 +2228,10 @@ local function EnsureShapeshiftIcon()
         frame.icon = icon
 
         local edges = {
-            { "TOPLEFT", -1, 1, "TOPRIGHT", 1, 1, "HEIGHT" },
-            { "BOTTOMLEFT", -1, -1, "BOTTOMRIGHT", 1, -1, "HEIGHT" },
-            { "TOPLEFT", -1, 1, "BOTTOMLEFT", -1, -1, "WIDTH" },
-            { "TOPRIGHT", 1, 1, "BOTTOMRIGHT", 1, -1, "WIDTH" },
+            { "TOPLEFT",    -1, 1,  "TOPRIGHT",    1,  1,  "HEIGHT" },
+            { "BOTTOMLEFT", -1, -1, "BOTTOMRIGHT", 1,  -1, "HEIGHT" },
+            { "TOPLEFT",    -1, 1,  "BOTTOMLEFT",  -1, -1, "WIDTH" },
+            { "TOPRIGHT",   1,  1,  "BOTTOMRIGHT", 1,  -1, "WIDTH" },
         }
         frame.edges = {}
         for _, edge in ipairs(edges) do
@@ -2751,6 +2753,22 @@ local function ApplyContainerAnchors()
             state.utilityContainer:SetPoint("CENTER", UIParent, "CENTER", -280 + offX, -50 + offY)
         end)
     end
+    if state.reactiveContainer then
+        if state.buffContainer and buffVisible then
+            local spacing = GetAuraIconSpacing and GetAuraIconSpacing() or 3
+            pcall(function()
+                state.reactiveContainer:ClearAllPoints()
+                state.reactiveContainer:SetPoint("BOTTOMLEFT", state.buffContainer, "BOTTOMRIGHT", spacing, 0)
+            end)
+        else
+            local anchorTarget = debuffPopulated and state.debuffContainer or bar
+            local anchorOffset = debuffPopulated and DEBUFF_TEXT_CLEARANCE or yOffset
+            pcall(function()
+                state.reactiveContainer:ClearAllPoints()
+                state.reactiveContainer:SetPoint("BOTTOM", anchorTarget, "TOP", 0, anchorOffset)
+            end)
+        end
+    end
 
     UpdateLeftStanceIcon(bar)
 
@@ -2934,19 +2952,20 @@ function ns.InitForeverAuraIcons()
 
             if stanceContainer.AddAuraSlot then
                 local stanceMap = ns.BuildAuraSpellIDMap(stanceList)
-                local slotOk, slotFrame = pcall(stanceContainer.AddAuraSlot, stanceContainer, "forever_stance", "HELPFUL", {
-                    candidateFilters = { includeSpellIDs = stanceMap },
-                    initializeFrame = function(frame)
-                        StyleAuraButton(frame, {
-                            size = stanceSize,
-                            isSlot = true,
-                            withBar = false,
-                            withCooldown = false,
-                            withGlow = false,
-                            hideDurationText = true,
-                        })
-                    end,
-                })
+                local slotOk, slotFrame = pcall(stanceContainer.AddAuraSlot, stanceContainer, "forever_stance", "HELPFUL",
+                    {
+                        candidateFilters = { includeSpellIDs = stanceMap },
+                        initializeFrame = function(frame)
+                            StyleAuraButton(frame, {
+                                size = stanceSize,
+                                isSlot = true,
+                                withBar = false,
+                                withCooldown = false,
+                                withGlow = false,
+                                hideDurationText = true,
+                            })
+                        end,
+                    })
                 if slotOk and slotFrame then
                     state.stanceSlot = slotFrame
                 end
@@ -3167,7 +3186,7 @@ function ns.UpdateForeverAuraIcons(elapsed)
     -- a failed pcall must retry next pass instead of looking applied.
     local spacingLayoutOk = true
     if (buffWidth ~= state.buffWidth or buffHeight ~= state.buffHeight or spacingChanged)
-            and state.buffContainer then
+        and state.buffContainer then
         local ok = pcall(function()
             state.buffContainer:SetAuraGroupLayout("forever_buffs", {
                 elementWidth = buffWidth,
@@ -3186,7 +3205,7 @@ function ns.UpdateForeverAuraIcons(elapsed)
         end
     end
     if (debuffWidth ~= state.debuffWidth or debuffHeight ~= state.debuffHeight or spacingChanged)
-            and state.debuffContainer then
+        and state.debuffContainer then
         local ok = pcall(function()
             state.debuffContainer:SetAuraGroupLayout("forever_debuffs", {
                 elementWidth = debuffWidth,
@@ -3243,11 +3262,173 @@ function ns.UpdateForeverAuraIcons(elapsed)
             or buffHeight ~= state.lastBuffHeight
             or debuffSize ~= state.lastDebuffSize
             or debuffPopulated ~= state.lastDebuffPopulated
+            or spacingChanged
             or buffChanged) then
         ApplyContainerAnchors()
     else
         UpdateLeftStanceIcon(anchorBar)
     end
+    if ns.UpdateForeverReactiveProcs then
+        ns.UpdateForeverReactiveProcs()
+    end
+end
+
+-- ============================================================
+-- 6b. Secret-Safe Reactive Proc Row (Counterattack, Mongoose Bite, Overpower, Revenge, Riposte)
+-- ============================================================
+-- Native AuraContainers filter HELPFUL unit auras and never render reactive
+-- parry/dodge abilities. This row uses C_SpellActivationOverlay and
+-- C_Spell.IsSpellUsable (both plain non-secret booleans on Forever) so
+-- reactive procs appear immediately alongside the Forever buff row.
+
+---@class SSTForeverReactiveIcon : Frame
+---@field texture Texture
+---@field glowEdges Texture[]?
+---@field _lastTex (string|number)?
+
+---@type SSTForeverReactiveIcon[]
+local reactiveIconPool = {}
+---@type integer[]
+local activeReactiveSpellIds = {}
+
+---@param spellId integer
+---@return (string|number)?
+local function ResolveReactiveTexture(spellId)
+    ---@type table?
+    local cSpell = rawget(_G, "C_Spell")
+    if type(cSpell) == "table" and type(cSpell.GetSpellTexture) == "function" then
+        ---@type boolean, (string|number)?
+        local ok, tex = pcall(cSpell.GetSpellTexture, spellId)
+        if ok and tex and not (ns.IsSecretValue and ns.IsSecretValue(tex)) then
+            return tex
+        end
+    end
+    if type(GetSpellTexture) == "function" then
+        ---@type boolean, (string|number)?
+        local ok, tex = pcall(GetSpellTexture, spellId)
+        if ok and tex and not (ns.IsSecretValue and ns.IsSecretValue(tex)) then
+            return tex
+        end
+    end
+    return nil
+end
+
+---@param parent Frame
+---@return SSTForeverReactiveIcon
+local function CreateReactiveIcon(parent)
+    ---@type SSTForeverReactiveIcon
+    local icon = CreateFrame("Frame", nil, parent)
+    icon:EnableMouse(false)
+    local tex = icon:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints(icon)
+    tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    icon.texture = tex
+
+    -- Gold 1px reactive rim
+    local function makeEdge()
+        local e = icon:CreateTexture(nil, "OVERLAY", nil, 6)
+        e:SetColorTexture(1.0, 0.82, 0.15, 0.95)
+        if e.SetBlendMode then pcall(e.SetBlendMode, e, "ADD") end
+        return e
+    end
+    local top = makeEdge()
+    top:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
+    top:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 1, 1)
+    top:SetHeight(1.5)
+    local bottom = makeEdge()
+    bottom:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -1, -1)
+    bottom:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
+    bottom:SetHeight(1.5)
+    local left = makeEdge()
+    left:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
+    left:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -1, -1)
+    left:SetWidth(1.5)
+    local right = makeEdge()
+    right:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 1, 1)
+    right:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
+    right:SetWidth(1.5)
+    icon.glowEdges = { top, bottom, left, right }
+    icon:Hide()
+    return icon
+end
+
+function ns.UpdateForeverReactiveProcs()
+    if not ns.isForever or not ns.foreverNativeAuraIcons then
+        return
+    end
+    ---@type SSTForeverAuraState
+    local state = ns.foreverAura
+    local db = GetDB()
+    local showProcs = GetBuffToggle() and (not db or db.showGlowEffects ~= false or true)
+    local reactiveList = ns.REACTIVE_PROC_SPELLS and ns.playerClass and ns.REACTIVE_PROC_SPELLS[ns.playerClass] or nil
+    if not showProcs or type(reactiveList) ~= "table" or not ns.IsReactiveProcActive then
+        if state.reactiveContainer and state.reactiveContainer.Hide then
+            state.reactiveContainer:Hide()
+        end
+        return
+    end
+
+    local count = 0
+    for i = 1, #reactiveList do
+        local entry = reactiveList[i]
+        local active, activeId = ns.IsReactiveProcActive(entry)
+        if active then
+            count = count + 1
+            activeReactiveSpellIds[count] = activeId or entry.spellId
+        end
+    end
+
+    if count == 0 then
+        if state.reactiveContainer and state.reactiveContainer.Hide then
+            state.reactiveContainer:Hide()
+        end
+        return
+    end
+
+    if not state.reactiveContainer then
+        local c = CreateFrame("Frame", "SuperSwingTimerForeverReactiveRow", UIParent)
+        c:SetFrameStrata("MEDIUM")
+        c:EnableMouse(false)
+        state.reactiveContainer = c
+        ApplyContainerAnchors()
+    end
+
+    local container = state.reactiveContainer
+    if not container then return end
+
+    local iconW = state.buffWidth or 30
+    local iconH = state.buffHeight or 25
+    local spacing = GetAuraIconSpacing()
+    local totalW = (count * iconW) + ((count - 1) * spacing)
+    container:SetSize(math.max(1, totalW), math.max(1, iconH))
+    local glowOn = not db or db.showGlowEffects ~= false
+
+    for i = 1, count do
+        local slot = reactiveIconPool[i]
+        if not slot then
+            slot = CreateReactiveIcon(container)
+            reactiveIconPool[i] = slot
+        end
+        local spellId = activeReactiveSpellIds[i]
+        local tex = ResolveReactiveTexture(spellId)
+        if tex and slot._lastTex ~= tex then
+            slot._lastTex = tex
+            slot.texture:SetTexture(tex)
+        end
+        slot:SetSize(iconW, iconH)
+        slot:ClearAllPoints()
+        slot:SetPoint("LEFT", container, "LEFT", (i - 1) * (iconW + spacing), 0)
+        if slot.glowEdges then
+            for j = 1, #slot.glowEdges do
+                if glowOn then slot.glowEdges[j]:Show() else slot.glowEdges[j]:Hide() end
+            end
+        end
+        slot:Show()
+    end
+    for i = count + 1, #reactiveIconPool do
+        reactiveIconPool[i]:Hide()
+    end
+    container:Show()
 end
 
 -- ============================================================
