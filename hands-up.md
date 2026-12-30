@@ -13,6 +13,22 @@ disagreement and the evidence each side holds. the operator rules; the
 verdict is written back and the row moves to resolved. nothing is argued
 to death inside a lane — the trail stays readable.
 
+**sync 2026-12-30 (v0.4.9):** re-read against v0.4.9 (on `feat-v0-4-4-class-hud-fixes`).
+HU-007 is still open with no operator verdict. v0.4.9 landed: synchronized
+`foreverGlowHost` shared `AnimationGroup` (20 Hz + `SetAllPoints` +
+`UNIT_AURA`/`PLAYER_TARGET_CHANGED` instant/next-frame sync + hidden-button
+cleanup), native `AddPandemicRegion` cyan refresh highlight on Forever target
+debuffs, `UIParent`-parented Cheetah/Pack glow fix, `DIALOG`-strata reactive
+proc row with Warrior **Execute** (`5308` + ranks), removed `maxDuration` on
+`forever_utility` so permanent **Aspect of the Beast** (`13161`,
+`1299445–1299447`) & other Aspects render, Hunter **Sniper Shot**
+(`1310687`, `1310785–1310786`), **Skyborne** & all-race Forever racials, and
+cleared all 21 non-`unused-function` `wowlua_ls` type warnings.
+In-place gates: `lua5.1 run_tests.lua` **357/357**, `wowlua_ls check .`
+**0 errors / 8 baseline `unused-function` warnings / 99.7% coverage**,
+`lua-language-server --check . --checklevel=Warning` **0 problems**.
+No new hands-up raised.
+
 **sync 2026-12-30:** re-read against v0.4.8 (on `feat-v0-4-4-class-hud-fixes`).
 HU-007 is still open with no operator verdict. v0.4.8 landed: secret-safe
 Reactive Proc Engine (`C_SpellActivationOverlay` + `C_Spell.IsSpellUsable` /

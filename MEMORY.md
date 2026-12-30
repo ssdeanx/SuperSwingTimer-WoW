@@ -5,7 +5,7 @@
 ## Overview & Addon Identity
 
 - **Name**: SuperSwingTimer
-- **Current Version**: `v0.4.8` (DB schema migration `v77`)
+- **Current Version**: `v0.4.9` (DB schema migration `v77`)
 - **Author**: AcidBomb
 - **Target Clients**: Classic Era / SoD (`11509`), TBC Anniversary (`20506`), Titanforge WotLK (`38002`), and WoW Forever (`16001`).
 - **Core Purpose**: Ultra-accurate melee, ranged, and target swing timers with class-specific power/debuff/4-trap bars, spell-weaving assistance, 3-HUD system (Main rotation HUD, 6-icon Cooldown HUD, movable Class Utility HUD), native Forever aura rows, and Obsidian Studio `860×1080` 2-column class-filtered settings dashboard.
@@ -29,9 +29,9 @@
 | [SuperSwingTimer_Migrations.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Migrations.lua) | SavedVariables migration pipeline (`ns.DB_CURRENT_VERSION = 77`, `ns.MigrateDB`). |
 | [SuperSwingTimer.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer.lua) | Addon lifecycle, calls `ns.MigrateDB()`, event registration and dispatch. |
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |
-| [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/stance rows, 5s curve glow, Cheetah/Pack warning, Maelstrom & Slam rules. |
+| [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/utility/stance rows, synchronized host-driven 5s curve glow, native debuff `AddPandemicRegion` refresh highlight, inline reactive procs (incl. Warrior Execute), `UIParent`-parented Cheetah/Pack warning, Maelstrom & Slam rules, Skyborne & all-race racials. |
 | [SuperSwingTimer_Tests.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Tests.lua) | Headless-suite test cases loaded by `run_tests.lua` (not loaded by production TOC). |
-| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**350 tests**). |
+| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**357 tests**). |
 
 ## Key Architectural Decisions
 
@@ -59,7 +59,7 @@
    - Profiler cross-checks the single-slot `debugprofile` timer against `GetTimePreciseSec`; diverged samples record as skipped. The tamper test advances the mock precise clock with the burn: a slow hook with synchronized clocks records, a hook that resets mid-run skips. Skipped rows are labeled `skipped` / `never sampled` (not `quarantined`), since the counter covers both quarantine and clock-mismatch skips. `D.Record` is re-entrancy-guarded and lazily re-chains the error handler.
 7. **Spark Scaling Convention** (`SuperSwingTimer_UI.lua`):
    - Spark width/height settings are UNSCALED base pixels in the DB (v76); every application site scales via `ns.Scale()` and clamps height to the bar. Stored values never scale.
-8. **Dual-Analyzer Gate** (`wowlua_ls` + `lua-language-server`, updated 2026-12-27):
+8. **Dual-Analyzer Gate** (`wowlua_ls` + `lua-language-server`, updated 2026-12-30):
    - Public and local surfaces annotated (`---@param/@return`, standard multi-return aura/cast contracts, `@class` state/bar/icon/trap tables, `---@secret-guard`).
    - `.wowluarc.json` ignores `run_tests.lua`, `SuperSwingTimer_Tests.lua`, and `types/` so `wowlua_ls check .` runs in-place with **99.7%** coverage, **0 errors**, and **8 baseline `unused-function` warnings**.
    - `.luarc.json` loads `types/wow_luals_meta.lua` via `workspace.library`, ignores `run_tests.lua` + `SuperSwingTimer_Tests.lua`, and keeps `"diagnostics": { "disable": [] }` empty; `lua-language-server --check . --checklevel=Warning` runs in-place with **0 errors, 0 warnings**.

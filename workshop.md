@@ -48,8 +48,8 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `types/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-12-30, v0.4.8): `lua5.1 run_tests.lua` →
-  **350/350**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
+- Gates (verified 2026-12-30, v0.4.9): `lua5.1 run_tests.lua` →
+  **357/357**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
   `unused-function` warnings (non-signals, see below), type coverage
   **99.7%** (hints 778 hidden; `missing-*-annotation` at 0); in-place
   `lua-language-server --check . --checklevel=Warning` → **0 errors, 0
@@ -176,6 +176,18 @@ repo, so workshop files are never addon code:
 - **v0.4.4 is the last committed release** at HEAD `e670ce4` (2026-12-21,
   "feat: v0.4.4 class/hud fixes"). DB schema `75`; version surfaces
   aligned across TOC, Constants fallback, harness mock, and test assertion.
+- **v0.4.9** (2026-12-30, `feat-v0-4-4-class-hud-fixes`): synchronized
+  `foreverGlowHost` shared `AnimationGroup` (20 Hz + `SetAllPoints` +
+  `UNIT_AURA`/`PLAYER_TARGET_CHANGED` instant/next-frame sync + hidden-button
+  cleanup), native `AddPandemicRegion` cyan refresh highlight on Forever
+  debuffs, `UIParent`-parented Cheetah/Pack glow fix, `DIALOG`-strata
+  reactive proc row with Warrior **Execute** (`5308` + ranks), removed
+  `maxDuration` on `forever_utility` so permanent **Aspect of the Beast**
+  (`13161`, `1299445–1299447`) & Aspects render, Hunter **Sniper Shot**
+  (`1310687`, `1310785–1310786`), **Skyborne** & all-race Forever racials,
+  all remaining `wowlua_ls` type warnings cleared (0 errors, 8 baseline
+  `unused-function` warnings, `luals` 0 problems), and **357/357** tests
+  (`SST-V049`). DB schema remains `v77`.
 - **v0.4.8** (2026-12-30, `feat-v0-4-4-class-hud-fixes`): secret-safe
   Reactive Proc Engine (inline on Forever Buffs/Procs row for Hunter
   Counterattack/Mongoose Bite, Warrior Overpower/Revenge/Victory Rush, Rogue
@@ -225,7 +237,7 @@ repo, so workshop files are never addon code:
 - In-game verification is `/sst diag` (plus `/sst diag cooldownHud`,
   `/sst diag auraGroup`); the operator no longer uses WoWUnit in-game.
   `SuperSwingTimer_Tests.lua` is not in the production TOC and is only
-  the input to the headless suite (`lua5.1 run_tests.lua`, 347 tests).
+  the input to the headless suite (`lua5.1 run_tests.lua`, 357 tests).
 - No CI. The operator zips and uploads manually.
 - The operator verifies in-game before releasing; code reading alone
   never establishes runtime/API behavior.

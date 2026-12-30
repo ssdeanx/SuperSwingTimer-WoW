@@ -121,6 +121,10 @@ Every event is registered in `SuperSwingTimer.lua` and dispatched to handler fun
 |---|---|---|---|
 | `ADDON_LOADED` | OnAddonLoaded | InitClassMods (ClassMods), InitWeaving (Weaving), InitBars (UI), InitConfig (Config) | One-shot |
 | `COMBAT_LOG_EVENT_UNFILTERED` | ns.HandleCLEU() | **State.lua**: SWING_DAMAGE/SWING_MISSED → StartSwing/StartEnemySwing; SPELL_CAST_SUCCESS → tracking; SPELL_EXTRA_ATTACKS → extraAttackPending; SPELL_DAMAGE/MISSED → Overpower proc; SPELL_AURA_APPLIED → druid form/weapon enchants; UNIT_DIED/DESTROYED → enemyGUID clear | ⬅️ **Primary timer driver** |
+| `UNIT_COMBAT` | ns.HandleUnitCombat(...) | **State.lua**: native Forever swing/hit resolution (`WOUND`/`BLOCK`/`ABSORB` flash, misses do not) | Forever only |
+| `UNIT_SPELLCAST_SENT` | ns.NoteTrapCastSent(...) | **ClassMods.lua**: records Hunter trap cast for armed-trap tracking | SafeString-guarded |
+| `SPELL_ACTIVATION_OVERLAY_GLOW_SHOW`/`_HIDE` | ns.OnSpellActivationOverlayEvent | **Constants.lua**: updates `ns.activeSpellOverlays` for reactive procs & CooldownHUD | Secret-safe |
+| `SPELL_UPDATE_USABLE` | ns.UpdateForeverReactiveProcs / CooldownHUD | **Forever.lua** / **CooldownHUD.lua**: refreshes reactive procs & usable tints | |
 | `UNIT_SPELLCAST_SUCCEEDED` | ns.HandleSpellcastSucceeded | **State.lua**: hunter cast tracking, slam timing, weave preview, queue state | Also → HandleWeavingSpellcast (SHAMAN) |
 | `UNIT_SPELLCAST_START` | ns.HandleSpellcastStart | **State.lua**: cast start time, GCD state, hunter cast bar anchor | Also → HandleWeavingSpellcast (SHAMAN) |
 | `UNIT_SPELLCAST_CHANNEL_START` | ns.HandleSpellcastChannelStart | **State.lua**: channel start | Also → HandleWeavingSpellcast (SHAMAN) |
@@ -150,7 +154,7 @@ Every event is registered in `SuperSwingTimer.lua` and dispatched to handler fun
 
 ### Defined in `SuperSwingTimer_Constants.lua`
 
-**DB defaults:** `ns.DB_DEFAULTS` (v49), `GetBarBackgroundAlpha/Color/Border*`, `GetBarColor/Texture/TextureLayer`, `GetRangedBarTexture`, `GetSpark*`, `GetHunterRangeHelperWidth`, `GetWeave*`, `GetOffHandBarHeight`, `GetRogueComboPointBarHeight`, `GetRogueSliceAndDiceBarHeight`, `GetIndicatorBlendMode`, `GetPlayerClassColor`, `IsMinimalMode`, `AreBarsLocked`
+**DB defaults:** `ns.DB_DEFAULTS` (v77), `GetBarBackgroundAlpha/Color/Border*`, `GetBarColor/Texture/TextureLayer`, `GetRangedBarTexture`, `GetSpark*`, `GetHunterRangeHelperWidth`, `GetWeave*`, `GetOffHandBarHeight`, `GetRogueComboPointBarHeight`, `GetRogueSliceAndDiceBarHeight`, `GetIndicatorBlendMode`, `GetPlayerClassColor`, `IsMinimalMode`, `AreBarsLocked`
 
 **Wrappers:** `GetAlignedTime()`, `GetSpellInfo(id)`, `GetUnitCastingSpellInfo(unit)`, `IsAutoShotSpell(v)`, `IsHunterCastSpell(v)`, `IsHunterActualCastSpell(v)`, `IsMultiShotSpell(v)`
 
@@ -289,13 +293,21 @@ groups run unchanged.
 - `ns.hasAuraContainer` — `C_AuraContainerUtil` + the AuraContainer sort enums present.
 - `ns.IsAuraDataSecret()` — `C_Secrets.ShouldAurasBeSecret()`, fail closed on error.
 - `ns.GetSpellAuraSecrecy(id)` / `ns.IsSpellAuraReadable(id)` — per-spell secrecy.
-- `ns.InitForeverAuraIcons()` — creates one `AuraContainer` for player buffs
-  (`HELPFUL`) and one for target debuffs (`HARMFUL|PLAYER`), each with
-  `candidateFilters.includeSpellIDs` from `ns.FOREVER_BUFF_SPELLS` /
-  `ns.FOREVER_DEBUFF_SPELLS`. The client matches auras and fills the buttons;
-  no AuraData field is read by addon code.
+- `ns.InitForeverAuraIcons()` — creates `AuraContainer` groups for player buffs
+  (`HELPFUL`, 181s cap), target debuffs (`HARMFUL|PLAYER`, with native
+  `AddPandemicRegion` cyan refresh highlight), class utility (`HELPFUL`, no
+  `maxDuration` so permanent Aspects/auras like Aspect of the Beast render),
+  and single-slot stance (`AddAuraSlot`), each using
+  `candidateFilters.includeSpellIDs` from `ns.FOREVER_*_SPELLS`. The client
+  matches auras and fills the buttons; no AuraData field is read by addon code.
+- `foreverGlowHost` — single shared `AnimationGroup` drives all expiring glow
+  overlays in lockstep at 20 Hz (`0.05 s`) + `UNIT_AURA`/`PLAYER_TARGET_CHANGED`
+  instant & next-frame sync; overlays anchor via `SetAllPoints(auraFrame)`.
+- `ns.UpdateForeverReactiveProcs()` — renders inline reactive procs
+  (Counterattack, Mongoose Bite, Overpower, Revenge, Victory Rush, Execute,
+  Riposte) on `DIALOG` strata via `C_SpellActivationOverlay` + `IsSpellUsable`.
 - `ns.RefreshForeverUtilityAnchor()` — immediately repositions `ns.foreverAura.utilityContainer` using `ns.GetHudGroupOffset("classUtility")` so Move Mode dragging updates the Forever Class Utility HUD live.
-- `ns.UpdateForeverAuraIcons(elapsed)` — throttled (0.25 s) show/hide, icon-size
+- `ns.UpdateForeverAuraIcons(elapsed)` — throttled (0.15 s) show/hide, icon-size
   and anchor maintenance; never reads aura data.
 - On Forever the legacy icon updaters are wrapped (`WrapLegacyIconUpdaters`):
   they stand down only while `ns.foreverNativeAuraIcons` is set AND aura data
