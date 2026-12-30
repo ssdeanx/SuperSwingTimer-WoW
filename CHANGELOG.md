@@ -25,7 +25,8 @@
 ### Notes
 
 - **DB Schema (`v77`).** Unchanged from `v0.4.8` (`ns.DB_CURRENT_VERSION = 77`).
-- **Tests (`SuperSwingTimer_Tests.lua`).** Added `SST-V049` (`ForeverGlowSync_HiddenFrameAndReinitCleanup`, `WarriorExecute_InReactiveProcs`, `HunterAspectOfTheBeast_ForeverUtilityPermanentAuras`, `ForeverRacials_SkyborneAndAllRacesAndSniperShot`, `ForeverDebuff_NativePandemicRegionRegistration`, `ForeverCheetahGlow_ParentedToUIParentAndNeverCentersOnGlowHost`, `ForeverReactiveContainer_MatchesAuraStrata`); headless suite **357/357** passing.
+  - Added `ns.HideWarriorBuffIconsForForever()` so legacy Warrior buff/Execute icons hide cleanly during Forever secret-aura handover, made native debuff pandemic highlights dynamically follow `showForeverAuraGlow`/`showGlowEffects` toggles via `pandemicArt`, and included `showGlowEffects` in `UpdateLeftStanceIcon`'s cache key + `RefreshForeverAuraGlows()`.
+- **Tests (`SuperSwingTimer_Tests.lua`).** Added `SST-V049` (`ForeverGlowSync_HiddenFrameAndReinitCleanup`, `WarriorExecute_InReactiveProcs`, `HunterAspectOfTheBeast_ForeverUtilityPermanentAuras`, `ForeverRacials_SkyborneAndAllRacesAndSniperShot`, `ForeverDebuff_NativePandemicRegionRegistration`, `ForeverCheetahGlow_ParentedToUIParentAndNeverCentersOnGlowHost`, `ForeverReactiveContainer_MatchesAuraStrata`, `WarriorLegacyExecute_HiddenOnForeverHandover`); headless suite **358/358** passing.
 - **Static Analysis (`SuperSwingTimer.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_CooldownHUD.lua`).** Resolved all 21 `wowlua_ls` `type-mismatch` / `field-type-mismatch` warnings (`wowlua_ls check .` now reports **0 errors**, only the 8 baseline `unused-function` notices; `lua-language-server` remains **0 errors, 0 warnings**).
 
 ## v0.4.8 - 2026-12-30

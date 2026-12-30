@@ -31,7 +31,7 @@
 | [SuperSwingTimer_SoD.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_SoD.lua) | Season of Discovery rune matrices across all 9 classes, aura maps, spell definitions. |
 | [SuperSwingTimer_Forever.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Forever.lua) | WoW Forever (`16001`) isolated native AuraContainer buff/debuff/utility/stance rows, synchronized host-driven 5s curve glow, native debuff `AddPandemicRegion` refresh highlight, inline reactive procs (incl. Warrior Execute), `UIParent`-parented Cheetah/Pack warning, Maelstrom & Slam rules, Skyborne & all-race racials. |
 | [SuperSwingTimer_Tests.lua](file:///home/sam/SuperSwingTimer-WoW/SuperSwingTimer_Tests.lua) | Headless-suite test cases loaded by `run_tests.lua` (not loaded by production TOC). |
-| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**357 tests**). |
+| [run_tests.lua](file:///home/sam/SuperSwingTimer-WoW/run_tests.lua) | Standalone CLI test execution runner with mock WoW 5.1/Classic/Forever environment (**358 tests**). |
 
 ## Key Architectural Decisions
 

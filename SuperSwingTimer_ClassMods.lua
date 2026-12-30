@@ -6070,6 +6070,15 @@ local function SetupWarrior()
         RenderTrackedBuffIcons(warriorBuffContext, elapsed)
     end
 
+    function ns.HideWarriorBuffIconsForForever()
+        if not ns._foreverWarriorBuffsHidden then
+            ns._foreverWarriorBuffsHidden = true
+            for i = 1, #warriorBuffIcons do
+                HideTrackedBuffIcon(warriorBuffIcons[i])
+            end
+        end
+    end
+
     ns.UpdateWarriorSunderArmorBar = UpdateWarriorSunderArmorBar
 end
 
@@ -13703,6 +13712,8 @@ function ns.InitClassMods()
     ns.UpdateRogueRuptureBar = nil
     ns.UpdateRogueExposeArmorBar = nil
     ns.UpdateWarriorSunderArmorBar = nil
+    ns.HideWarriorBuffIconsForForever = nil
+    ns._foreverWarriorBuffsHidden = nil
     ns._hunterOnUpdateWrapped = nil
     ns.HandleRogueComboPointsChanged = nil
     ns.HandleRogueEnergyPowerUpdate = nil

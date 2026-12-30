@@ -49,7 +49,7 @@ repo, so workshop files are never addon code:
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
 - Gates (verified 2026-12-30, v0.4.9): `lua5.1 run_tests.lua` →
-  **357/357**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
+  **358/358**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
   `unused-function` warnings (non-signals, see below), type coverage
   **99.7%** (hints 778 hidden; `missing-*-annotation` at 0); in-place
   `lua-language-server --check . --checklevel=Warning` → **0 errors, 0
@@ -186,7 +186,7 @@ repo, so workshop files are never addon code:
   (`13161`, `1299445–1299447`) & Aspects render, Hunter **Sniper Shot**
   (`1310687`, `1310785–1310786`), **Skyborne** & all-race Forever racials,
   all remaining `wowlua_ls` type warnings cleared (0 errors, 8 baseline
-  `unused-function` warnings, `luals` 0 problems), and **357/357** tests
+  `unused-function` warnings, `luals` 0 problems), and **358/358** tests
   (`SST-V049`). DB schema remains `v77`.
 - **v0.4.8** (2026-12-30, `feat-v0-4-4-class-hud-fixes`): secret-safe
   Reactive Proc Engine (inline on Forever Buffs/Procs row for Hunter
@@ -237,7 +237,7 @@ repo, so workshop files are never addon code:
 - In-game verification is `/sst diag` (plus `/sst diag cooldownHud`,
   `/sst diag auraGroup`); the operator no longer uses WoWUnit in-game.
   `SuperSwingTimer_Tests.lua` is not in the production TOC and is only
-  the input to the headless suite (`lua5.1 run_tests.lua`, 357 tests).
+  the input to the headless suite (`lua5.1 run_tests.lua`, 358 tests).
 - No CI. The operator zips and uploads manually.
 - The operator verifies in-game before releasing; code reading alone
   never establishes runtime/API behavior.

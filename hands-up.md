@@ -24,7 +24,7 @@ proc row with Warrior **Execute** (`5308` + ranks), removed `maxDuration` on
 `1299445–1299447`) & other Aspects render, Hunter **Sniper Shot**
 (`1310687`, `1310785–1310786`), **Skyborne** & all-race Forever racials, and
 cleared all 21 non-`unused-function` `wowlua_ls` type warnings.
-In-place gates: `lua5.1 run_tests.lua` **357/357**, `wowlua_ls check .`
+In-place gates: `lua5.1 run_tests.lua` **358/358**, `wowlua_ls check .`
 **0 errors / 8 baseline `unused-function` warnings / 99.7% coverage**,
 `lua-language-server --check . --checklevel=Warning` **0 problems**.
 No new hands-up raised.

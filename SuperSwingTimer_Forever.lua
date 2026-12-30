@@ -131,6 +131,7 @@ local _, ns = ...
 ---@field needsUtility boolean?
 ---@field needsStance boolean?
 ---@field lastDebuffVisible boolean?
+---@field stanceIconGlowEnabled boolean?
 
 -- ============================================================
 -- 1. Client detection
@@ -1154,6 +1155,10 @@ local foreverGlowHost = nil
 local foreverGlowPulseAg = nil
 ---@type SSTGlowEntry[]
 local foreverGlowEntries = {}
+---@type table<Frame, Frame>
+local foreverPandemicArtByFrame = setmetatable({}, { __mode = "k" })
+---@type (fun(spellID: number?))?
+local UpdateCheetahGlow
 local glowUpdateTimer = 0
 local glowProbeBackoffUntil = 0
 
@@ -1669,10 +1674,23 @@ local function ResizeForeverGlowOverlays(groupKey, width, height)
     end
 end
 
+local function RefreshForeverPandemicArtAlpha()
+    local alpha = IsForeverAuraGlowEnabled() and 1 or 0
+    for _, art in pairs(foreverPandemicArtByFrame) do
+        if art and art.SetAlpha then
+            pcall(art.SetAlpha, art, alpha)
+        end
+    end
+end
+
 function ns.RefreshForeverAuraGlows()
     glowProbeBackoffUntil = 0
     ApplyForeverGlowHostState()
     UpdateForeverGlowEntries()
+    RefreshForeverPandemicArtAlpha()
+    if UpdateCheetahGlow then
+        UpdateCheetahGlow(ns.foreverAura and ns.foreverAura.stanceIconSpellID or nil)
+    end
 end
 
 ---@return integer
@@ -1885,14 +1903,18 @@ local function StyleAuraButton(frame, options)
         -- (Blizzard_CustomAuraButton handles enter/leave timing via
         -- C_UnitAuras.GetRefreshCarryOverDuration without Lua polling).
         if options.glowGroupKey == "forever_debuffs"
-            and IsForeverAuraGlowEnabled()
             and type(frame.AddPandemicRegion) == "function" then
             pcall(function()
                 local pandemicFrame = CreateFrame("Frame", nil, frame)
                 pandemicFrame:SetAllPoints(frame)
                 pandemicFrame:EnableMouse(false)
                 pandemicFrame:Hide()
-                AddGlowRimEdges(pandemicFrame, 0, 1.5, 0.25, 0.90, 1.0, 0.95)
+                local pandemicArt = CreateFrame("Frame", nil, pandemicFrame)
+                pandemicArt:SetAllPoints(pandemicFrame)
+                pandemicArt:EnableMouse(false)
+                pandemicArt:SetAlpha(IsForeverAuraGlowEnabled() and 1 or 0)
+                AddGlowRimEdges(pandemicArt, 0, 1.5, 0.25, 0.90, 1.0, 0.95)
+                foreverPandemicArtByFrame[frame] = pandemicArt
                 frame:AddPandemicRegion(pandemicFrame)
                 if type(frame.AddPandemicActiveAnimation) == "function"
                     and type(pandemicFrame.CreateAnimationGroup) == "function" then
@@ -2603,7 +2625,7 @@ end
 --- Show or hide the cheetah/pack daze-warning glow for the active stance spell ID.
 --  @param spellID (number|nil) resolved active stance spell ID, or nil
 ---@param spellID number?
-local function UpdateCheetahGlow(spellID)
+UpdateCheetahGlow = function(spellID)
     local db = GetDB()
     if (spellID ~= 5118 and spellID ~= 13159) or (db and db.showGlowEffects == false) then -- Aspect of the Cheetah / Pack
         local glow = ns.foreverAura.cheetahGlow
@@ -2662,6 +2684,7 @@ local function UpdateLeftStanceIcon(bar)
         state.stanceIconBar = nil
         state.stanceIconTexture = nil
         state.stanceIconSpellID = nil
+        state.stanceIconGlowEnabled = nil
         if state.stanceContainer and state.stanceContainer.Hide then
             pcall(state.stanceContainer.Hide, state.stanceContainer)
         end
@@ -2700,6 +2723,9 @@ local function UpdateLeftStanceIcon(bar)
     local stanceTexture = type(stanceState) == "table" and stanceState.texture or nil
     local stanceSpellID = type(stanceState) == "table" and stanceState.spellID or nil
 
+    local stanceDb = GetDB()
+    local glowEffectsEnabled = not (stanceDb and stanceDb.showGlowEffects == false)
+
     -- Skip every widget write when the layout and icon selection are unchanged.
     -- ClearAllPoints/SetPoint/SetSize each invalidate the anchor graph, so
     -- rewriting them ~7 times a second for no state change is pure churn.
@@ -2711,7 +2737,8 @@ local function UpdateLeftStanceIcon(bar)
         and state.stanceIconY == yOff
         and state.stanceIconSlotShown == slotPlainShown
         and state.stanceIconTexture == stanceTexture
-        and state.stanceIconSpellID == stanceSpellID then
+        and state.stanceIconSpellID == stanceSpellID
+        and state.stanceIconGlowEnabled == glowEffectsEnabled then
         return
     end
     state.stanceIconBar = bar
@@ -2723,6 +2750,7 @@ local function UpdateLeftStanceIcon(bar)
     state.stanceIconSlotShown = slotPlainShown
     state.stanceIconTexture = stanceTexture
     state.stanceIconSpellID = stanceSpellID
+    state.stanceIconGlowEnabled = glowEffectsEnabled
 
     -- Reposition and resize ONLY our container frame; the slot child was
     -- anchored via SetAllPoints(stanceContainer) before access restrictions.
@@ -2914,6 +2942,8 @@ function ns.WrapLegacyIconUpdaters()
                     if ns.foreverNativeAuraIcons and ns.IsAuraDataSecret() then
                         if fnName == "UpdateHunterAspect" and ns.hunterAspectIcon and ns.hunterAspectIcon.Hide then
                             ns.hunterAspectIcon:Hide()
+                        elseif fnName == "UpdateWarriorBuffIcons" and ns.HideWarriorBuffIconsForForever then
+                            ns.HideWarriorBuffIconsForForever()
                         elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
                             ns.HideUtilityIconsForForever()
                         end
@@ -2924,6 +2954,7 @@ function ns.WrapLegacyIconUpdaters()
                         return
                     end
                     ns._foreverUtilityHidden = false
+                    ns._foreverWarriorBuffsHidden = false
                     return orig(...)
                 end
                 wrappedLegacyUpdaters[fnName] = true
@@ -3741,6 +3772,13 @@ if WoWUnit then ---@diagnostic disable-line: undefined-global
     ns._TestForeverStyleAuraButton = StyleAuraButton
     ns._TestForeverGlowTick = UpdateForeverGlowEntries
     ns._TestUpdateCheetahGlow = UpdateCheetahGlow
+    ---@param entries SSTGlowEntry[]
+    ---@return SSTGlowEntry[]
+    ns._TestSwapForeverGlowEntries = function(entries)
+        local prev = foreverGlowEntries
+        foreverGlowEntries = entries
+        return prev
+    end
     ns._TestGetForeverGlowHost = function()
         return foreverGlowHost
     end
