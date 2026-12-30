@@ -1,4 +1,4 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.8</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.9</span>**</h1>
 
 ---
 
@@ -17,6 +17,12 @@
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
 
 ---
+
+<h2 style="text-align:center;">What's New in v0.4.9</h2>
+
+* **Synchronized Forever Aura Glows &amp; Native Pandemic Highlight.** Unified all WoW Forever buff/proc, debuff, and utility aura glows under a single host `AnimationGroup` at 20 Hz with `SetAllPoints` layout tracking, instant `UNIT_AURA`/`PLAYER_TARGET_CHANGED` sync, hidden-button cleanup, native `AddPandemicRegion` cyan refresh highlighting on target debuffs, and a fixed `UIParent`-parented Aspect of the Cheetah/Pack warning glow.
+* **Warrior Execute in Reactive Procs.** Execute (`5308` + all ranks) now appears in the reactive proc row alongside Overpower, Revenge, Victory Rush, Counterattack, Mongoose Bite, and Riposte whenever it becomes usable.
+* **Aspect of the Beast, Sniper Shot &amp; All-Race Forever Racials.** Removed `maxDuration` filtering on `forever_utility` so permanent auras like Hunter **Aspect of the Beast** (`13161`, `1299445–1299447`) render reliably, added Forever **Sniper Shot** (`1310687`, `1310785–1310786`) to the Cooldown HUD, and added **Skyborne** (`Walk on Air`, `Skysight`, `Read Leyline`, `Attuned`), Troll `Rapid Regeneration`, Orc `Shatter Curse`, Night Elf `Elune's Light`, Human `Will to Survive`, Undead `Cannibalize`, and all Gnome `Eureka!` variants (**358/358** tests passing, 0 analyzer errors &amp; 0 type warnings).
 
 <h2 style="text-align:center;">What's New in v0.4.8</h2>
 
@@ -231,7 +237,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.8          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.9          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -273,6 +279,13 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.9</span> (2026-12-30)
+
+- **Synchronized Forever Aura Glows & Native Pandemic Highlight:** Unified Forever buff/proc, debuff, and utility aura glows under a single host `AnimationGroup`, `SetAllPoints(auraFrame)` layout tracking, `UNIT_AURA` / `PLAYER_TARGET_CHANGED` instant sync, hidden-button cleanup, and native `AddPandemicRegion` cyan refresh highlight on target debuffs.
+- **Warrior Execute Reactive Proc:** Added Execute (`5308` + ranks) to the reactive proc row alongside Overpower, Revenge, Victory Rush, Counterattack, Mongoose Bite, and Riposte.
+- **Aspect of the Beast & Permanent Utility Auras:** Removed `maxDuration` filtering on `forever_utility` so permanent auras (`duration == 0`) like Hunter `Aspect of the Beast` (`13161`, `1299445–1299447`) render reliably, and added Forever `Sniper Shot` (`1310687`, `1310785–1310786`) to the Cooldown HUD.
+- **Skyborne & All-Race Forever Racials:** Added Skyborne (`Walk on Air`, `Skysight`, `Read Leyline`, `Attuned`), Troll `Rapid Regeneration`, Orc `Shatter Curse`, Night Elf `Elune's Light`, Human `Will to Survive`, Undead `Cannibalize`, and all Gnome `Eureka!` class variants.
 
 ### <span style="color:#0cf">v0.4.8</span> (2026-12-30)
 

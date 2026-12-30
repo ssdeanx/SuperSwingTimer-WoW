@@ -45,16 +45,21 @@ local SHARED_RACIAL_CATALOG = {
     { key = "blood_fury",       name = "Blood Fury",          category = "utility",   races = { Orc = true }, spellIDs = { 20572, 33697, 33702, 23234 } },
     { key = "shatter_curse",    name = "Shatter Curse",       category = "defensive", foreverOnly = true, races = { Orc = true }, spellIDs = { 1299026 }, fallbackIcon = 136082 },
     { key = "berserking",       name = "Berserking",          category = "utility",   races = { Troll = true }, spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
+    { key = "rapid_regeneration", name = "Rapid Regeneration", category = "defensive", foreverOnly = true, races = { Troll = true }, spellIDs = { 1260270 } },
     { key = "arcane_torrent",   name = "Arcane Torrent",      category = "utility",   tbcPlus = true, excludeForever = true, races = { BloodElf = true }, spellIDs = { 28730, 25046, 50613 } },
     { key = "war_stomp",        name = "War Stomp",           category = "utility",   races = { Tauren = true }, spellIDs = { 20549 } },
     { key = "stoneform",        name = "Stoneform",           category = "defensive", races = { Dwarf = true }, spellIDs = { 20594 } },
     { key = "will_of_forsaken", name = "Will of the Forsaken", category = "defensive", races = { Scourge = true, Undead = true }, spellIDs = { 7744 } },
+    { key = "cannibalize",      name = "Cannibalize",         category = "defensive", races = { Scourge = true, Undead = true }, spellIDs = { 20577 } },
     { key = "escape_artist",    name = "Escape Artist",       category = "utility",   races = { Gnome = true }, spellIDs = { 20589 } },
     { key = "gift_of_naaru",    name = "Gift of the Naaru",   category = "defensive", tbcPlus = true, excludeForever = true, races = { Draenei = true }, spellIDs = { 28880 } },
     { key = "perception",       name = "Perception",          category = "utility",   races = { Human = true }, spellIDs = { 20600 } },
     { key = "shadowmeld",       name = "Shadowmeld",          category = "defensive", races = { NightElf = true }, spellIDs = { 20580, 58984 } },
     { key = "eureka_warrior",   name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { WARRIOR = true }, races = { Gnome = true }, spellIDs = { 1259813 } },
     { key = "eureka_rogue",     name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { ROGUE = true }, races = { Gnome = true }, spellIDs = { 1259812 } },
+    { key = "eureka_mage",      name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { MAGE = true }, races = { Gnome = true }, spellIDs = { 1259817 } },
+    { key = "eureka_warlock",   name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { WARLOCK = true }, races = { Gnome = true }, spellIDs = { 1259821 } },
+    { key = "eureka_priest",    name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { PRIEST = true }, races = { Gnome = true }, spellIDs = { 1259823 } },
     { key = "elunes_light",     name = "Elune's Light",       category = "defensive", foreverOnly = true, races = { NightElf = true }, spellIDs = { 1259799 } },
     { key = "will_to_survive",  name = "Will to Survive",     category = "defensive", foreverOnly = true, races = { Human = true }, spellIDs = { 1259718 } },
     { key = "read_leyline",     name = "Read Leyline",        category = "utility",   foreverOnly = true, requireKnown = true, spellIDs = { 1259705 } },
@@ -172,6 +177,7 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "aimed_shot",         name = "Aimed Shot",           category = "offensive", spellIDs = { 19434, 20900, 20901, 20902, 20903, 20904, 27065 } },
         { key = "arcane_shot",        name = "Arcane Shot",          category = "offensive", spellIDs = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287, 27019, 49044, 49045, 185358 } },
         { key = "multi_shot",         name = "Multi-Shot",           category = "offensive", spellIDs = { 2643, 14288, 14289, 14290, 25294, 27021 } },
+        { key = "sniper_shot",        name = "Sniper Shot",          category = "offensive", foreverOnly = true, spellIDs = { 1310687, 1310785, 1310786 } },
         { key = "strider_kick",       name = "Strider Kick",         category = "offensive", foreverOnly = true, spellIDs = { 1317257 } },
         { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", wotlkPlus = true, excludeForever = true, spellIDs = { 53209 } },
         { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", wotlkPlus = true, excludeForever = true, spellIDs = { 53301 } },
@@ -2978,7 +2984,7 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
     for idx, entry in ipairs(entries) do
         local btn = EnsureButtonSlot(idx)
         btn._entryKey = entry.key
-        btn._entryCategory = entry.category
+        btn._entryCategory = entry.category or "utility"
         btn._spellID = entry.spellID
         if btn.icon and btn._lastTex ~= entry.texture then
             btn._lastTex = entry.texture

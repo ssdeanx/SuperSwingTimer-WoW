@@ -478,63 +478,92 @@ local function OnEvent(_, event, ...)
             ns.SaveHunterArmedTraps()
         end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        ns.HandleSpellcastSucceeded(...)
-        if ns.RecordHunterHawkCast then
-            ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
-            local rawUnit, _, rawSpellId = ...
-            local castUnit = rawUnit --[[@as string?]]
-            local castSpellId = rawSpellId --[[@as number?]]
-            if ns.SafeString and ns.SafeString(castUnit) == "player" then
-                ns.RecordHunterHawkCast(castSpellId)
-            end
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
+        ns.HandleSpellcastSucceeded(castUnit, castGuid, castSpellId)
+        if ns.RecordHunterHawkCast and castUnit == "player" then
+            ns.RecordHunterHawkCast(castSpellId)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)
         end
     elseif event == "UNIT_SPELLCAST_START" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastStart then
-            ns.HandleSpellcastStart(...)
+            ns.HandleSpellcastStart(castUnit, castGuid, castSpellId)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastChannelStart then
-            ns.HandleSpellcastChannelStart(...)
+            ns.HandleSpellcastChannelStart(castUnit, castGuid, castSpellId)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "UNIT_SPELLCAST_STOP" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastStop then
-            ns.HandleSpellcastStop(...)
+            ns.HandleSpellcastStop(castUnit)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastChannelStop then
-            ns.HandleSpellcastChannelStop(...)
+            ns.HandleSpellcastChannelStop(castUnit)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastInterruptedOrFailed then
-            ns.HandleSpellcastInterruptedOrFailed(...)
+            ns.HandleSpellcastInterruptedOrFailed(castUnit, castGuid, castSpellId)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "UNIT_SPELLCAST_DELAYED" then
+        ---@type SSTLuaValue, SSTLuaValue, SSTLuaValue
+        local rawUnit, rawGuidOrName, rawSpellId = ...
+        local castUnit = (ns.SafeString and ns.SafeString(rawUnit)) or ""
+        local castGuid = (ns.SafeString and ns.SafeString(rawGuidOrName)) or nil
+        local castSpellId = (ns.SafeNumber and ns.SafeNumber(rawSpellId)) or nil
         if ns.HandleSpellcastDelayed then
-            ns.HandleSpellcastDelayed(...)
+            ns.HandleSpellcastDelayed(castUnit, castGuid, castSpellId)
         end
         if ns.playerClass == "SHAMAN" and ns.HandleWeavingSpellcast then
-            ns.HandleWeavingSpellcast(event, ...)
+            ns.HandleWeavingSpellcast(event, castUnit, castGuid, castSpellId)
         end
     elseif event == "PLAYER_STARTED_MOVING" then
         ns.isMoving = true

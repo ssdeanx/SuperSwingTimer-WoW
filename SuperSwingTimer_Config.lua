@@ -970,10 +970,21 @@ local function PopulateTextureBrowser(frame)
     end
 end
 
----@return Frame
+---@class SSTTextureBrowserFrame : Frame
+---@field titleText FontString
+---@field searchBox EditBox?
+---@field scrollFrame ScrollFrame?
+---@field scrollChild Frame?
+---@field countLabel FontString?
+---@field allowedCategories table<string, boolean>?
+---@field allowedUsages table<string, boolean>?
+---@field getValue (fun():string?)?
+---@field onSelect (fun(value: string))?
+
+---@return SSTTextureBrowserFrame
 local function CreateTextureBrowserFrame()
-    if textureBrowserFrame then return textureBrowserFrame end
-    local f = CreateOptionalBackdropFrame("Frame", "SuperSwingTimerTextureBrowser", UIParent)
+    if textureBrowserFrame then return textureBrowserFrame --[[@as SSTTextureBrowserFrame]] end
+    local f = CreateOptionalBackdropFrame("Frame", "SuperSwingTimerTextureBrowser", UIParent) --[[@as SSTTextureBrowserFrame]]
     f:SetSize(460, 520)
     f:SetPoint("CENTER", UIParent, "CENTER", 200, 0)
     f:SetFrameStrata("FULLSCREEN_DIALOG")

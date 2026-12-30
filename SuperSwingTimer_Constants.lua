@@ -339,7 +339,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.8"
+    return "v0.4.9"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -3559,6 +3559,12 @@ ns.REACTIVE_PROC_SPELLS = {
             spellIDs = { 34428, 402927 },
             name = "Victory Rush",
             label = "VR",
+        },
+        {
+            spellId = 5308,
+            spellIDs = { 5308, 20658, 20660, 20661, 20662, 25234, 25236, 47470, 47471 },
+            name = "Execute",
+            label = "Exec",
         },
     },
     ROGUE = {

@@ -228,6 +228,8 @@ local _, ns = ...
 
 ---@class SSTArmedTrapEntry
 ---@field spellId number?
+---@field name string?
+---@field shortName string?
 ---@field startTime number?
 ---@field expiresAt number?
 ---@field duration number?
@@ -829,7 +831,7 @@ ns.GetTrackedSpellRemaining = GetTrackedSpellRemaining
 
 ---@type SSTBuffIcon[]
 local buffScratchIcons = {}
----@type table<string, boolean>
+---@type table<string|number, boolean>
 local buffScratchSeen = {}
 
 -- Expiring-glow window for every tracked icon row (player buffs and target
@@ -5890,6 +5892,8 @@ local function SetupWarrior()
           altSpellIds = { [7887] = true, [11584] = true, [11585] = true } },
         { spellId = 6572, name = "Revenge",      label = "Rev", kind = "buff",
           altSpellIds = { [6574] = true, [7379] = true, [11600] = true, [11601] = true, [25288] = true, [30357] = true } },
+        { spellId = 5308, name = "Execute",      label = "Exec", kind = "buff",
+          altSpellIds = { [20658] = true, [20660] = true, [20661] = true, [20662] = true, [25234] = true, [25236] = true, [47470] = true, [47471] = true } },
         { spellId = 2565, name = "Shield Block", label = "SB", kind = "buff" },
         {
             spellId = 12319,
@@ -5971,7 +5975,7 @@ local function SetupWarrior()
                 return rem, 5, 0
             end
         end
-        if (info.spellId == 7384 or info.spellId == 6572) and ns.IsReactiveProcActive then
+        if (info.spellId == 7384 or info.spellId == 6572 or info.spellId == 5308) and ns.IsReactiveProcActive then
             if ns.IsReactiveProcActive(info) then
                 return 99999, 99999, 0
             end
@@ -6064,6 +6068,15 @@ local function SetupWarrior()
     ---@param elapsed number?
     function ns.UpdateWarriorBuffIcons(elapsed)
         RenderTrackedBuffIcons(warriorBuffContext, elapsed)
+    end
+
+    function ns.HideWarriorBuffIconsForForever()
+        if not ns._foreverWarriorBuffsHidden then
+            ns._foreverWarriorBuffsHidden = true
+            for i = 1, #warriorBuffIcons do
+                HideTrackedBuffIcon(warriorBuffIcons[i])
+            end
+        end
     end
 
     ns.UpdateWarriorSunderArmorBar = UpdateWarriorSunderArmorBar
@@ -7443,7 +7456,7 @@ local function SetupDruid()
                 edge:SetPoint("TOPRIGHT", 1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1); edge:SetWidth(1)
             end
             edge:SetColorTexture(1.0, 0.85, 0.25, 0)
-            druidShredIcon.glowEdges[#druidShredIcon.glowEdges + 1] = edge
+            druidShredIcon.glowEdges[side] = edge
         end
         druidShredIcon:Hide()
     end
@@ -7512,7 +7525,7 @@ local function SetupDruid()
                 end
                 local shredCooldown = druidShredIcon.cooldown
                 if shredCooldown and shredCooldown.Clear then shredCooldown:Clear() end
-                for _, edge in ipairs(druidShredIcon.glowEdges or {}) do
+                for _, edge in pairs(druidShredIcon.glowEdges or {}) do
                     edge:SetColorTexture(1.0, 0.85, 0.25, 0.9)
                 end
                 druidShredIcon:Show()
@@ -7529,7 +7542,7 @@ local function SetupDruid()
                     -- restart the fill forever and it would never progress.
                     shredCooldown:SetCooldown(anchor, sweepTicks * DRUID_ENERGY_TICK_DURATION)
                 end
-                for _, edge in ipairs(druidShredIcon.glowEdges or {}) do
+                for _, edge in pairs(druidShredIcon.glowEdges or {}) do
                     edge:SetColorTexture(1.0, 0.85, 0.25, 0)
                 end
                 druidShredIcon:Show()
@@ -9103,14 +9116,27 @@ local function SetupHunter()
     -- ============================================================
     -- Maps aspect aura names to spell IDs for proper spell icon textures
     local HUNTER_ASPECT_SPELL_IDS = {
-        [13165] = true, -- Aspect of the Hawk (rank 1)
-        [27044] = true, -- Aspect of the Hawk (rank 2)
-        [5118] = true,  -- Aspect of the Cheetah
-        [13163] = true, -- Aspect of the Monkey
-        [13159] = true, -- Aspect of the Pack
-        [20190] = true, -- Aspect of the Wild
-        [34074] = true, -- Aspect of the Viper (TBC)
-        [13171] = true  -- Aspect of the Beast
+        [13165] = true,   -- Aspect of the Hawk (rank 1)
+        [14318] = true,   -- Aspect of the Hawk (rank 2)
+        [14319] = true,   -- Aspect of the Hawk (rank 3)
+        [14320] = true,   -- Aspect of the Hawk (rank 4)
+        [14321] = true,   -- Aspect of the Hawk (rank 5)
+        [14322] = true,   -- Aspect of the Hawk (rank 6)
+        [25296] = true,   -- Aspect of the Hawk (rank 7)
+        [27044] = true,   -- Aspect of the Hawk (rank 8)
+        [5118] = true,    -- Aspect of the Cheetah
+        [13163] = true,   -- Aspect of the Monkey
+        [13159] = true,   -- Aspect of the Pack
+        [20043] = true,   -- Aspect of the Wild (rank 1)
+        [20190] = true,   -- Aspect of the Wild (rank 2)
+        [27045] = true,   -- Aspect of the Wild (rank 3)
+        [49071] = true,   -- Aspect of the Wild (rank 4)
+        [34074] = true,   -- Aspect of the Viper (TBC)
+        [13161] = true,   -- Aspect of the Beast (rank 1)
+        [13171] = true,   -- Aspect of the Beast (legacy/alt)
+        [1299445] = true, -- Aspect of the Beast (Forever rank 2)
+        [1299446] = true, -- Aspect of the Beast (Forever rank 3)
+        [1299447] = true, -- Aspect of the Beast (Forever rank 4)
     }
     local HUNTER_ASPECT_NAMES = {}
     for spellId in pairs(HUNTER_ASPECT_SPELL_IDS) do
@@ -11633,7 +11659,7 @@ local function SetupRogue()
                         seg._sstSegX = segX
                         seg._sstSegW = segWidth
                         seg._sstSegH = segHeight
-                        seg._sstSegVal = bypassCache and nil or segValue
+                        seg._sstSegVal = (not bypassCache and type(segValue) == "number") and segValue or nil
                         seg._sstSegR, seg._sstSegG, seg._sstSegB, seg._sstSegA = segR, segG, segB, segA
                         seg:ClearAllPoints()
                         seg:SetPoint("LEFT", container, "LEFT", segX, 0)
@@ -11698,10 +11724,10 @@ local function SetupRogue()
                 singleBar:SetSize(mhWidth, singleH)
                 singleBar:SetMinMaxValues(0, COMBO_POINT_MAX)
                 singleBar:SetStatusBarColor(singleR, singleG, singleB, singleA)
-                singleBar._sstSingleVal = bypassCache and nil or singleValue
+                singleBar._sstSingleVal = (not bypassCache and type(singleValue) == "number") and singleValue or nil
                 singleBar:SetValue(singleValue --[[@as number]])
             elseif bypassCache or singleBar._sstSingleVal ~= singleValue then
-                singleBar._sstSingleVal = bypassCache and nil or singleValue
+                singleBar._sstSingleVal = (not bypassCache and type(singleValue) == "number") and singleValue or nil
                 singleBar:SetValue(singleValue --[[@as number]])
             end
             if countText then
@@ -12291,7 +12317,6 @@ local function SetupRogue()
     ns.HandleRogueComboPointsChanged = HandleRogueComboPointsChanged
     ns.HandleRogueEnergyPowerUpdate = HandleRogueEnergyPowerUpdate
     ns.HandleRogueSliceAndDiceAura = HandleRogueSliceAndDiceAura
-
     -- ============================================================
     -- Rupture target debuff duration bar (Rogue)
     -- ============================================================
@@ -13683,10 +13708,12 @@ function ns.InitClassMods()
     ns.ClearHunterArmedTrap = nil
     ns.HasActiveHunterArmedTrap = nil
     ns.HandleHunterTrapSpellcast = nil
-    ns.hunterArmedTraps = nil
+    ns.hunterArmedTraps = {}
     ns.UpdateRogueRuptureBar = nil
     ns.UpdateRogueExposeArmorBar = nil
     ns.UpdateWarriorSunderArmorBar = nil
+    ns.HideWarriorBuffIconsForForever = nil
+    ns._foreverWarriorBuffsHidden = nil
     ns._hunterOnUpdateWrapped = nil
     ns.HandleRogueComboPointsChanged = nil
     ns.HandleRogueEnergyPowerUpdate = nil

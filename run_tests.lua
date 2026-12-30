@@ -114,7 +114,7 @@ _G.WOW_PROJECT_MISTS_CLASSIC = 19
 _G.WOW_PROJECT_ID = _G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 _G.C_AddOns = {
     GetAddOnMetadata = function(name, field)
-        if field == "Version" then return "v0.4.8" end
+        if field == "Version" then return "v0.4.9" end
         if field == "Title" then return "Super Swing Timer" end
         return nil
     end,
@@ -250,8 +250,8 @@ local function createMockObject()
     function obj:UnregisterEvent(e) if self._events then self._events[e] = nil end end
     function obj:IsEventRegistered(e) return self._events and self._events[e] or false end
     function obj:RegisterUnitEvent(e, ...) self:RegisterEvent(e) end
-    function obj:SetFrameStrata(...) end
-    function obj:GetFrameStrata() return "MEDIUM" end
+    function obj:SetFrameStrata(s) self._strata = s end
+    function obj:GetFrameStrata() return self._strata or "MEDIUM" end
     function obj:SetFrameLevel(...) end
     function obj:GetFrameLevel() return 1 end
     function obj:EnableMouse(b) self._mouseEnabled = (b ~= false) end

@@ -45,6 +45,8 @@ local _, ns = ...
 ---@field SetDurationBar fun(self: SSTForeverAuraButton, bar: Frame, options: table?)
 ---@field SetDurationCooldown fun(self: SSTForeverAuraButton, cooldown: Frame)
 ---@field GetAuraDuration fun(self: SSTForeverAuraButton):table?
+---@field AddPandemicRegion fun(self: SSTForeverAuraButton, region: Frame)?
+---@field AddPandemicActiveAnimation fun(self: SSTForeverAuraButton, ag: table)?
 
 ---@class SSTForeverAuraContainer : Frame
 ---@field SetUnit fun(self: SSTForeverAuraContainer, unit: string)
@@ -129,6 +131,7 @@ local _, ns = ...
 ---@field needsUtility boolean?
 ---@field needsStance boolean?
 ---@field lastDebuffVisible boolean?
+---@field stanceIconGlowEnabled boolean?
 
 -- ============================================================
 -- 1. Client detection
@@ -859,16 +862,17 @@ ns.FOREVER_SHARED_LONG_BUFFS = {
 -- localized name as a fallback). A class list never carries another race's
 -- racial.
 ns.FOREVER_RACIAL_BUFFS = {
-    Orc = { 20572 },      -- Blood Fury
-    Troll = { 26297 },    -- Berserking
-    Draenei = { 28880 },  -- Gift of the Naaru
-    BloodElf = { 28730 }, -- Arcane Torrent
-    Human = { 20600 },    -- Perception
-    Dwarf = { 20594 },    -- Stoneform
-    Gnome = { 20589 },    -- Escape Artist
-    Undead = { 7744 },    -- Will of the Forsaken
-    Scourge = { 7744 },   -- UnitRace file token for Undead
-    NightElf = { 58984 }, -- Shadowmeld
+    Orc = { 20572, 33697, 33702, 23234, 1299026 },                    -- Blood Fury, Shatter Curse
+    Troll = { 20554, 26297, 26635, 20555, 20557, 20558, 1260270 },    -- Berserking, Rapid Regeneration
+    Draenei = { 28880 },                                              -- Gift of the Naaru
+    BloodElf = { 28730 },                                             -- Arcane Torrent
+    Human = { 20600, 1259718 },                                       -- Perception, Will to Survive
+    Dwarf = { 20594 },                                                -- Stoneform
+    Gnome = { 20589, 1259812, 1259813, 1259817, 1259821, 1259823 },   -- Escape Artist, Eureka!
+    Undead = { 7744, 20577 },                                         -- Will of the Forsaken, Cannibalize
+    Scourge = { 7744, 20577 },                                        -- UnitRace file token for Undead
+    NightElf = { 20580, 58984, 1259799 },                             -- Shadowmeld, Elune's Light
+    Skyborne = { 1259416, 1259686, 1259705, 1259691 },                -- Walk on Air, Skysight, Read Leyline, Attuned
 }
 
 ---@param list number[]
@@ -998,9 +1002,6 @@ local AURA_FRAME_STRATA = "DIALOG"
 -- Proc-row cap with a one-second margin: a 180s aura read a moment after it was
 -- applied would otherwise be filtered out by a strict 180 cap.
 local PROC_MAX_DURATION = 181
--- Utility (long buff) row cap: flasks run 7200s, elixirs 1800-3600s.
--- Anything longer than the proc cap belongs here, never in the buff row.
-local LONG_MAX_DURATION = 7200
 local LEFT_STANCE_MIN_SIZE = 18
 local LEFT_STANCE_MAX_SIZE = 24
 -- Steps larger than the bar-derived stance size so the aspect / stance / form
@@ -1144,14 +1145,20 @@ end
 -- glow gold. Matches the tracked-icon glow window in SuperSwingTimer_ClassMods.lua
 -- so every aura icon row on every client expires with the same 5-second cue.
 local FOREVER_AURA_GLOW_SECONDS = 5.0
-local FOREVER_AURA_GLOW_INTERVAL = 0.10
+local FOREVER_AURA_GLOW_INTERVAL = 0.05
 local FOREVER_GLOW_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 ---@type table?
 local expiringGlowCurve = nil
 ---@type Frame?
 local foreverGlowHost = nil
+---@type table?
+local foreverGlowPulseAg = nil
 ---@type SSTGlowEntry[]
 local foreverGlowEntries = {}
+---@type table<Frame, Frame>
+local foreverPandemicArtByFrame = setmetatable({}, { __mode = "k" })
+---@type (fun(spellID: number?))?
+local UpdateCheetahGlow
 local glowUpdateTimer = 0
 local glowProbeBackoffUntil = 0
 
@@ -1186,6 +1193,9 @@ local function IsForeverGlowGroupVisible(groupKey)
     end
     if groupKey == "forever_debuffs" then
         return db.showForeverDebuffIcons ~= false
+    end
+    if groupKey == "forever_utility" then
+        return db.showUtilityIcons ~= false
     end
     if groupKey == "forever_buffs" then
         local playerClass = ns.playerClass
@@ -1264,10 +1274,26 @@ local function ApplyForeverGlowHostState()
     end
     local shouldRun = IsForeverAuraGlowEnabled()
         and #foreverGlowEntries > 0
-        and (IsForeverGlowGroupVisible("forever_buffs") or IsForeverGlowGroupVisible("forever_debuffs"))
+        and (IsForeverGlowGroupVisible("forever_buffs")
+            or IsForeverGlowGroupVisible("forever_debuffs")
+            or IsForeverGlowGroupVisible("forever_utility"))
     if shouldRun then
+        glowProbeBackoffUntil = 0
         pcall(foreverGlowHost.Show, foreverGlowHost)
+        if foreverGlowPulseAg and type(foreverGlowPulseAg.Play) == "function" then
+            local isPlaying = false
+            if type(foreverGlowPulseAg.IsPlaying) == "function" then
+                local okPlay, playing = pcall(foreverGlowPulseAg.IsPlaying, foreverGlowPulseAg)
+                isPlaying = okPlay and playing == true
+            end
+            if not isPlaying then
+                pcall(foreverGlowPulseAg.Play, foreverGlowPulseAg)
+            end
+        end
     else
+        if foreverGlowPulseAg and type(foreverGlowPulseAg.Stop) == "function" then
+            pcall(foreverGlowPulseAg.Stop, foreverGlowPulseAg)
+        end
         pcall(foreverGlowHost.Hide, foreverGlowHost)
     end
 end
@@ -1305,18 +1331,29 @@ end
 ---@param curve table?
 ---@param buffVisible boolean
 ---@param debuffVisible boolean
+---@param utilityVisible boolean
 ---@return boolean?
-local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible)
+local function UpdateGlowEntry(entry, curve, buffVisible, debuffVisible, utilityVisible)
     if not entry then
         return nil
     end
     local dur = ResolveEntryDurationObj(entry)
     local resolved = dur ~= nil
+    local auraFrame = entry.auraFrame
+    if auraFrame and type(auraFrame.IsShown) == "function" then
+        local shownOk, shown = pcall(auraFrame.IsShown, auraFrame)
+        if shownOk and not ns.IsSecretValue(shown) and shown == false then
+            SetEntryOverlayAlpha(entry, 0, true)
+            return resolved
+        end
+    end
     local groupVisible = true
     if entry.groupKey == "forever_buffs" then
         groupVisible = buffVisible
     elseif entry.groupKey == "forever_debuffs" then
         groupVisible = debuffVisible
+    elseif entry.groupKey == "forever_utility" then
+        groupVisible = utilityVisible
     end
     if not groupVisible or not curve or not dur
         or type(dur.EvaluateRemainingDuration) ~= "function" then
@@ -1350,13 +1387,14 @@ local function UpdateForeverGlowEntries()
     local curve = GetForeverExpiringGlowCurve()
     local buffVisible = IsForeverGlowGroupVisible("forever_buffs")
     local debuffVisible = IsForeverGlowGroupVisible("forever_debuffs")
+    local utilityVisible = IsForeverGlowGroupVisible("forever_utility")
 
     local anyResolved = false
     for i = 1, #foreverGlowEntries do
         -- Per-entry isolation: one restricted overlay must not stop the rows
         -- behind it from updating. Buff entries are registered first, so a
         -- raise here used to leave the whole target-debuff row unglowing.
-        local entryOk, entryResolved = pcall(UpdateGlowEntry, foreverGlowEntries[i], curve, buffVisible, debuffVisible)
+        local entryOk, entryResolved = pcall(UpdateGlowEntry, foreverGlowEntries[i], curve, buffVisible, debuffVisible, utilityVisible)
         if not entryOk then
             glowUpdateFailures = glowUpdateFailures + 1
             SetEntryOverlayAlpha(foreverGlowEntries[i], 0, true)
@@ -1387,18 +1425,14 @@ local function OnForeverGlowHostUpdate(_, elapsed)
         if okNow and type(t) == "number" then now = t end
     end
     -- No entry resolves a duration object: nothing can glow this pass.
-    -- Hide the host (overlays are already alpha 0) and probe again only
-    -- after a backoff instead of re-running the resolve pcall storm at
-    -- 10Hz; ApplyForeverGlowHostState re-shows the host on registration.
+    -- Throttle probes with a 0.5s backoff while keeping the host shown so
+    -- OnUpdate continues to run and recovers as soon as a duration resolves.
     if now > 0 and now < glowProbeBackoffUntil then
         return
     end
     local anyResolved = UpdateForeverGlowEntries()
     if anyResolved ~= true then
         glowProbeBackoffUntil = now + 0.5
-        if foreverGlowHost then
-            pcall(foreverGlowHost.Hide, foreverGlowHost)
-        end
     end
 end
 
@@ -1417,6 +1451,38 @@ local function EnsureForeverGlowHost()
         host:SetFrameStrata(AURA_FRAME_STRATA)
         host:EnableMouse(false)
         host:SetScript("OnUpdate", OnForeverGlowHostUpdate)
+        if type(host.RegisterUnitEvent) == "function" then
+            pcall(host.RegisterUnitEvent, host, "UNIT_AURA", "player", "target")
+        elseif type(host.RegisterEvent) == "function" then
+            pcall(host.RegisterEvent, host, "UNIT_AURA")
+        end
+        if type(host.RegisterEvent) == "function" then
+            pcall(host.RegisterEvent, host, "PLAYER_TARGET_CHANGED")
+        end
+        if type(host.SetScript) == "function" then
+            host:SetScript("OnEvent", function()
+                if not IsForeverAuraGlowEnabled() or not (host.IsShown and host:IsShown()) then
+                    return
+                end
+                glowProbeBackoffUntil = 0
+                UpdateForeverGlowEntries()
+                glowUpdateTimer = FOREVER_AURA_GLOW_INTERVAL
+            end)
+        end
+        if type(host.CreateAnimationGroup) == "function" then
+            local agOk, ag = pcall(host.CreateAnimationGroup, host)
+            if agOk and ag and type(ag.CreateAnimation) == "function" then
+                local animOk, anim = pcall(ag.CreateAnimation, ag, "Alpha")
+                if animOk and anim then
+                    if anim.SetFromAlpha then anim:SetFromAlpha(1.0) end
+                    if anim.SetToAlpha then anim:SetToAlpha(0.35) end
+                    if anim.SetDuration then anim:SetDuration(0.4) end
+                    if anim.SetOrder then anim:SetOrder(1) end
+                    if ag.SetLooping then ag:SetLooping("BOUNCE") end
+                    foreverGlowPulseAg = ag
+                end
+            end
+        end
         host:Hide()
     end)
     foreverGlowHost = host
@@ -1512,10 +1578,13 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
     ---@cast overlay Frame
 
     -- Step 1: the container frame. Its own operations cannot raise on secret
-    -- aura data, so they stay out of the rim's pcall.
+    -- aura data, so they stay out of the rim's pcall. Anchor via SetAllPoints
+    -- so the overlay tracks both position and size of auraFrame in C++
+    -- whenever CustomAuraContainer recomputes layout.
     pcall(function()
+        overlay:ClearAllPoints()
         overlay:SetSize(width, height)
-        overlay:SetPoint("CENTER", auraFrame, "CENTER", 0, 0)
+        overlay:SetAllPoints(auraFrame)
         overlay:SetFrameStrata(AURA_FRAME_STRATA)
         overlay:EnableMouse(false)
         overlay:SetAlpha(0)
@@ -1527,9 +1596,8 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
     local overlayLevel = ResolveGlowOverlayLevel(auraFrame)
     pcall(overlay.SetFrameLevel, overlay, overlayLevel)
 
-    -- Step 3: the visible rim and its pulse. This is what makes the icon look
-    -- like it glows, so it gets its own pcall and a counter: a bare overlay
-    -- with alpha but no rim is indistinguishable from a missing glow.
+    -- Step 3: the visible rim. The shared AnimationGroup on foreverGlowHost
+    -- drives the synchronized pulse for all child overlays.
     local artOk = pcall(function()
         local frameOk, artFrame = pcall(CreateFrame, "Frame", nil, overlay)
         local texTarget = (frameOk and artFrame) or overlay
@@ -1554,21 +1622,6 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
                 cornerWash:SetBlendMode("ADD")
             end
         end
-
-        if frameOk and artFrame and type(artFrame.CreateAnimationGroup) == "function" then
-            local agOk, ag = pcall(artFrame.CreateAnimationGroup, artFrame)
-            if agOk and ag and type(ag.CreateAnimation) == "function" then
-                local animOk, anim = pcall(ag.CreateAnimation, ag, "Alpha")
-                if animOk and anim then
-                    if anim.SetFromAlpha then anim:SetFromAlpha(1.0) end
-                    if anim.SetToAlpha then anim:SetToAlpha(0.35) end
-                    if anim.SetDuration then anim:SetDuration(0.4) end
-                    if anim.SetOrder then anim:SetOrder(1) end
-                    if ag.SetLooping then ag:SetLooping("BOUNCE") end
-                    if ag.Play then ag:Play() end
-                end
-            end
-        end
     end)
     if not artOk then
         glowArtFailures = glowArtFailures + 1
@@ -1576,7 +1629,7 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
 
     -- AuraContainer recycles its buttons, so the same aura frame can be
     -- initialized again with a fresh overlay. Key by frame and replace the old
-    -- entry: appending instead grew this list without bound, making the 10 Hz
+    -- entry: appending instead grew this list without bound, making the
     -- glow tick slower every fight.
     local entry = nil
     for i = 1, #foreverGlowEntries do
@@ -1586,6 +1639,10 @@ local function CreateForeverGlowOverlay(auraFrame, width, height, groupKey, dura
         end
     end
     if entry then
+        if entry.overlay and entry.overlay ~= overlay then
+            pcall(entry.overlay.Hide, entry.overlay)
+            pcall(entry.overlay.ClearAllPoints, entry.overlay)
+        end
         entry.overlay = overlay
         entry.durationObj = durationObj
         entry.durationBar = durationBar
@@ -1617,9 +1674,23 @@ local function ResizeForeverGlowOverlays(groupKey, width, height)
     end
 end
 
+local function RefreshForeverPandemicArtAlpha()
+    local alpha = IsForeverAuraGlowEnabled() and 1 or 0
+    for _, art in pairs(foreverPandemicArtByFrame) do
+        if art and art.SetAlpha then
+            pcall(art.SetAlpha, art, alpha)
+        end
+    end
+end
+
 function ns.RefreshForeverAuraGlows()
+    glowProbeBackoffUntil = 0
     ApplyForeverGlowHostState()
     UpdateForeverGlowEntries()
+    RefreshForeverPandemicArtAlpha()
+    if UpdateCheetahGlow then
+        UpdateCheetahGlow(ns.foreverAura and ns.foreverAura.stanceIconSpellID or nil)
+    end
 end
 
 ---@return integer
@@ -1827,6 +1898,40 @@ local function StyleAuraButton(frame, options)
         end
         if durationObj or (durationBar and type(durationBar.GetTimerDuration) == "function") then
             CreateForeverGlowOverlay(frame, width, height, options.glowGroupKey, durationObj, durationBar)
+        end
+        -- Native pandemic refresh highlight on Forever target debuffs
+        -- (Blizzard_CustomAuraButton handles enter/leave timing via
+        -- C_UnitAuras.GetRefreshCarryOverDuration without Lua polling).
+        if options.glowGroupKey == "forever_debuffs"
+            and type(frame.AddPandemicRegion) == "function" then
+            pcall(function()
+                local pandemicFrame = CreateFrame("Frame", nil, frame)
+                pandemicFrame:SetAllPoints(frame)
+                pandemicFrame:EnableMouse(false)
+                pandemicFrame:Hide()
+                local pandemicArt = CreateFrame("Frame", nil, pandemicFrame)
+                pandemicArt:SetAllPoints(pandemicFrame)
+                pandemicArt:EnableMouse(false)
+                pandemicArt:SetAlpha(IsForeverAuraGlowEnabled() and 1 or 0)
+                AddGlowRimEdges(pandemicArt, 0, 1.5, 0.25, 0.90, 1.0, 0.95)
+                foreverPandemicArtByFrame[frame] = pandemicArt
+                frame:AddPandemicRegion(pandemicFrame)
+                if type(frame.AddPandemicActiveAnimation) == "function"
+                    and type(pandemicFrame.CreateAnimationGroup) == "function" then
+                    local agOk, ag = pcall(pandemicFrame.CreateAnimationGroup, pandemicFrame)
+                    if agOk and ag and type(ag.CreateAnimation) == "function" then
+                        local animOk, anim = pcall(ag.CreateAnimation, ag, "Alpha")
+                        if animOk and anim then
+                            if anim.SetFromAlpha then anim:SetFromAlpha(1.0) end
+                            if anim.SetToAlpha then anim:SetToAlpha(0.45) end
+                            if anim.SetDuration then anim:SetDuration(0.5) end
+                            if anim.SetOrder then anim:SetOrder(1) end
+                            if ag.SetLooping then ag:SetLooping("BOUNCE") end
+                            frame:AddPandemicActiveAnimation(ag)
+                        end
+                    end
+                end
+            end)
         end
     end
 end
@@ -2480,9 +2585,9 @@ local function PositionShapeshiftIcon(iconFrame, targetFrame, relPoint, xOff, yO
 end
 
 --- Create the Aspect of the Cheetah glow overlay (Forever only).
---  Anchored to the stance container; pulses a warm gold rim while the active
---  stance resolves to spell ID 5118 (Aspect of the Cheetah).
---  @return (Frame|nil) the glow frame, or nil when the glow host is missing
+--  Parented to UIParent (independent of foreverGlowHost's shared bounce
+--  animation) and anchored to the stance container or shapeshift icon.
+--  @return (Frame|nil) the glow frame
 ---@return Frame?
 local function EnsureCheetahGlow()
     ---@type SSTForeverAuraState
@@ -2490,20 +2595,14 @@ local function EnsureCheetahGlow()
     if state.cheetahGlow then
         return state.cheetahGlow
     end
-    local host = EnsureForeverGlowHost()
-    if not host then
-        return nil
-    end
     ---@type boolean, Frame?
-    local ok, glow = pcall(CreateFrame, "Frame", nil, host)
+    local ok, glow = pcall(CreateFrame, "Frame", nil, UIParent)
     if not ok or not glow then
         return nil
     end
     pcall(function()
         glow:SetFrameStrata(AURA_FRAME_STRATA)
         glow:EnableMouse(false)
-        local tex = glow:CreateTexture(nil, "OVERLAY", nil, 6)
-        tex:SetAllPoints(glow)
         -- Full-square warm rim (the same style the expiring-glow overlays use).
         AddGlowRimEdges(glow, 3, 2, 1.0, 0.85, 0.15, 0.65)
     end)
@@ -2526,8 +2625,18 @@ end
 --- Show or hide the cheetah/pack daze-warning glow for the active stance spell ID.
 --  @param spellID (number|nil) resolved active stance spell ID, or nil
 ---@param spellID number?
-local function UpdateCheetahGlow(spellID)
-    if spellID ~= 5118 and spellID ~= 13159 then -- Aspect of the Cheetah / Pack
+UpdateCheetahGlow = function(spellID)
+    local db = GetDB()
+    if (spellID ~= 5118 and spellID ~= 13159) or (db and db.showGlowEffects == false) then -- Aspect of the Cheetah / Pack
+        local glow = ns.foreverAura.cheetahGlow
+        if glow and glow.Hide then
+            glow:Hide()
+        end
+        return
+    end
+    ---@type Frame?
+    local anchor = ns.foreverAura.stanceContainer or ns.foreverAura.shapeshiftIcon
+    if not anchor then
         local glow = ns.foreverAura.cheetahGlow
         if glow and glow.Hide then
             glow:Hide()
@@ -2538,12 +2647,7 @@ local function UpdateCheetahGlow(spellID)
     if not glow or not glow.Show then
         return
     end
-    ---@type Frame?
-    local anchor = ns.foreverAura.stanceContainer
-    if not anchor then
-        anchor = foreverGlowHost
-    end
-    if anchor and ns.foreverAura.cheetahGlowAnchor ~= anchor then
+    if ns.foreverAura.cheetahGlowAnchor ~= anchor then
         pcall(glow.ClearAllPoints, glow)
         pcall(glow.SetAllPoints, glow, anchor)
         ns.foreverAura.cheetahGlowAnchor = anchor
@@ -2580,6 +2684,7 @@ local function UpdateLeftStanceIcon(bar)
         state.stanceIconBar = nil
         state.stanceIconTexture = nil
         state.stanceIconSpellID = nil
+        state.stanceIconGlowEnabled = nil
         if state.stanceContainer and state.stanceContainer.Hide then
             pcall(state.stanceContainer.Hide, state.stanceContainer)
         end
@@ -2618,6 +2723,9 @@ local function UpdateLeftStanceIcon(bar)
     local stanceTexture = type(stanceState) == "table" and stanceState.texture or nil
     local stanceSpellID = type(stanceState) == "table" and stanceState.spellID or nil
 
+    local stanceDb = GetDB()
+    local glowEffectsEnabled = not (stanceDb and stanceDb.showGlowEffects == false)
+
     -- Skip every widget write when the layout and icon selection are unchanged.
     -- ClearAllPoints/SetPoint/SetSize each invalidate the anchor graph, so
     -- rewriting them ~7 times a second for no state change is pure churn.
@@ -2629,7 +2737,8 @@ local function UpdateLeftStanceIcon(bar)
         and state.stanceIconY == yOff
         and state.stanceIconSlotShown == slotPlainShown
         and state.stanceIconTexture == stanceTexture
-        and state.stanceIconSpellID == stanceSpellID then
+        and state.stanceIconSpellID == stanceSpellID
+        and state.stanceIconGlowEnabled == glowEffectsEnabled then
         return
     end
     state.stanceIconBar = bar
@@ -2641,6 +2750,7 @@ local function UpdateLeftStanceIcon(bar)
     state.stanceIconSlotShown = slotPlainShown
     state.stanceIconTexture = stanceTexture
     state.stanceIconSpellID = stanceSpellID
+    state.stanceIconGlowEnabled = glowEffectsEnabled
 
     -- Reposition and resize ONLY our container frame; the slot child was
     -- anchored via SetAllPoints(stanceContainer) before access restrictions.
@@ -2780,6 +2890,7 @@ local function ApplyContainerAnchors()
     state.lastDebuffPopulated = debuffPopulated
     state.lastBuffVisible = buffVisible
     state.lastAnchorBar = bar
+    UpdateForeverGlowEntries()
 end
 
 --- Immediately re-anchor the Forever Class Utility AuraContainer to its saved
@@ -2831,6 +2942,8 @@ function ns.WrapLegacyIconUpdaters()
                     if ns.foreverNativeAuraIcons and ns.IsAuraDataSecret() then
                         if fnName == "UpdateHunterAspect" and ns.hunterAspectIcon and ns.hunterAspectIcon.Hide then
                             ns.hunterAspectIcon:Hide()
+                        elseif fnName == "UpdateWarriorBuffIcons" and ns.HideWarriorBuffIconsForForever then
+                            ns.HideWarriorBuffIconsForForever()
                         elseif fnName == "UpdateUtilityIcons" and ns.HideUtilityIconsForForever then
                             ns.HideUtilityIconsForForever()
                         end
@@ -2841,6 +2954,7 @@ function ns.WrapLegacyIconUpdaters()
                         return
                     end
                     ns._foreverUtilityHidden = false
+                    ns._foreverWarriorBuffsHidden = false
                     return orig(...)
                 end
                 wrappedLegacyUpdaters[fnName] = true
@@ -3008,6 +3122,10 @@ function ns.InitForeverAuraIcons()
     AppendUnique(containerUtilityList, ns.FOREVER_SHARED_LONG_BUFFS)
     state.needsUtility = #containerUtilityList > 0
     if state.needsUtility and not state.utilityContainer then
+        -- Omit maxDuration: Blizzard_AuraContainerUtil implicitly rejects all
+        -- permanent auras (duration == 0) when maxDuration ~= nil, which would
+        -- hide Aspect of the Beast and other permanent utility buffs. The
+        -- container already filters strictly via includeSpellIDs.
         local container = CreateAuraGroupContainer("forever_utility", "player", "HELPFUL", containerUtilityList, {
             size = state.buffSize,
             width = state.buffWidth,
@@ -3016,7 +3134,6 @@ function ns.InitForeverAuraIcons()
             withCooldown = true,
             withGlow = true,
             glowGroupKey = "forever_utility",
-            maxDuration = LONG_MAX_DURATION,
         })
         if container then
             state.utilityContainer = container
@@ -3396,7 +3513,7 @@ function ns.UpdateForeverReactiveProcs()
 
     if not state.reactiveContainer then
         local c = CreateFrame("Frame", "SuperSwingTimerForeverReactiveRow", UIParent)
-        c:SetFrameStrata("MEDIUM")
+        c:SetFrameStrata(AURA_FRAME_STRATA)
         c:EnableMouse(false)
         state.reactiveContainer = c
         ApplyContainerAnchors()
@@ -3654,6 +3771,14 @@ end
 if WoWUnit then ---@diagnostic disable-line: undefined-global
     ns._TestForeverStyleAuraButton = StyleAuraButton
     ns._TestForeverGlowTick = UpdateForeverGlowEntries
+    ns._TestUpdateCheetahGlow = UpdateCheetahGlow
+    ---@param entries SSTGlowEntry[]
+    ---@return SSTGlowEntry[]
+    ns._TestSwapForeverGlowEntries = function(entries)
+        local prev = foreverGlowEntries
+        foreverGlowEntries = entries
+        return prev
+    end
     ns._TestGetForeverGlowHost = function()
         return foreverGlowHost
     end

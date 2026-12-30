@@ -4,6 +4,31 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
+## v0.4.9 - 2026-12-30
+
+### Added
+
+- **Warrior Execute in Reactive Procs (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Forever.lua`).** Added Execute (`5308` + rank IDs `20658, 20660, 20661, 20662, 25234, 25236, 47470, 47471`) to `ns.REACTIVE_PROC_SPELLS.WARRIOR`, `WARRIOR_TRACKED_SPELLS`, and `GetWarriorSpellRemaining` so Execute renders alongside Overpower, Revenge, Victory Rush, Counterattack, Mongoose Bite, and Riposte whenever it becomes usable.
+- **WoW Forever Racials for Skyborne & All Races (`SuperSwingTimer_Forever.lua`, `SuperSwingTimer_CooldownHUD.lua`).** Expanded `ns.FOREVER_RACIAL_BUFFS` and `SHARED_RACIAL_CATALOG` to cover Skyborne (`Walk on Air` `1259416`, `Skysight` `1259686`, `Read Leyline` `1259705`, `Attuned` `1259691`), Troll `Rapid Regeneration` (`1260270`), Orc `Shatter Curse` (`1299026`), Night Elf `Elune's Light` (`1259799`), Human `Will to Survive` (`1259718`), Undead `Cannibalize` (`20577`), and all class variants of Gnome `Eureka!` (`1259812, 1259813, 1259817, 1259821, 1259823`).
+- **Hunter Sniper Shot & Aspect of the Beast Ranks (`SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_ClassMods.lua`).** Added `sniper_shot` (`1310687, 1310785, 1310786`, `foreverOnly = true`) to the Hunter Cooldown HUD catalog and all 4 WoW Forever `Aspect of the Beast` ranks (`13161, 1299445, 1299446, 1299447`) plus missing Hawk/Wild ranks to `HUNTER_ASPECT_SPELL_IDS`.
+- **Native Forever Debuff Pandemic Highlight (`SuperSwingTimer_Forever.lua`).** Registered an inner cyan pandemic refresh rim (`AddPandemicRegion`) and bounce `AnimationGroup` (`AddPandemicActiveAnimation`) on `forever_debuffs` `CustomAuraButton`s so WoW Forever's native `GetRefreshCarryOverDuration` drives pandemic-window highlighting with zero Lua `OnUpdate` polling.
+
+### Fixed
+
+- **Forever Buff/Proc & Debuff Aura Glow Sync & Repositioning (`SuperSwingTimer_Forever.lua`).**
+  - Driven all Forever aura glow overlays from a single shared `AnimationGroup` on `foreverGlowHost` at 20 Hz (`0.05s`) instead of per-button animations, eliminating phase drift across icons.
+  - Anchored glow overlays with `SetAllPoints(auraFrame)` so overlays track `CustomAuraContainer` flow-layout recomputations automatically in C++.
+  - Added `auraFrame:IsShown()` secret-safe visibility checks in `UpdateGlowEntry`, immediate `UNIT_AURA` / `PLAYER_TARGET_CHANGED` and `ApplyContainerAnchors()` sync ticks, previous-overlay cleanup on pooled button re-init, and `glowProbeBackoffUntil` throttling without hiding `foreverGlowHost` (which previously stopped `OnUpdate` permanently).
+  - Included `"forever_utility"` in `IsForeverGlowGroupVisible` and `ApplyForeverGlowHostState`, added a next-frame follow-up sync + disabled-glow guard to `foreverGlowHost`'s `OnEvent` handler, aligned `SuperSwingTimerForeverReactiveRow` to `"DIALOG"` strata, and parented the Aspect of the Cheetah/Pack warning glow to `UIParent` (never falling back to `foreverGlowHost`).
+- **Permanent Utility Auras Dropped on WoW Forever (`SuperSwingTimer_Forever.lua`).** Removed `maxDuration` from the `forever_utility` `AuraContainer` options because `Blizzard_AuraContainerUtil` rejects `duration == 0` permanent auras whenever `maxDuration ~= nil`, which previously hid `Aspect of the Beast` and other permanent utility buffs.
+
+### Notes
+
+- **DB Schema (`v77`).** Unchanged from `v0.4.8` (`ns.DB_CURRENT_VERSION = 77`).
+  - Added `ns.HideWarriorBuffIconsForForever()` so legacy Warrior buff/Execute icons hide cleanly during Forever secret-aura handover, made native debuff pandemic highlights dynamically follow `showForeverAuraGlow`/`showGlowEffects` toggles via `pandemicArt`, and included `showGlowEffects` in `UpdateLeftStanceIcon`'s cache key + `RefreshForeverAuraGlows()`.
+- **Tests (`SuperSwingTimer_Tests.lua`).** Added `SST-V049` (`ForeverGlowSync_HiddenFrameAndReinitCleanup`, `WarriorExecute_InReactiveProcs`, `HunterAspectOfTheBeast_ForeverUtilityPermanentAuras`, `ForeverRacials_SkyborneAndAllRacesAndSniperShot`, `ForeverDebuff_NativePandemicRegionRegistration`, `ForeverCheetahGlow_ParentedToUIParentAndNeverCentersOnGlowHost`, `ForeverReactiveContainer_MatchesAuraStrata`, `WarriorLegacyExecute_HiddenOnForeverHandover`); headless suite **358/358** passing.
+- **Static Analysis (`SuperSwingTimer.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_CooldownHUD.lua`).** Resolved all 21 `wowlua_ls` `type-mismatch` / `field-type-mismatch` warnings (`wowlua_ls check .` now reports **0 errors**, only the 8 baseline `unused-function` notices; `lua-language-server` remains **0 errors, 0 warnings**).
+
 ## v0.4.8 - 2026-12-30
 
 ### Added

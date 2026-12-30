@@ -166,7 +166,7 @@ local function RegisterSSTTests()
         IsTrue(f ~= nil, "SuperSwingTimer.toc must exist")
         local content = f:read("*all")
         f:close()
-        IsTrue(content:find("## Version: v0.4.8", 1, true) ~= nil, "TOC Version must be v0.4.8")
+        IsTrue(content:find("## Version: v0.4.9", 1, true) ~= nil, "TOC Version must be v0.4.9")
 
         -- The settings panel reads its label from TOC metadata; keep the
         -- helper and the TOC in lockstep so a release bump cannot drift.
@@ -9054,6 +9054,509 @@ local function RegisterSSTTests()
         SuperSwingTimerDB.cooldownHudManaTint = prevManaTint
         SuperSwingTimerDB.cooldownHudRangeTint = prevRangeTint
         ns.RefreshCooldownHUD()
+    end
+
+    -- ============================================================
+    -- SST-V049: Forever glow sync, Execute reactive proc, Aspect of the Beast,
+    --           Skyborne & all-race Forever racials, Sniper Shot
+    -- ============================================================
+    local V049 = WoWUnit:New('SST-V049', 'PLAYER_ENTERING_WORLD')
+
+    function V049:ForeverGlowSync_HiddenFrameAndReinitCleanup()
+        local prevForever = ns.isForever
+        local prevCurveUtil = rawget(_G, "C_CurveUtil")
+        local prevEnum = rawget(_G, "Enum")
+        local prevShowGlow = SuperSwingTimerDB and SuperSwingTimerDB.showForeverAuraGlow
+        local prevBuffToggle = SuperSwingTimerDB and SuperSwingTimerDB.showForeverBuffIcons
+        local prevDebuffToggle = SuperSwingTimerDB and SuperSwingTimerDB.showForeverDebuffIcons
+        local prevCreateFrame = _G.CreateFrame
+
+        ns.isForever = true
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.showForeverAuraGlow = true
+            SuperSwingTimerDB.showForeverBuffIcons = true
+            SuperSwingTimerDB.showForeverDebuffIcons = true
+        end
+        _G.Enum = _G.Enum or {}
+        _G.Enum.LuaCurveType = _G.Enum.LuaCurveType or { Step = 7 }
+        _G.C_CurveUtil = {
+            CreateCurve = function()
+                return { SetType = function() end, AddPoint = function() end }
+            end,
+        }
+
+        local isButtonShown = true
+        local durObj = {
+            EvaluateRemainingDuration = function() return 1 end,
+        }
+        local btn = CreateFrame("Frame")
+        btn.IsShown = function() return isButtonShown end
+        btn.SetCooldown = function() end
+        btn.SetCountText = function() end
+        btn.SetDurationText = function() end
+        btn.SetDurationCooldown = function() end
+        btn.SetDurationBar = function(_, bar)
+            bar.GetTimerDuration = function() return durObj end
+        end
+
+        local createdOverlays = {}
+        _G.CreateFrame = function(frameType, name, parent, template)
+            local f = prevCreateFrame(frameType, name, parent, template)
+            local liveHost = ns._TestGetForeverGlowHost()
+            if liveHost and parent == liveHost then
+                table.insert(createdOverlays, f)
+            end
+            return f
+        end
+
+        local baseCount = ns.GetForeverAuraGlowCount()
+        ns._TestForeverStyleAuraButton(btn, {
+            width = 30,
+            height = 25,
+            withBar = false,
+            withGlow = true,
+            glowGroupKey = "forever_buffs",
+        })
+        AreEqual(ns.GetForeverAuraGlowCount(), baseCount + 1, "initial glow entry registered")
+
+        local host = ns._TestGetForeverGlowHost()
+        IsTrue(host ~= nil and host:IsShown(), "glow host shown on registration")
+
+        -- 1) Shown button in 5s window -> alpha 1; hiding button -> alpha 0 immediately.
+        ns._TestForeverGlowTick()
+        local firstOverlay = createdOverlays[1]
+        IsTrue(firstOverlay ~= nil, "first overlay created")
+        AreEqual(firstOverlay:GetAlpha(), 1, "shown aura button glows")
+
+        isButtonShown = false
+        ns._TestForeverGlowTick()
+        AreEqual(firstOverlay:GetAlpha(), 0, "hidden aura button clears glow overlay alpha to 0")
+
+        -- 2) Re-init on the same auraFrame replaces & hides the old overlay without growing count.
+        isButtonShown = true
+        ns._TestForeverStyleAuraButton(btn, {
+            width = 30,
+            height = 25,
+            withBar = false,
+            withGlow = true,
+            glowGroupKey = "forever_buffs",
+        })
+        _G.CreateFrame = prevCreateFrame
+        AreEqual(ns.GetForeverAuraGlowCount(), baseCount + 1, "re-init reuses entry without growing count")
+        IsFalse(firstOverlay:IsShown(), "previous overlay hidden on re-init")
+
+        -- 3) Host OnUpdate stays shown during probe backoff and recovers once duration resolves.
+        local prevEntries = ns._TestSwapForeverGlowEntries({})
+        local lazyDurObj = nil
+        local backoffBtn = CreateFrame("Frame")
+        backoffBtn.SetCooldown = function() end
+        backoffBtn.SetCountText = function() end
+        backoffBtn.SetDurationText = function() end
+        backoffBtn.SetDurationCooldown = function() end
+        backoffBtn.SetDurationBar = function(_, bar)
+            bar.GetTimerDuration = function() return lazyDurObj end
+        end
+        local backoffOverlays = {}
+        _G.CreateFrame = function(frameType, name, parent, template)
+            local f = prevCreateFrame(frameType, name, parent, template)
+            local liveHost = ns._TestGetForeverGlowHost()
+            if liveHost and parent == liveHost then
+                table.insert(backoffOverlays, f)
+            end
+            return f
+        end
+        ns._TestForeverStyleAuraButton(backoffBtn, {
+            width = 30,
+            height = 25,
+            withBar = true,
+            withGlow = true,
+            glowGroupKey = "forever_buffs",
+        })
+        _G.CreateFrame = prevCreateFrame
+
+        local onUpdate = host:GetScript("OnUpdate")
+        IsTrue(type(onUpdate) == "function", "glow host exposes OnUpdate script")
+        local baseT = GetMockTime()
+        SetMockTime(baseT + 1.0)
+        onUpdate(host, 0.06)
+        IsTrue(host:IsShown(), "glow host stays shown during backoff instead of permanently hiding")
+        AreEqual(backoffOverlays[1]:GetAlpha(), 0, "unresolved entry stays alpha 0 during backoff")
+
+        -- Now duration resolves; advance past 0.5s backoff and verify host recovers on OnUpdate.
+        lazyDurObj = { EvaluateRemainingDuration = function() return 1 end }
+        SetMockTime(baseT + 1.6)
+        onUpdate(host, 0.06)
+        IsTrue(host:IsShown(), "glow host remains shown after backoff recovery")
+        AreEqual(backoffOverlays[1]:GetAlpha(), 1, "overlay recovers once duration resolves past backoff")
+        ns._TestSwapForeverGlowEntries(prevEntries)
+
+        ns.isForever = prevForever
+        _G.C_CurveUtil = prevCurveUtil
+        _G.Enum = prevEnum
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.showForeverAuraGlow = prevShowGlow
+            SuperSwingTimerDB.showForeverBuffIcons = prevBuffToggle
+            SuperSwingTimerDB.showForeverDebuffIcons = prevDebuffToggle
+            ns.RefreshForeverAuraGlows()
+        end
+    end
+
+    function V049:WarriorExecute_InReactiveProcs()
+        local prevForever = ns.isForever
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevClass = ns.playerClass
+        local prevSecret = ns.IsAuraDataSecret
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevShowWarriorBuffs = SuperSwingTimerDB and SuperSwingTimerDB.showWarriorBuffIcons
+
+        local list = ns.REACTIVE_PROC_SPELLS and ns.REACTIVE_PROC_SPELLS.WARRIOR
+        IsTrue(type(list) == "table", "WARRIOR reactive proc list exists")
+        local execEntry = nil
+        for _, e in ipairs(list) do
+            if e.spellId == 5308 then
+                execEntry = e
+                break
+            end
+        end
+        IsTrue(execEntry ~= nil, "Execute (5308) registered in REACTIVE_PROC_SPELLS.WARRIOR")
+        IsTrue(execEntry and type(execEntry.spellIDs) == "table" and #execEntry.spellIDs >= 5,
+            "Execute entry includes rank spellIDs")
+
+        ns.isForever = true
+        ns.foreverNativeAuraIcons = true
+        ns.playerClass = "WARRIOR"
+        ns.IsAuraDataSecret = function() return true end
+        if SuperSwingTimerDB then SuperSwingTimerDB.showWarriorBuffIcons = true end
+
+        local usable5308 = true
+        _G.IsPlayerSpell = function(id) return id == 5308 end
+        _G.C_Spell = {
+            IsSpellUsable = function(id) return (id == 5308 and usable5308), false end,
+            GetSpellTexture = function(id) return id == 5308 and 135358 or nil end,
+            GetSpellCooldown = function() return { startTime = 0, duration = 0 } end,
+        }
+
+        ns.UpdateForeverReactiveProcs()
+        local state = ns.foreverAura
+        IsTrue(state.reactiveContainer ~= nil and state.reactiveContainer:IsShown(),
+            "Warrior reactive container shows when Execute is usable")
+        IsTrue(state.reactiveIcons and state.reactiveIcons[1] and state.reactiveIcons[1]._lastSpellId == 5308,
+            "Execute icon rendered in Warrior reactive row")
+
+        usable5308 = false
+        ns.UpdateForeverReactiveProcs()
+        IsFalse(state.reactiveContainer and state.reactiveContainer:IsShown(),
+            "Warrior reactive container hides when Execute is not usable")
+
+        ns.isForever = prevForever
+        ns.foreverNativeAuraIcons = prevNative
+        ns.playerClass = prevClass
+        ns.IsAuraDataSecret = prevSecret
+        _G.C_Spell = prevCSpell
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        if SuperSwingTimerDB then SuperSwingTimerDB.showWarriorBuffIcons = prevShowWarriorBuffs end
+        ns.UpdateForeverReactiveProcs()
+    end
+
+    function V049:HunterAspectOfTheBeast_ForeverUtilityPermanentAuras()
+        -- Verify Aspect of the Beast ranks exist in both CLASS_UTILITY_SPELLS and FOREVER_UTILITY_SPELLS
+        local beastRanks = { [13161] = false, [1299445] = false, [1299446] = false, [1299447] = false }
+        for _, id in ipairs(ns.FOREVER_UTILITY_SPELLS and ns.FOREVER_UTILITY_SPELLS.HUNTER or {}) do
+            if beastRanks[id] ~= nil then beastRanks[id] = true end
+        end
+        for id, found in pairs(beastRanks) do
+            IsTrue(found, "FOREVER_UTILITY_SPELLS.HUNTER includes Aspect of the Beast ID " .. tostring(id))
+        end
+
+        -- Verify SuperSwingTimer_Forever.lua does not pass maxDuration on forever_utility
+        -- (Blizzard_AuraContainerUtil drops duration==0 permanent auras when maxDuration is set).
+        local foreverSrc = ReadSourceFile("SuperSwingTimer_Forever.lua")
+        IsTrue(foreverSrc ~= nil, "SuperSwingTimer_Forever.lua readable")
+        local utilBlock = foreverSrc and foreverSrc:match('CreateAuraGroupContainer%("forever_utility".-%b{}%)')
+        IsTrue(utilBlock ~= nil, "forever_utility CreateAuraGroupContainer call found")
+        IsFalse(utilBlock and utilBlock:find("maxDuration", 1, true) ~= nil,
+            "forever_utility omits maxDuration so permanent Aspects are never filtered out")
+    end
+
+    function V049:ForeverRacials_SkyborneAndAllRacesAndSniperShot()
+        local rb = ns.FOREVER_RACIAL_BUFFS
+        IsTrue(type(rb) == "table", "FOREVER_RACIAL_BUFFS exists")
+
+        local function hasAll(list, expected, label)
+            local set = {}
+            for _, id in ipairs(list or {}) do set[id] = true end
+            for _, id in ipairs(expected) do
+                IsTrue(set[id] == true, label .. " includes " .. tostring(id))
+            end
+        end
+
+        hasAll(rb.Skyborne, { 1259416, 1259686, 1259705, 1259691 }, "Skyborne")
+        hasAll(rb.Orc, { 20572, 1299026 }, "Orc")
+        hasAll(rb.Troll, { 20554, 26297, 1260270 }, "Troll")
+        hasAll(rb.NightElf, { 58984, 1259799 }, "NightElf")
+        hasAll(rb.Human, { 20600, 1259718 }, "Human")
+        hasAll(rb.Gnome, { 20589, 1259812, 1259813, 1259817, 1259821, 1259823 }, "Gnome")
+        hasAll(rb.Undead, { 7744, 20577 }, "Undead")
+
+        local prevForever = ns.isForever
+        local prevClassic = ns.isClassicEra
+        local prevTBC = ns.isTBC
+        local prevTitan = ns.isTitanforge
+        local prevUnitRace = rawget(_G, "UnitRace")
+
+        ns.isForever = true
+        ns.isClassicEra = false
+        ns.isTBC = false
+        ns.isTitanforge = false
+        _G.UnitRace = function() return "Troll", "Troll" end
+        local foreverHunter = ns.GetCooldownHUDCatalogForClass("HUNTER")
+        local fMap = {}
+        for _, item in ipairs(foreverHunter) do fMap[item.key] = item end
+        IsTrue(fMap.rapid_regeneration ~= nil, "Forever Troll includes Rapid Regeneration in Cooldown HUD")
+        IsTrue(fMap.sniper_shot ~= nil, "Forever Hunter includes Sniper Shot in Cooldown HUD")
+
+        ns.isForever = false
+        ns.isClassicEra = true
+        local eraHunter = ns.GetCooldownHUDCatalogForClass("HUNTER")
+        local eMap = {}
+        for _, item in ipairs(eraHunter) do eMap[item.key] = item end
+        AreEqual(eMap.rapid_regeneration, nil, "Classic Era excludes Forever Rapid Regeneration")
+        AreEqual(eMap.sniper_shot, nil, "Classic Era excludes Forever Sniper Shot")
+
+        ns.isForever = prevForever
+        ns.isClassicEra = prevClassic
+        ns.isTBC = prevTBC
+        ns.isTitanforge = prevTitan
+        _G.UnitRace = prevUnitRace
+    end
+
+    function V049:ForeverDebuff_NativePandemicRegionRegistration()
+        local prevShowGlow = SuperSwingTimerDB and SuperSwingTimerDB.showForeverAuraGlow
+        local prevGlowEffects = SuperSwingTimerDB and SuperSwingTimerDB.showGlowEffects
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.showForeverAuraGlow = false
+            SuperSwingTimerDB.showGlowEffects = true
+        end
+
+        local debuffRegions = {}
+        local debuffAnims = {}
+        local pandemicArtFrames = {}
+        local animPlayed = false
+        local debuffBtn = CreateFrame("Frame")
+        debuffBtn.SetIcon = function() end
+        debuffBtn.SetDurationText = function() end
+        debuffBtn.SetApplicationCount = function() end
+        debuffBtn.SetDurationBar = function() end
+        debuffBtn.SetDurationCooldown = function() end
+        debuffBtn.GetAuraDuration = function()
+            return { EvaluateRemainingDuration = function() return 0 end }
+        end
+        debuffBtn.AddPandemicRegion = function(_, region)
+            debuffRegions[#debuffRegions + 1] = region
+        end
+        debuffBtn.AddPandemicActiveAnimation = function(_, ag)
+            debuffAnims[#debuffAnims + 1] = ag
+        end
+
+        local pandemicFrame = nil
+        local origCreateFrame = _G.CreateFrame
+        _G.CreateFrame = function(ftype, name, parent, tmpl)
+            local f = origCreateFrame(ftype, name, parent, tmpl)
+            if parent == debuffBtn and ftype == "Frame" then
+                pandemicFrame = f
+                f.CreateAnimationGroup = function()
+                    local anim = {
+                        SetFromAlpha = function() end,
+                        SetToAlpha = function() end,
+                        SetDuration = function() end,
+                        SetOrder = function() end,
+                    }
+                    return {
+                        CreateAnimation = function() return anim end,
+                        SetLooping = function() end,
+                        Play = function() animPlayed = true end,
+                    }
+                end
+            elseif pandemicFrame and parent == pandemicFrame and ftype == "Frame" then
+                pandemicArtFrames[#pandemicArtFrames + 1] = f
+            end
+            return f
+        end
+
+        ns._TestForeverStyleAuraButton(debuffBtn, {
+            width = 30,
+            height = 25,
+            withBar = true,
+            withGlow = true,
+            glowGroupKey = "forever_debuffs",
+        })
+        _G.CreateFrame = origCreateFrame
+
+        AreEqual(#debuffRegions, 1, "forever_debuffs registers one native pandemic region even when glow starts disabled")
+        IsFalse(debuffRegions[1]:IsShown(), "pandemic region starts hidden until CustomAuraButton enters window")
+        AreEqual(#debuffAnims, 1, "forever_debuffs registers one native pandemic active animation")
+        IsFalse(animPlayed, "addon does not manually Play() pandemic animation (Blizzard CustomAuraButton owns it)")
+        IsTrue(#pandemicArtFrames == 1, "inner pandemicArt frame created")
+        AreEqual(pandemicArtFrames[1]:GetAlpha(), 0, "pandemicArt starts at alpha 0 when glow is disabled")
+
+        if SuperSwingTimerDB then SuperSwingTimerDB.showForeverAuraGlow = true end
+        ns.RefreshForeverAuraGlows()
+        AreEqual(pandemicArtFrames[1]:GetAlpha(), 1, "RefreshForeverAuraGlows enables existing pandemicArt alpha")
+
+        if SuperSwingTimerDB then SuperSwingTimerDB.showForeverAuraGlow = false end
+        ns.RefreshForeverAuraGlows()
+        AreEqual(pandemicArtFrames[1]:GetAlpha(), 0, "RefreshForeverAuraGlows disables existing pandemicArt alpha")
+
+        -- forever_buffs must NOT register pandemic regions
+        local buffRegions = {}
+        local buffBtn = CreateFrame("Frame")
+        buffBtn.SetIcon = function() end
+        buffBtn.SetDurationText = function() end
+        buffBtn.SetApplicationCount = function() end
+        buffBtn.SetDurationBar = function() end
+        buffBtn.SetDurationCooldown = function() end
+        buffBtn.GetAuraDuration = function()
+            return { EvaluateRemainingDuration = function() return 0 end }
+        end
+        buffBtn.AddPandemicRegion = function(_, region)
+            buffRegions[#buffRegions + 1] = region
+        end
+        ns._TestForeverStyleAuraButton(buffBtn, {
+            width = 30,
+            height = 25,
+            withBar = false,
+            withGlow = true,
+            glowGroupKey = "forever_buffs",
+        })
+        AreEqual(#buffRegions, 0, "forever_buffs does not register pandemic regions")
+
+        if SuperSwingTimerDB then
+            SuperSwingTimerDB.showForeverAuraGlow = prevShowGlow
+            SuperSwingTimerDB.showGlowEffects = prevGlowEffects
+        end
+    end
+
+    function V049:ForeverCheetahGlow_ParentedToUIParentAndNeverCentersOnGlowHost()
+        local state = ns.foreverAura
+        local prevGlow = state.cheetahGlow
+        local prevAnchor = state.cheetahGlowAnchor
+        local prevStanceContainer = state.stanceContainer
+        local prevShapeshift = state.shapeshiftIcon
+        local prevShowGlow = SuperSwingTimerDB and SuperSwingTimerDB.showGlowEffects
+
+        state.cheetahGlow = nil
+        state.cheetahGlowAnchor = nil
+        state.stanceContainer = nil
+        state.shapeshiftIcon = nil
+        if SuperSwingTimerDB then SuperSwingTimerDB.showGlowEffects = true end
+
+        -- 1) With no stanceContainer or shapeshiftIcon, Cheetah (5118) must NOT anchor to foreverGlowHost.
+        ns._TestUpdateCheetahGlow(5118)
+        AreEqual(state.cheetahGlowAnchor, nil, "cheetahGlow does not fall back to foreverGlowHost")
+        if state.cheetahGlow then
+            IsFalse(state.cheetahGlow:IsShown(), "cheetahGlow stays hidden when no stance anchor exists")
+        end
+
+        -- 2) With shapeshiftIcon present, cheetahGlow parents to UIParent, anchors to shapeshiftIcon, and shows.
+        local fakeIcon = CreateFrame("Frame", nil, UIParent)
+        state.shapeshiftIcon = fakeIcon
+        ns._TestUpdateCheetahGlow(5118)
+        IsTrue(state.cheetahGlow ~= nil, "cheetahGlow frame created")
+        AreEqual(state.cheetahGlow:GetParent(), UIParent, "cheetahGlow is parented to UIParent, not foreverGlowHost")
+        AreEqual(state.cheetahGlowAnchor, fakeIcon, "cheetahGlow anchors to shapeshiftIcon")
+        IsTrue(state.cheetahGlow:IsShown(), "cheetahGlow shows for Aspect of the Cheetah (5118)")
+
+        -- 3) Disabled showGlowEffects hides cheetahGlow via RefreshForeverAuraGlows even if stanceIconSpellID is unchanged.
+        local prevStanceSpellID = state.stanceIconSpellID
+        state.stanceIconSpellID = 5118
+        if SuperSwingTimerDB then SuperSwingTimerDB.showGlowEffects = false end
+        ns.RefreshForeverAuraGlows()
+        IsFalse(state.cheetahGlow:IsShown(), "cheetahGlow hides when showGlowEffects is disabled via RefreshForeverAuraGlows")
+        state.stanceIconSpellID = prevStanceSpellID
+
+        state.cheetahGlow = prevGlow
+        state.cheetahGlowAnchor = prevAnchor
+        state.stanceContainer = prevStanceContainer
+        state.shapeshiftIcon = prevShapeshift
+        if SuperSwingTimerDB then SuperSwingTimerDB.showGlowEffects = prevShowGlow end
+    end
+
+    function V049:ForeverReactiveContainer_MatchesAuraStrata()
+        local prevForever = ns.isForever
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevClass = ns.playerClass
+        local prevSecret = ns.IsAuraDataSecret
+        local prevCSpell = rawget(_G, "C_Spell")
+        local prevIsPlayerSpell = rawget(_G, "IsPlayerSpell")
+        local prevShowWarriorBuffs = SuperSwingTimerDB and SuperSwingTimerDB.showWarriorBuffIcons
+
+        ns.isForever = true
+        ns.foreverNativeAuraIcons = true
+        ns.playerClass = "WARRIOR"
+        ns.IsAuraDataSecret = function() return true end
+        if SuperSwingTimerDB then SuperSwingTimerDB.showWarriorBuffIcons = true end
+        _G.IsPlayerSpell = function(id) return id == 5308 end
+        _G.C_Spell = {
+            IsSpellUsable = function(id) return id == 5308, false end,
+            GetSpellTexture = function() return 135358 end,
+            GetSpellCooldown = function() return { startTime = 0, duration = 0 } end,
+        }
+
+        ns.UpdateForeverReactiveProcs()
+        local c = ns.foreverAura and ns.foreverAura.reactiveContainer
+        IsTrue(c ~= nil, "reactiveContainer exists")
+        if c and c.GetFrameStrata then
+            AreEqual(c:GetFrameStrata(), "DIALOG", "reactiveContainer uses DIALOG strata matching Forever aura rows")
+        end
+
+        ns.isForever = prevForever
+        ns.foreverNativeAuraIcons = prevNative
+        ns.playerClass = prevClass
+        ns.IsAuraDataSecret = prevSecret
+        _G.C_Spell = prevCSpell
+        _G.IsPlayerSpell = prevIsPlayerSpell
+        if SuperSwingTimerDB then SuperSwingTimerDB.showWarriorBuffIcons = prevShowWarriorBuffs end
+        ns.UpdateForeverReactiveProcs()
+    end
+
+    function V049:WarriorLegacyExecute_HiddenOnForeverHandover()
+        local prevForever = ns.isForever
+        local prevNative = ns.foreverNativeAuraIcons
+        local prevSecret = ns.IsAuraDataSecret
+        local prevUpdater = ns.UpdateWarriorBuffIcons
+        local prevHide = ns.HideWarriorBuffIconsForForever
+        local prevHiddenFlag = ns._foreverWarriorBuffsHidden
+
+        local legacyRuns = 0
+        local hideCalls = 0
+        ns.isForever = true
+        ns.foreverNativeAuraIcons = true
+        ns.IsAuraDataSecret = function() return true end
+        ns._foreverWarriorBuffsHidden = false
+        ns.UpdateWarriorBuffIcons = function() legacyRuns = legacyRuns + 1 end
+        ns.HideWarriorBuffIconsForForever = function()
+            hideCalls = hideCalls + 1
+            ns._foreverWarriorBuffsHidden = true
+        end
+
+        -- WrapLegacyIconUpdaters wraps ns.UpdateWarriorBuffIcons once per name;
+        -- verify HideWarriorBuffIconsForForever contract + readable reset.
+        local fnSrc = ReadSourceFile("SuperSwingTimer_Forever.lua")
+        IsTrue(fnSrc and fnSrc:find('fnName == "UpdateWarriorBuffIcons" and ns.HideWarriorBuffIconsForForever', 1, true) ~= nil,
+            "WrapLegacyIconUpdaters hides legacy Warrior buff icons on secret handover")
+        IsTrue(fnSrc and fnSrc:find('ns._foreverWarriorBuffsHidden = false', 1, true) ~= nil,
+            "WrapLegacyIconUpdaters resets _foreverWarriorBuffsHidden when aura data becomes readable")
+        ns.HideWarriorBuffIconsForForever()
+        AreEqual(hideCalls, 1, "HideWarriorBuffIconsForForever callable")
+        AreEqual(legacyRuns, 0, "legacy updater not invoked")
+
+        ns.isForever = prevForever
+        ns.foreverNativeAuraIcons = prevNative
+        ns.IsAuraDataSecret = prevSecret
+        ns.UpdateWarriorBuffIcons = prevUpdater
+        ns.HideWarriorBuffIconsForForever = prevHide
+        ns._foreverWarriorBuffsHidden = prevHiddenFlag
     end
 
     local nGroups = 0
