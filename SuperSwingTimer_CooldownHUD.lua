@@ -42,23 +42,24 @@ local DEFAULT_FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- variants are class-locked exactly as Swedge ships them (Warrior/Rogue
 -- Forever primaries; no Classic Eureka exists).
 local SHARED_RACIAL_CATALOG = {
-    { key = "blood_fury",       name = "Blood Fury",          category = "utility",   spellIDs = { 20572, 33697, 33702, 23234 } },
-    { key = "berserking",       name = "Berserking",          category = "utility",   spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
-    { key = "arcane_torrent",   name = "Arcane Torrent",      category = "utility",   spellIDs = { 28730, 25046, 50613 } },
-    { key = "war_stomp",        name = "War Stomp",           category = "utility",   spellIDs = { 20549 } },
-    { key = "stoneform",        name = "Stoneform",           category = "defensive", spellIDs = { 20594 } },
-    { key = "will_of_forsaken", name = "Will of the Forsaken", category = "defensive", spellIDs = { 7744 } },
-    { key = "escape_artist",    name = "Escape Artist",       category = "utility",   spellIDs = { 20589 } },
-    { key = "gift_of_naaru",    name = "Gift of the Naaru",   category = "defensive", spellIDs = { 28880 } },
-    { key = "perception",         name = "Perception",          category = "utility",   spellIDs = { 20600 } },
-    { key = "shadowmeld",         name = "Shadowmeld",          category = "defensive", spellIDs = { 20580, 58984 } },
-    { key = "eureka_warrior",     name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { WARRIOR = true }, spellIDs = { 1259813 } },
-    { key = "eureka_rogue",       name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { ROGUE = true }, spellIDs = { 1259812 } },
-    { key = "elunes_light",       name = "Elune's Light",       category = "defensive", foreverOnly = true, spellIDs = { 1259799 } },
-    { key = "will_to_survive",    name = "Will to Survive",     category = "defensive", foreverOnly = true, spellIDs = { 1259718 } },
-    { key = "read_leyline",       name = "Read Leyline",        category = "utility",   foreverOnly = true, spellIDs = { 1259705 } },
-    { key = "skysight",           name = "Skysight",            category = "utility",   foreverOnly = true, spellIDs = { 1259686 } },
-    { key = "walk_on_air",        name = "Walk on Air",         category = "utility",   foreverOnly = true, spellIDs = { 1259416 } },
+    { key = "blood_fury",       name = "Blood Fury",          category = "utility",   races = { Orc = true }, spellIDs = { 20572, 33697, 33702, 23234 } },
+    { key = "shatter_curse",    name = "Shatter Curse",       category = "defensive", foreverOnly = true, races = { Orc = true }, spellIDs = { 1299026 }, fallbackIcon = 136082 },
+    { key = "berserking",       name = "Berserking",          category = "utility",   races = { Troll = true }, spellIDs = { 20554, 26297, 26635, 20555, 20557, 20558 } },
+    { key = "arcane_torrent",   name = "Arcane Torrent",      category = "utility",   tbcPlus = true, excludeForever = true, races = { BloodElf = true }, spellIDs = { 28730, 25046, 50613 } },
+    { key = "war_stomp",        name = "War Stomp",           category = "utility",   races = { Tauren = true }, spellIDs = { 20549 } },
+    { key = "stoneform",        name = "Stoneform",           category = "defensive", races = { Dwarf = true }, spellIDs = { 20594 } },
+    { key = "will_of_forsaken", name = "Will of the Forsaken", category = "defensive", races = { Scourge = true, Undead = true }, spellIDs = { 7744 } },
+    { key = "escape_artist",    name = "Escape Artist",       category = "utility",   races = { Gnome = true }, spellIDs = { 20589 } },
+    { key = "gift_of_naaru",    name = "Gift of the Naaru",   category = "defensive", tbcPlus = true, excludeForever = true, races = { Draenei = true }, spellIDs = { 28880 } },
+    { key = "perception",       name = "Perception",          category = "utility",   races = { Human = true }, spellIDs = { 20600 } },
+    { key = "shadowmeld",       name = "Shadowmeld",          category = "defensive", races = { NightElf = true }, spellIDs = { 20580, 58984 } },
+    { key = "eureka_warrior",   name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { WARRIOR = true }, races = { Gnome = true }, spellIDs = { 1259813 } },
+    { key = "eureka_rogue",     name = "Eureka!",             category = "utility",   foreverOnly = true, classes = { ROGUE = true }, races = { Gnome = true }, spellIDs = { 1259812 } },
+    { key = "elunes_light",     name = "Elune's Light",       category = "defensive", foreverOnly = true, races = { NightElf = true }, spellIDs = { 1259799 } },
+    { key = "will_to_survive",  name = "Will to Survive",     category = "defensive", foreverOnly = true, races = { Human = true }, spellIDs = { 1259718 } },
+    { key = "read_leyline",     name = "Read Leyline",        category = "utility",   foreverOnly = true, requireKnown = true, spellIDs = { 1259705 } },
+    { key = "skysight",         name = "Skysight",            category = "utility",   foreverOnly = true, requireKnown = true, spellIDs = { 1259686 } },
+    { key = "walk_on_air",      name = "Walk on Air",         category = "utility",   foreverOnly = true, requireKnown = true, spellIDs = { 1259416 } },
 }
 
 -- Item slots (trinkets + consumables), ported from SwedgeTimer's shipped
@@ -97,15 +98,15 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "bloodthirst",        name = "Bloodthirst",          category = "offensive", spellIDs = { 23881, 23892, 23893, 23894, 30335 } },
         { key = "shield_slam",        name = "Shield Slam",          category = "offensive", spellIDs = { 23922, 23923, 23924, 23925, 25258, 30356 } },
         { key = "whirlwind",          name = "Whirlwind",            category = "offensive", spellIDs = { 1680 } },
-        { key = "bladestorm",         name = "Bladestorm",           category = "utility",   spellIDs = { 46924 } },
-        { key = "raging_blow",        name = "Raging Blow",          category = "offensive", spellIDs = { 402911 } },
-        { key = "quick_strike",       name = "Quick Strike",         category = "offensive", spellIDs = { 429765 } },
-        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", spellIDs = { 402927, 34428 } },
-        { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", spellIDs = { 1310222 } },
+        { key = "bladestorm",         name = "Bladestorm",           category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 46924 } },
+        { key = "raging_blow",        name = "Raging Blow",          category = "offensive", sodOnly = true, excludeForever = true, spellIDs = { 402911 } },
+        { key = "quick_strike",       name = "Quick Strike",         category = "offensive", sodOnly = true, excludeForever = true, spellIDs = { 429765 } },
+        { key = "victory_rush",       name = "Victory Rush",         category = "offensive", tbcPlus = true, allowSoD = true, spellIDs = { 402927, 34428 } },
+        { key = "spearing_strike",    name = "Spearing Strike",      category = "offensive", foreverOnly = true, spellIDs = { 1310222 } },
         { key = "death_wish",         name = "Death Wish",           category = "utility",   spellIDs = { 12292 } },
         { key = "recklessness",       name = "Recklessness",         category = "utility",   spellIDs = { 1719 } },
         { key = "sweeping_strikes",   name = "Sweeping Strikes",     category = "utility",   spellIDs = { 12328 } },
-        { key = "reckless_swings",    name = "Reckless Swings",      category = "utility",   spellIDs = { 1329555 } },
+        { key = "reckless_swings",    name = "Reckless Swings",      category = "utility",   foreverOnly = true, spellIDs = { 1329555 } },
         { key = "bloodrage",          name = "Bloodrage",            category = "utility",   spellIDs = { 2687 } },
         { key = "thunder_clap",       name = "Thunder Clap",         category = "offensive", spellIDs = { 6343, 8198, 8204, 8205, 11580, 11581, 25264 } },
         { key = "pummel",             name = "Pummel",               category = "utility",   spellIDs = { 6552, 6554 } },
@@ -114,27 +115,27 @@ local CLASS_COOLDOWN_CATALOG = {
         { key = "intercept",          name = "Intercept",            category = "utility",   spellIDs = { 20252, 20616, 20617, 25272, 25275 } },
         { key = "berserker_rage",     name = "Berserker Rage",       category = "utility",   spellIDs = { 18499 } },
         { key = "shield_block",       name = "Shield Block",         category = "defensive", spellIDs = { 2565 } },
-        { key = "spell_reflection",   name = "Spell Reflection",     category = "defensive", spellIDs = { 23920 } },
+        { key = "spell_reflection",   name = "Spell Reflection",     category = "defensive", tbcPlus = true, excludeForever = true, spellIDs = { 23920 } },
         { key = "retaliation",        name = "Retaliation",          category = "defensive", spellIDs = { 20230 } },
         { key = "last_stand",         name = "Last Stand",           category = "defensive", spellIDs = { 12975 } },
-        { key = "enraged_regen",      name = "Enraged Regeneration", category = "defensive", spellIDs = { 402913, 55694 } },
+        { key = "enraged_regen",      name = "Enraged Regeneration", category = "defensive", wotlkOrSoD = true, spellIDs = { 402913, 55694 } },
         { key = "shield_wall",        name = "Shield Wall",          category = "defensive", spellIDs = { 871 } },
     },
     PALADIN = {
         { key = "judgement",          name = "Judgement",            category = "offensive", spellIDs = { 20271, 20272, 34413, 54158 } },
-        { key = "holy_strike",        name = "Holy Strike",          category = "offensive", spellIDs = { 679 } },
+        { key = "holy_strike",        name = "Holy Strike",          category = "offensive", foreverOnly = true, spellIDs = { 679 } },
         { key = "holy_shock",         name = "Holy Shock",           category = "offensive", spellIDs = { 1311606, 20473, 20929, 20930, 27174, 33072 } },
-        { key = "crusader_strike",    name = "Crusader Strike",      category = "offensive", spellIDs = { 35395, 409553 } },
-        { key = "divine_storm",       name = "Divine Storm",         category = "offensive", spellIDs = { 53385, 407778 } },
+        { key = "crusader_strike",    name = "Crusader Strike",      category = "offensive", tbcPlus = true, sodOnly = true, excludeForever = true, spellIDs = { 35395, 409553 } },
+        { key = "divine_storm",       name = "Divine Storm",         category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 53385, 407778 } },
         { key = "consecration",       name = "Consecration",         category = "offensive", spellIDs = { 26573, 20116, 20922, 20923, 20924, 27173 } },
         { key = "exorcism",           name = "Exorcism",             category = "offensive", spellIDs = { 879, 5614, 5615, 10312, 10313, 10314, 27138 } },
         { key = "hammer_of_wrath",    name = "Hammer of Wrath",      category = "offensive", spellIDs = { 24275, 24274, 24239, 27180 } },
         { key = "holy_wrath",         name = "Holy Wrath",           category = "offensive", spellIDs = { 2812, 10318, 27139 } },
-        { key = "hammer_righteous",   name = "Hammer of Righteous",  category = "offensive", spellIDs = { 53595, 409456 } },
-        { key = "avenging_wrath",     name = "Avenging Wrath",       category = "utility",   spellIDs = { 31884 } },
+        { key = "hammer_righteous",   name = "Hammer of Righteous",  category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 53595, 409456 } },
+        { key = "avenging_wrath",     name = "Avenging Wrath",       category = "utility",   tbcPlus = true, spellIDs = { 31884 } },
         { key = "holy_shield",        name = "Holy Shield",          category = "defensive", spellIDs = { 20925, 20927, 20928, 27179, 1239570 } },
         { key = "hammer_of_justice",  name = "Hammer of Justice",    category = "utility",   spellIDs = { 853, 5588, 5589, 10308 } },
-        { key = "rebuke",             name = "Rebuke",               category = "utility",   spellIDs = { 409540, 96231 } },
+        { key = "rebuke",             name = "Rebuke",               category = "utility",   sodOnly = true, excludeForever = true, spellIDs = { 409540, 96231 } },
         { key = "blessing_freedom",   name = "Hand of Freedom",      category = "utility",   spellIDs = { 1044 } },
         { key = "blessing_prot",      name = "Hand of Protection",   category = "defensive", spellIDs = { 1022, 5599, 10278 } },
         { key = "divine_protection",  name = "Divine Protection",    category = "defensive", spellIDs = { 498, 5573 } },
@@ -146,88 +147,88 @@ local CLASS_COOLDOWN_CATALOG = {
     },
     SHAMAN = {
         { key = "stormstrike",        name = "Stormstrike",          category = "offensive", spellIDs = { 17364 } },
-        { key = "lava_lash",          name = "Lava Lash",            category = "offensive", spellIDs = { 60103, 408507 } },
+        { key = "lava_lash",          name = "Lava Lash",            category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 60103, 408507 } },
         { key = "earth_shock",        name = "Earth Shock",          category = "offensive", spellIDs = { 8042, 8044, 8045, 8046, 10412, 10413, 10414, 25454 } },
         { key = "flame_shock",        name = "Flame Shock",          category = "offensive", spellIDs = { 8050, 8052, 8053, 10447, 10448, 29228, 25457 } },
-        { key = "lava_burst",         name = "Lava Burst",           category = "offensive", spellIDs = { 51505, 408490 } },
+        { key = "lava_burst",         name = "Lava Burst",           category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 51505, 408490 } },
         { key = "chain_lightning",    name = "Chain Lightning",      category = "offensive", spellIDs = { 421, 930, 2860, 10605, 25439, 25442 } },
         { key = "fire_nova",          name = "Fire Nova",            category = "offensive", spellIDs = { 1535, 8498, 8499, 11314, 11315, 25547, 408331, 408341 } },
-        { key = "feral_spirit",       name = "Feral Spirit",         category = "utility",   spellIDs = { 51533 } },
-        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "utility",   spellIDs = { 30823, 425336 } },
-        { key = "fire_elemental",     name = "Fire Elemental Totem", category = "utility",   spellIDs = { 2894 } },
-        { key = "bloodlust",          name = "Bloodlust / Heroism",  category = "utility",   spellIDs = { 2825, 32182 } },
+        { key = "feral_spirit",       name = "Feral Spirit",         category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 51533 } },
+        { key = "shamanistic_rage",   name = "Shamanistic Rage",     category = "utility",   tbcPlus = true, allowSoD = true, spellIDs = { 30823, 425336 } },
+        { key = "fire_elemental",     name = "Fire Elemental Totem", category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 2894 } },
+        { key = "bloodlust",          name = "Bloodlust / Heroism",  category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 2825, 32182 } },
         { key = "elemental_mastery",  name = "Elemental Mastery",    category = "utility",   spellIDs = { 16166 } },
-        { key = "wind_shear",         name = "Wind Shear",           category = "utility",   spellIDs = { 57994 } },
+        { key = "wind_shear",         name = "Wind Shear",           category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 57994 } },
         { key = "grounding_totem",    name = "Grounding Totem",      category = "utility",   spellIDs = { 8177 } },
         { key = "natures_swiftness",  name = "Nature's Swiftness",   category = "defensive", spellIDs = { 16188 } },
-        { key = "earth_elemental",    name = "Earth Elemental Totem", category = "defensive", spellIDs = { 2062 } },
+        { key = "earth_elemental",    name = "Earth Elemental Totem", category = "defensive", tbcPlus = true, excludeForever = true, spellIDs = { 2062 } },
         { key = "tremor_totem",       name = "Tremor Totem",          category = "utility",   spellIDs = { 8143 } },
         { key = "mana_tide",          name = "Mana Tide Totem",       category = "utility",   spellIDs = { 16190, 17354, 17359 } },
-        { key = "totemic_recall",     name = "Totemic Recall",        category = "utility",   spellIDs = { 36936 } },
+        { key = "totemic_recall",     name = "Totemic Recall",        category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 36936 } },
         { key = "earthbind_totem",    name = "Earthbind Totem",       category = "utility",   spellIDs = { 2484 } },
     },
     HUNTER = {
-        { key = "kill_command",       name = "Kill Command",         category = "offensive", spellIDs = { 34026 } },
+        { key = "kill_command",       name = "Kill Command",         category = "offensive", tbcPlus = true, excludeForever = true, spellIDs = { 34026 } },
         { key = "aimed_shot",         name = "Aimed Shot",           category = "offensive", spellIDs = { 19434, 20900, 20901, 20902, 20903, 20904, 27065 } },
         { key = "arcane_shot",        name = "Arcane Shot",          category = "offensive", spellIDs = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287, 27019, 49044, 49045, 185358 } },
         { key = "multi_shot",         name = "Multi-Shot",           category = "offensive", spellIDs = { 2643, 14288, 14289, 14290, 25294, 27021 } },
-        { key = "strider_kick",       name = "Strider Kick",         category = "offensive", spellIDs = { 1317257 } },
-        { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", spellIDs = { 53209 } },
-        { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", spellIDs = { 53301 } },
-        { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", spellIDs = { 415320 } },
+        { key = "strider_kick",       name = "Strider Kick",         category = "offensive", foreverOnly = true, spellIDs = { 1317257 } },
+        { key = "chimera_shot",       name = "Chimera Shot",         category = "offensive", wotlkPlus = true, excludeForever = true, spellIDs = { 53209 } },
+        { key = "explosive_shot",     name = "Explosive Shot",       category = "offensive", wotlkPlus = true, excludeForever = true, spellIDs = { 53301 } },
+        { key = "flanking_strike",    name = "Flanking Strike",      category = "offensive", sodOnly = true, excludeForever = true, spellIDs = { 415320 } },
         { key = "raptor_strike",      name = "Raptor Strike",        category = "offensive", spellIDs = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266, 27014 } },
-        { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
+        { key = "summon_hawk",        name = "Summon Hawk",          category = "offensive", foreverOnly = true, spellIDs = { 1293241, 1293525, 1293526, 1293527 } },
         { key = "volley",             name = "Volley",               category = "utility",   spellIDs = { 1510, 14294, 14295, 27022 } },
         { key = "rapid_fire",         name = "Rapid Fire",           category = "utility",   spellIDs = { 3045 } },
         { key = "bestial_wrath",      name = "Bestial Wrath",        category = "utility",   spellIDs = { 19574 } },
-        { key = "readiness",          name = "Readiness",            category = "utility",   spellIDs = { 23989 } },
+        { key = "readiness",          name = "Readiness",            category = "utility",   tbcPlus = true, spellIDs = { 23989 } },
         { key = "intimidation",       name = "Intimidation",         category = "utility",   spellIDs = { 19577 } },
-        { key = "misdirection",       name = "Misdirection",         category = "utility",   spellIDs = { 34477 } },
+        { key = "misdirection",       name = "Misdirection",         category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 34477 } },
         { key = "scatter_shot",       name = "Scatter Shot",         category = "utility",   spellIDs = { 19503 } },
         { key = "disengage",          name = "Disengage",            category = "defensive", spellIDs = { 781, 14272, 14273, 27015 } },
         { key = "feign_death",        name = "Feign Death",          category = "defensive", spellIDs = { 5384 } },
         { key = "deterrence",         name = "Deterrence",           category = "defensive", spellIDs = { 19263 } },
-        { key = "deadly_aspects",     name = "Deadly Aspects",       category = "utility",   spellIDs = { 19552 } },
+        { key = "deadly_aspects",     name = "Deadly Aspects",       category = "utility",   foreverOnly = true, spellIDs = { 19552 } },
         { key = "tranquilizing_shot", name = "Tranquilizing Shot",   category = "utility",   spellIDs = { 19801 } },
         { key = "flare",              name = "Flare",                category = "utility",   spellIDs = { 1543 } },
     },
     ROGUE = {
         { key = "adrenaline_rush",    name = "Adrenaline Rush",      category = "utility",   spellIDs = { 13750 } },
         { key = "blade_flurry",       name = "Blade Flurry",         category = "utility",   spellIDs = { 13877 } },
-        { key = "killing_spree",      name = "Killing Spree",        category = "utility",   spellIDs = { 51690 } },
-        { key = "shadow_dance",       name = "Shadow Dance",         category = "utility",   spellIDs = { 51713 } },
+        { key = "killing_spree",      name = "Killing Spree",        category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 51690 } },
+        { key = "shadow_dance",       name = "Shadow Dance",         category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 51713 } },
         { key = "cold_blood",         name = "Cold Blood",           category = "utility",   spellIDs = { 14177 } },
         { key = "ghostly_strike",     name = "Ghostly Strike",       category = "offensive", spellIDs = { 14278 } },
-        { key = "shank",              name = "Shank",                category = "offensive", spellIDs = { 1329283 } },
-        { key = "venom",              name = "Venom",                category = "offensive", spellIDs = { 1329328 } },
+        { key = "shank",              name = "Shank",                category = "offensive", foreverOnly = true, spellIDs = { 1329283 } },
+        { key = "venom",              name = "Venom",                category = "offensive", foreverOnly = true, spellIDs = { 1329328 } },
         { key = "premeditation",      name = "Premeditation",        category = "utility",   spellIDs = { 14179, 14183 } },
         { key = "preparation",        name = "Preparation",          category = "utility",   spellIDs = { 14185 } },
         { key = "kick",               name = "Kick",                 category = "utility",   spellIDs = { 1766, 1767, 1768, 1769, 38768 } },
         { key = "kidney_shot",        name = "Kidney Shot",          category = "utility",   spellIDs = { 408, 8643 } },
-        { key = "shadowstep",         name = "Shadowstep",           category = "utility",   spellIDs = { 36554, 400016 } },
+        { key = "shadowstep",         name = "Shadowstep",           category = "utility",   tbcPlus = true, allowSoD = true, spellIDs = { 36554, 400016 } },
         { key = "blind",              name = "Blind",                category = "utility",   spellIDs = { 2094 } },
         { key = "gouge",              name = "Gouge",                category = "utility",   spellIDs = { 1776 } },
         { key = "sprint",             name = "Sprint",               category = "defensive", spellIDs = { 2983, 8696, 11305 } },
         { key = "evasion",            name = "Evasion",              category = "defensive", spellIDs = { 5277, 26669 } },
         { key = "vanish",             name = "Vanish",               category = "defensive", spellIDs = { 1856, 1857, 26889 } },
-        { key = "cloak_of_shadows",   name = "Cloak of Shadows",     category = "defensive", spellIDs = { 31224, 31209 } },
+        { key = "cloak_of_shadows",   name = "Cloak of Shadows",     category = "defensive", tbcPlus = true, excludeForever = true, spellIDs = { 31224, 31209 } },
     },
     DRUID = {
         { key = "tigers_fury",        name = "Tiger's Fury",         category = "offensive", spellIDs = { 5217, 6793, 9845, 9846 } },
-        { key = "berserk",            name = "Berserk",              category = "utility",   spellIDs = { 50334, 417141, 106951 } },
+        { key = "berserk",            name = "Berserk",              category = "utility",   wotlkOrSoD = true, spellIDs = { 50334, 417141, 106951 } },
         { key = "primal_bite",        name = "Primal Bite",          category = "offensive", spellIDs = { 407995 }, foreverOnly = true },
-        { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", spellIDs = { 33878, 33986, 33987, 409805 } },
+        { key = "mangle_bear",        name = "Mangle (Bear)",        category = "offensive", tbcPlus = true, allowSoD = true, excludeForever = true, spellIDs = { 33878, 33986, 33987, 409805 } },
         { key = "enrage_druid",       name = "Enrage",               category = "utility",   spellIDs = { 5229 } },
-        { key = "starfall",           name = "Starfall",             category = "utility",   spellIDs = { 48505, 53201 } },
-        { key = "force_of_nature",    name = "Force of Nature",      category = "utility",   spellIDs = { 33831 } },
+        { key = "starfall",           name = "Starfall",             category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 48505, 53201 } },
+        { key = "force_of_nature",    name = "Force of Nature",      category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 33831 } },
         { key = "innervate",          name = "Innervate",            category = "utility",   spellIDs = { 29166 } },
         { key = "feral_charge",       name = "Feral Charge",         category = "utility",   spellIDs = { 16979 } },
-        { key = "skull_bash",         name = "Skull Bash",           category = "utility",   spellIDs = { 407995 }, excludeForever = true },
+        { key = "skull_bash",         name = "Skull Bash",           category = "utility",   sodOnly = true, spellIDs = { 407995 }, excludeForever = true },
         { key = "bash",               name = "Bash",                 category = "utility",   spellIDs = { 5211, 6798, 8983 } },
         { key = "dash",               name = "Dash",                 category = "defensive", spellIDs = { 1850, 9821 } },
         { key = "barkskin",           name = "Barkskin",             category = "defensive", spellIDs = { 22812 } },
         { key = "frenzied_regen",     name = "Frenzied Regen",       category = "defensive", spellIDs = { 22842, 22895, 22896 } },
-        { key = "survival_instincts", name = "Survival Instincts",   category = "defensive", spellIDs = { 61336, 408005 } },
+        { key = "survival_instincts", name = "Survival Instincts",   category = "defensive", wotlkOrSoD = true, spellIDs = { 61336, 408005 } },
         { key = "rebirth",            name = "Rebirth",               category = "defensive", spellIDs = { 20484, 20707, 20708, 20709, 20710, 20711, 25298, 20739, 20742, 20747, 20748 } },
         { key = "challenging_roar",   name = "Challenging Roar",      category = "utility",   spellIDs = { 5209 } },
         { key = "growl",              name = "Growl",                 category = "utility",   spellIDs = { 6795 } },
@@ -236,7 +237,7 @@ local CLASS_COOLDOWN_CATALOG = {
     MAGE = {
         { key = "fire_blast",         name = "Fire Blast",           category = "offensive", spellIDs = { 2136, 2137, 2138, 8412, 8413, 10197, 10199, 27078, 27079 } },
         { key = "cone_of_cold",       name = "Cone of Cold",         category = "offensive", spellIDs = { 120, 8492, 10159, 10160, 10161, 27087 } },
-        { key = "icy_veins",          name = "Icy Veins",            category = "utility",   spellIDs = { 12472 } },
+        { key = "icy_veins",          name = "Icy Veins",            category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 12472 } },
         { key = "arcane_power",       name = "Arcane Power",         category = "utility",   spellIDs = { 12042 } },
         { key = "combustion",         name = "Combustion",           category = "utility",   spellIDs = { 11129 } },
         { key = "presence_of_mind",   name = "Presence of Mind",     category = "utility",   spellIDs = { 12043 } },
@@ -248,41 +249,41 @@ local CLASS_COOLDOWN_CATALOG = {
     },
     WARLOCK = {
         { key = "conflagrate",        name = "Conflagrate",          category = "offensive", spellIDs = { 17962, 18930, 18931, 18932, 27266, 30912 } },
-        { key = "chaos_bolt",         name = "Chaos Bolt",           category = "offensive", spellIDs = { 50796, 403629 } },
-        { key = "haunt",              name = "Haunt",                category = "offensive", spellIDs = { 48181, 403501 } },
-        { key = "metamorphosis",      name = "Metamorphosis",        category = "utility",   spellIDs = { 47241, 403789 } },
-        { key = "demonic_empower",    name = "Demonic Empowerment",  category = "utility",   spellIDs = { 47193 } },
+        { key = "chaos_bolt",         name = "Chaos Bolt",           category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 50796, 403629 } },
+        { key = "haunt",              name = "Haunt",                category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 48181, 403501 } },
+        { key = "metamorphosis",      name = "Metamorphosis",        category = "utility",   wotlkOrSoD = true, excludeForever = true, spellIDs = { 47241, 403789 } },
+        { key = "demonic_empower",    name = "Demonic Empowerment",  category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 47193 } },
         { key = "amplify_curse",      name = "Amplify Curse",        category = "utility",   spellIDs = { 18288 } },
         { key = "fel_domination",     name = "Fel Domination",       category = "utility",   spellIDs = { 18708 } },
-        { key = "shadowfury",         name = "Shadowfury",           category = "utility",   spellIDs = { 30283 } },
+        { key = "shadowfury",         name = "Shadowfury",           category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 30283 } },
         { key = "death_coil",         name = "Death Coil",           category = "defensive", spellIDs = { 6789, 17925, 17926, 27223 } },
-        { key = "soulshatter",        name = "Soulshatter",          category = "defensive", spellIDs = { 29858 } },
+        { key = "soulshatter",        name = "Soulshatter",          category = "defensive", tbcPlus = true, excludeForever = true, spellIDs = { 29858 } },
     },
     PRIEST = {
         { key = "mind_blast",         name = "Mind Blast",           category = "offensive", spellIDs = { 8092, 8102, 8103, 8104, 8105, 8106, 10945, 10946, 10947, 25372, 25375 } },
-        { key = "shadow_word_death",  name = "Shadow Word: Death",   category = "offensive", spellIDs = { 32379, 32996, 401977 } },
-        { key = "penance",            name = "Penance",              category = "offensive", spellIDs = { 47540, 402174 } },
+        { key = "shadow_word_death",  name = "Shadow Word: Death",   category = "offensive", tbcPlus = true, allowSoD = true, excludeForever = true, spellIDs = { 32379, 32996, 401977 } },
+        { key = "penance",            name = "Penance",              category = "offensive", wotlkOrSoD = true, excludeForever = true, spellIDs = { 47540, 402174 } },
         { key = "power_infusion",     name = "Power Infusion",       category = "utility",   spellIDs = { 10060 } },
-        { key = "shadowfiend",        name = "Shadowfiend",          category = "utility",   spellIDs = { 34433 } },
+        { key = "shadowfiend",        name = "Shadowfiend",          category = "utility",   tbcPlus = true, excludeForever = true, spellIDs = { 34433 } },
         { key = "psychic_scream",     name = "Psychic Scream",       category = "utility",   spellIDs = { 8122, 8124, 10888, 10890 } },
         { key = "fear_ward",          name = "Fear Ward",            category = "utility",   spellIDs = { 6346 } },
         { key = "fade",               name = "Fade",                 category = "defensive", spellIDs = { 586 } },
-        { key = "pain_suppression",   name = "Pain Suppression",     category = "defensive", spellIDs = { 33206 } },
-        { key = "dispersion",         name = "Dispersion",           category = "defensive", spellIDs = { 47585 } },
+        { key = "pain_suppression",   name = "Pain Suppression",     category = "defensive", tbcPlus = true, excludeForever = true, spellIDs = { 33206 } },
+        { key = "dispersion",         name = "Dispersion",           category = "defensive", wotlkPlus = true, excludeForever = true, spellIDs = { 47585 } },
     },
     DEATHKNIGHT = {
-        { key = "empower_rune",       name = "Empower Rune Weapon",  category = "utility",   spellIDs = { 47568 } },
-        { key = "summon_gargoyle",    name = "Summon Gargoyle",      category = "utility",   spellIDs = { 49206 } },
-        { key = "dancing_rune",       name = "Dancing Rune Weapon",  category = "utility",   spellIDs = { 49028 } },
-        { key = "unbreakable_armor",  name = "Unbreakable Armor",    category = "utility",   spellIDs = { 51271 } },
-        { key = "army_of_the_dead",   name = "Army of the Dead",     category = "utility",   spellIDs = { 42650 } },
-        { key = "death_grip",         name = "Death Grip",           category = "utility",   spellIDs = { 49576 } },
-        { key = "mind_freeze",        name = "Mind Freeze",          category = "utility",   spellIDs = { 47528 } },
-        { key = "strangulate",        name = "Strangulate",          category = "utility",   spellIDs = { 47476 } },
-        { key = "horn_of_winter",     name = "Horn of Winter",       category = "utility",   spellIDs = { 57330 } },
-        { key = "icebound_fort",      name = "Icebound Fortitude",   category = "defensive", spellIDs = { 48792 } },
-        { key = "anti_magic_shell",   name = "Anti-Magic Shell",     category = "defensive", spellIDs = { 48707 } },
-        { key = "vampiric_blood",     name = "Vampiric Blood",       category = "defensive", spellIDs = { 55233 } },
+        { key = "empower_rune",       name = "Empower Rune Weapon",  category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 47568 } },
+        { key = "summon_gargoyle",    name = "Summon Gargoyle",      category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 49206 } },
+        { key = "dancing_rune",       name = "Dancing Rune Weapon",  category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 49028 } },
+        { key = "unbreakable_armor",  name = "Unbreakable Armor",    category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 51271 } },
+        { key = "army_of_the_dead",   name = "Army of the Dead",     category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 42650 } },
+        { key = "death_grip",         name = "Death Grip",           category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 49576 } },
+        { key = "mind_freeze",        name = "Mind Freeze",          category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 47528 } },
+        { key = "strangulate",        name = "Strangulate",          category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 47476 } },
+        { key = "horn_of_winter",     name = "Horn of Winter",       category = "utility",   wotlkPlus = true, excludeForever = true, spellIDs = { 57330 } },
+        { key = "icebound_fort",      name = "Icebound Fortitude",   category = "defensive", wotlkPlus = true, excludeForever = true, spellIDs = { 48792 } },
+        { key = "anti_magic_shell",   name = "Anti-Magic Shell",     category = "defensive", wotlkPlus = true, excludeForever = true, spellIDs = { 48707 } },
+        { key = "vampiric_blood",     name = "Vampiric Blood",       category = "defensive", wotlkPlus = true, excludeForever = true, spellIDs = { 55233 } },
     },
 }
 
@@ -309,6 +310,7 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field dragData { cursorX: number, cursorY: number, offX: number, offY: number }?
 ---@field _dragTicker Frame?
 ---@field _sstMouseWant boolean?
+---@field text FontString?
 
 ---@class SSTCooldownCatalogEntry
 ---@field key string
@@ -317,6 +319,14 @@ local CLASS_COOLDOWN_CATALOG = {
 ---@field spellIDs number[]?
 ---@field foreverOnly boolean?
 ---@field excludeForever boolean?
+---@field sodOnly boolean?
+---@field allowSoD boolean?
+---@field tbcPlus boolean?
+---@field wotlkPlus boolean?
+---@field wotlkOrSoD boolean?
+---@field requireKnown boolean?
+---@field races table<string, boolean>?
+---@field fallbackIcon (string|number)?
 ---@field classes table<string, boolean>?
 ---@field kind string?
 ---@field invSlot integer?
@@ -425,29 +435,42 @@ local function LayoutPollValue(db, key)
     return db[key]
 end
 
--- Stable fingerprint for a polled value: table keys are fingerprinted by
--- sorted key/value content, so in-place mutations of table-valued options
--- (categories, disabled spells, saved positions) still register as drift.
----@param value SSTLuaValue
----@param depth integer
----@return string
-local function LayoutPollFingerprint(value, depth)
-    local valueType = type(value)
-    if valueType ~= "table" then
-        return valueType .. ":" .. tostring(value)
+-- Replaces legacy LayoutPollFingerprint string/sort allocation with a
+-- zero-allocation shallow table compare in steady-state ticks.
+---@param tblA table<SSTLuaValue, SSTLuaValue>
+---@param tblB table<SSTLuaValue, SSTLuaValue>
+---@return boolean
+local function ShallowTablesEqual(tblA, tblB)
+    for k, v in pairs(tblA) do
+        if tblB[k] ~= v then
+            return false
+        end
     end
-    ---@cast value table<SSTLuaValue, SSTLuaValue>
-    if depth > 3 then
-        return "table:deep"
+    for k in pairs(tblB) do
+        if tblA[k] == nil then
+            return false
+        end
     end
-    local parts = {}
-    local count = 0
-    for k in pairs(value) do
-        count = count + 1
-        parts[#parts + 1] = tostring(k) .. "=" .. LayoutPollFingerprint(value[k], depth + 1)
+    return true
+end
+
+---@param src table<SSTLuaValue, SSTLuaValue>
+---@param dst table<SSTLuaValue, SSTLuaValue>?
+---@return table<SSTLuaValue, SSTLuaValue>
+local function CopyShallowTable(src, dst)
+    if type(dst) ~= "table" then
+        dst = {}
+    else
+        for k in pairs(dst) do
+            if src[k] == nil then
+                dst[k] = nil
+            end
+        end
     end
-    table.sort(parts)
-    return "table#" .. count .. "{" .. table.concat(parts, ",") .. "}"
+    for k, v in pairs(src) do
+        dst[k] = v
+    end
+    return dst
 end
 
 ---@return SSTSavedDB
@@ -550,9 +573,9 @@ local function ResolveSpellName(spellID)
 end
 
 ---@param spellID integer?
----@return string|number
-local function ResolveSpellTexture(spellID)
-    if not spellID then return DEFAULT_FALLBACK_ICON end
+---@return (string|number)?
+local function TryResolveExistingTexture(spellID)
+    if not spellID then return nil end
     ---@type table?
     local cSpell = rawget(_G, "C_Spell")
     if type(cSpell) == "table" and type(cSpell.GetSpellTexture) == "function" then
@@ -577,7 +600,14 @@ local function ResolveSpellTexture(spellID)
             return tex
         end
     end
-    return DEFAULT_FALLBACK_ICON
+    return nil
+end
+
+---@param spellID integer?
+---@param fallbackIcon (string|number)?
+---@return string|number
+local function ResolveSpellTexture(spellID, fallbackIcon)
+    return TryResolveExistingTexture(spellID) or fallbackIcon or DEFAULT_FALLBACK_ICON
 end
 
 ---@param spellID integer?
@@ -697,13 +727,99 @@ local function ResolveKnownEntrySpellID(entry)
     return nil
 end
 
+---@param spellIDs number[]?
+---@return boolean
+local function DoesAnySpellExistOnForever(spellIDs)
+    if not spellIDs or type(spellIDs) ~= "table" or #spellIDs == 0 then
+        return true
+    end
+    ---@type table?
+    local cSpell = rawget(_G, "C_Spell")
+    if not cSpell or type(cSpell) ~= "table" or type(cSpell.DoesSpellExist) ~= "function" then
+        return true
+    end
+    for i = 1, #spellIDs do
+        local ok, exists = pcall(cSpell.DoesSpellExist, spellIDs[i])
+        if ok and exists == true then
+            return true
+        end
+    end
+    return false
+end
+
+---@return string?
+local function GetPlayerRaceToken()
+    ---@type (fun(unit: string):string?, string?)?
+    local unitRace = rawget(_G, "UnitRace")
+    if type(unitRace) ~= "function" then
+        return nil
+    end
+    local ok, localized, fileToken = pcall(unitRace, "player")
+    if not ok then return nil end
+    if type(fileToken) == "string" and fileToken ~= "" and not ns.IsSecretValue(fileToken) then
+        return fileToken
+    end
+    if type(localized) == "string" and localized ~= "" and not ns.IsSecretValue(localized) then
+        return localized
+    end
+    return nil
+end
+
+---@param entry SSTCooldownCatalogEntry
+---@param isForever boolean
+---@return boolean
+local function IsEntryAllowedForClient(entry, isForever)
+    if entry.foreverOnly and not isForever then
+        return false
+    end
+    if entry.excludeForever and isForever then
+        return false
+    end
+    local isTBC = ns.isTBC == true
+    local isTitan = ns.isTitanforge == true
+    local isSoD = ns.isSoD == true
+    local isClassicEra = ns.isClassicEra == true
+    local knownFlavor = isForever or isTBC or isTitan or isSoD or isClassicEra
+    if knownFlavor then
+        if entry.sodOnly and not isSoD and not (entry.tbcPlus and (isTBC or isTitan)) then
+            return false
+        end
+        if entry.tbcPlus and not (isTBC or isTitan or isForever or ((entry.sodOnly or entry.allowSoD) and isSoD)) then
+            return false
+        end
+        if entry.wotlkPlus and not isTitan then
+            return false
+        end
+        if entry.wotlkOrSoD and not (isTitan or isSoD or isForever) then
+            return false
+        end
+    end
+    if type(entry.races) == "table" then
+        local raceToken = GetPlayerRaceToken()
+        if raceToken and entry.races[raceToken] ~= true then
+            return false
+        end
+    end
+    if entry.requireKnown and not ResolveKnownEntrySpellID(entry) then
+        return false
+    end
+    if isForever and entry.kind ~= "item" and type(entry.spellIDs) == "table" then
+        if not ResolveKnownEntrySpellID(entry) and not DoesAnySpellExistOnForever(entry.spellIDs) then
+            return false
+        end
+    end
+    return true
+end
+
 --- Build the deduplicated ordered catalog for a given class token.
 -- Appends shared racials after class cooldowns and removes duplicate keys.
 -- @param classToken (string|nil) Uppercase class file token
+-- @param includeAllFlavors (boolean|nil) Test-only bypass for flavor/race filtering
 -- @return (table) Array of catalog entries
 ---@param classToken string?
+---@param includeAllFlavors boolean?
 ---@return SSTCooldownCatalogEntry[]
-local function BuildClassCatalog(classToken)
+local function BuildClassCatalog(classToken, includeAllFlavors)
     local token = classToken or ns.playerClass
     local isForever = (ns.IsForeverClient and ns.IsForeverClient()) or (ns.isForever == true)
     local out = {}
@@ -716,9 +832,14 @@ local function BuildClassCatalog(classToken)
             if not classAllowed and type(token) == "string" and entry.classes then
                 classAllowed = entry.classes[token] == true
             end
-            local allowed = not (entry.foreverOnly and not isForever)
-                and not (entry.excludeForever and isForever)
-                and classAllowed
+            local allowed
+            if includeAllFlavors == true then
+                allowed = not (entry.foreverOnly and not isForever and entry.key == "primal_bite")
+                    and not (entry.excludeForever and isForever)
+                    and classAllowed
+            else
+                allowed = classAllowed and IsEntryAllowedForClient(entry, isForever)
+            end
             if allowed and entry.key and not seenKeys[entry.key] then
                 seenKeys[entry.key] = true
                 out[#out + 1] = entry
@@ -738,13 +859,19 @@ function ns.GetCooldownHUDCatalogForClass(classToken)
     local list = {}
     for _, entry in ipairs(catalog) do
         local knownId = ResolveKnownEntrySpellID(entry)
-        -- Preview id mirrors the HUD paint resolution: known spell wins;
-        -- otherwise the highest rank (last id) through its override,
-        -- matching ResolveKnownEntrySpellID's backwards iteration instead
-        -- of blindly taking spellIDs[1] (lowest rank, possible wrong icon).
         local previewId = knownId
-        if previewId == nil and type(entry.spellIDs) == "table" and #entry.spellIDs > 0 then
-            previewId = ResolveOverrideSpellID(entry.spellIDs[#entry.spellIDs])
+        local ids = entry.spellIDs
+        if previewId == nil and type(ids) == "table" and #ids > 0 then
+            for i = #ids, 1, -1 do
+                local ov = ResolveOverrideSpellID(ids[i])
+                if ov and TryResolveExistingTexture(ov) ~= nil then
+                    previewId = ov
+                    break
+                end
+            end
+            if previewId == nil then
+                previewId = ResolveOverrideSpellID(ids[1])
+            end
         end
         list[#list + 1] = {
             key = entry.key,
@@ -753,6 +880,8 @@ function ns.GetCooldownHUDCatalogForClass(classToken)
             kind = entry.kind,
             knownSpellId = knownId,
             previewSpellId = previewId,
+            spellIDs = entry.spellIDs,
+            fallbackIcon = entry.fallbackIcon,
             isKnown = knownId ~= nil,
             invSlot = entry.invSlot,
             items = entry.items,
@@ -2031,7 +2160,7 @@ function ns.RebuildKnownCooldowns()
                 local resolvedName = ResolveSpellName(knownId) or entry.name
                 if not seenNames[resolvedName] then
                     seenNames[resolvedName] = true
-                    local resolvedTex = ResolveSpellTexture(knownId)
+                    local resolvedTex = ResolveSpellTexture(knownId, entry.fallbackIcon)
                     knownEntries[#knownEntries + 1] = {
                         key = entry.key,
                         name = resolvedName,
@@ -2533,7 +2662,7 @@ local function BuildPreviewEntries(db)
                 name = entry.name,
                 spellID = sid,
                 category = entry.category or "offensive",
-                texture = ResolveSpellTexture(sid),
+                texture = ResolveSpellTexture(sid, entry.fallbackIcon),
             }
             seenKeys[entry.key] = true
             if #out >= 4 then break end
@@ -2677,29 +2806,38 @@ local function ApplyButtonResourceTints(btn, entry, db, hasAttackableTarget)
     end
     local tintR, tintG, tintB = 1, 1, 1
     local tinted = false
-    if db.cooldownHudManaTint ~= false then
-        ---@type (fun(spellID: integer):boolean, boolean, boolean?)?
-        local usableFn = rawget(_G, "IsSpellUsable")
-        if type(usableFn) == "function" then
-            ---@type boolean, boolean, boolean?
-            local ok, _, notEnough = pcall(usableFn, entry.spellID)
-            -- Boolean tests on secret values error in tainted code.
-            if ok and not (ns.IsSecretValue and ns.IsSecretValue(notEnough))
-                and notEnough == true then
-                tintR, tintG, tintB = 0.5, 0.5, 1.0
-                tinted = true
-            end
+    if db.cooldownHudManaTint ~= false and ns.IsSpellUsableSafe then
+        local _, notEnough = ns.IsSpellUsableSafe(entry.spellID)
+        if notEnough == true then
+            tintR, tintG, tintB = 0.5, 0.5, 1.0
+            tinted = true
         end
     end
     if not tinted and db.cooldownHudRangeTint ~= false and hasAttackableTarget then
-        ---@type (fun(spell: number|string, unit: string):number?)?
-        local rangeFn = rawget(_G, "IsSpellInRange")
-        if type(rangeFn) == "function" then
-            local ok, inRange = pcall(rangeFn, entry.spellID, "target")
-            if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
-                and inRange == false then
-                tintR, tintG, tintB = 1.0, 0.25, 0.25
+        local outOfRange = false
+        ---@type table?
+        local cSpell = rawget(_G, "C_Spell")
+        if type(cSpell) == "table" and type(cSpell.IsSpellInRange) == "function" then
+            local ok, inRange = pcall(cSpell.IsSpellInRange, entry.spellID, "target")
+            if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange)) and inRange == false then
+                outOfRange = true
             end
+        else
+            ---@type (fun(spell: number|string, unit: string):(number|boolean)?)?
+            local rangeFn = rawget(_G, "IsSpellInRange")
+            if type(rangeFn) == "function" then
+                local spellName = ResolveSpellName(entry.spellID)
+                if spellName then
+                    local ok, inRange = pcall(rangeFn, spellName, "target")
+                    if ok and not (ns.IsSecretValue and ns.IsSecretValue(inRange))
+                        and (inRange == 0 or inRange == false) then
+                        outOfRange = true
+                    end
+                end
+            end
+        end
+        if outOfRange then
+            tintR, tintG, tintB = 1.0, 0.25, 0.25
         end
     end
     if btn._lastTintR ~= tintR or btn._lastTintG ~= tintG or btn._lastTintB ~= tintB then
@@ -2746,22 +2884,22 @@ function ns.UpdateCooldownHUD(force, fromTicker, tickerDirty)
         for i = 1, #layoutPollKeys do
             local key = layoutPollKeys[i]
             local val = LayoutPollValue(db, key)
-            ---@type SSTLuaValue
-            local token
+            local cached = pollCache[key]
             if type(val) == "table" then
-                token = LayoutPollFingerprint(val, 0)
-            elseif val == nil then
-                token = LAYOUT_POLL_NIL
+                ---@cast val table<SSTLuaValue, SSTLuaValue>
+                if type(cached) ~= "table" or not ShallowTablesEqual(val, cached --[[@as table<SSTLuaValue, SSTLuaValue>]]) then
+                    drifted = true
+                    pollCache[key] = CopyShallowTable(val, type(cached) == "table" and (cached --[[@as table<SSTLuaValue, SSTLuaValue>]]) or nil)
+                end
             else
-                token = val
-            end
-            local cached = pollCache and pollCache[key]
-            if cached == nil then
-                cached = LAYOUT_POLL_MISS
-            end
-            if cached ~= token then
-                drifted = true
-                pollCache[key] = token
+                local token = (val == nil) and LAYOUT_POLL_NIL or val
+                if cached == nil then
+                    cached = LAYOUT_POLL_MISS
+                end
+                if cached ~= token then
+                    drifted = true
+                    pollCache[key] = token
+                end
             end
         end
         if drifted then
@@ -3011,7 +3149,15 @@ end
 
 ns._CooldownHUDTest = {
     ResolveAnchorTarget = ResolveAnchorTarget,
-    BuildClassCatalog = BuildClassCatalog,
+    ---@param classToken string?
+    ---@param includeAllFlavors boolean?
+    ---@return SSTCooldownCatalogEntry[]
+    BuildClassCatalog = function(classToken, includeAllFlavors)
+        if includeAllFlavors == nil then
+            return BuildClassCatalog(classToken, true)
+        end
+        return BuildClassCatalog(classToken, includeAllFlavors)
+    end,
     ConfigureCooldownSwipe = ConfigureCooldownSwipe,
     FormatCooldownText = FormatCooldownText,
     GetCooldownGlowCurve = GetCooldownGlowCurve,

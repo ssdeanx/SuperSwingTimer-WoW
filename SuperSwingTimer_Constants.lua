@@ -339,7 +339,7 @@ function ns.GetDisplayVersion()
         end
     end
 
-    return "v0.4.7"
+    return "v0.4.8"
 end
 
 --- Return true when the client exposes the native C_SwingTimer API (WoW Forever).
@@ -701,15 +701,28 @@ function ns.SafeNumber(value, fallback)
         end
         return fallback
     end
-    if ns.IsSecretValue(value) then
-        return fallback
-    end
     if valueType == "number" then
-        local ok, num = pcall(ToPlainNumber, value)
-        if not ok or num == nil then
+        ---@type (fun(v: SSTLuaValue):boolean)?
+        local isSecretFn = rawget(_G, "issecretvalue")
+        if type(isSecretFn) == "function" then
+            local okS, sec = pcall(isSecretFn, value)
+            if not okS or sec == true then
+                return fallback
+            end
+        end
+        ---@type (fun(v: SSTLuaValue):boolean)?
+        local canAccessFn = rawget(_G, "canaccessvalue")
+        if type(canAccessFn) == "function" then
+            local okA, acc = pcall(canAccessFn, value)
+            if not okA or acc ~= true then
+                return fallback
+            end
+        end
+        local okM, plain = pcall(math.max, value, value)
+        if not okM or plain == nil then
             return fallback
         end
-        return num
+        return plain
     end
     -- Documented sanitizer: replaces a secret value with nil without any
     -- arithmetic. If it is unavailable the conversion guard below still runs.
@@ -1167,12 +1180,12 @@ local function UnitAuraForever(unit, index, filter)
     if not UnitAura then return nil end
     local ok, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11 = pcall(UnitAura, unit, index, filter)
     if not ok then return nil end
-    r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11 =
+    local s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11 =
         ns.Scrub(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
-    if not ns.CanAccessAllValues(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11) then
+    if not ns.CanAccessAllValues(s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11) then
         return nil
     end
-    return NormalizeLegacyAuraTuple(r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11)
+    return NormalizeLegacyAuraTuple(s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11)
 end
 
 ---@param unit string
@@ -3496,4 +3509,271 @@ function ns.GetWeaveTriangleAlpha()
         return db.weaveTriangleAlpha
     end
     return ns.DB_DEFAULTS.weaveTriangleAlpha
+end
+
+-- ============================================================
+-- Cross-Client Reactive Proc Engine (Secret-Safe on Forever)
+-- ============================================================
+-- Reactive parry/dodge/proc abilities are NOT player buffs on WoW Forever
+-- (and Counterattack / Mongoose Bite / Revenge / Riposte have no self-buff on
+-- Classic either). They are detected via C_SpellActivationOverlay and
+-- C_Spell.IsSpellUsable / IsUsableSpell, which return plain booleans even when
+-- aura data is secret.
+---@class SSTReactiveProcEntry
+---@field spellId integer
+---@field spellIDs integer[]
+---@field name string
+---@field label string
+
+---@type table<string, SSTReactiveProcEntry[]>
+ns.REACTIVE_PROC_SPELLS = {
+    HUNTER = {
+        {
+            spellId = 19306,
+            spellIDs = { 19306, 20909, 20910, 27067 },
+            name = "Counterattack",
+            label = "CAtk",
+        },
+        {
+            spellId = 1495,
+            spellIDs = { 1495, 14269, 14270, 14271, 36916 },
+            name = "Mongoose Bite",
+            label = "MB",
+        },
+    },
+    WARRIOR = {
+        {
+            spellId = 7384,
+            spellIDs = { 7384, 7887, 11584, 11585 },
+            name = "Overpower",
+            label = "OP",
+        },
+        {
+            spellId = 6572,
+            spellIDs = { 6572, 6574, 7379, 11600, 11601, 25288, 30357 },
+            name = "Revenge",
+            label = "Rev",
+        },
+        {
+            spellId = 34428,
+            spellIDs = { 34428, 402927 },
+            name = "Victory Rush",
+            label = "VR",
+        },
+    },
+    ROGUE = {
+        {
+            spellId = 14251,
+            spellIDs = { 14251 },
+            name = "Riposte",
+            label = "Rip",
+        },
+    },
+}
+
+---@type table<integer, boolean>
+ns.activeSpellOverlays = ns.activeSpellOverlays or {}
+
+---@param event string
+---@param rawSpellId SSTLuaValue?
+function ns.OnSpellActivationOverlayEvent(event, rawSpellId)
+    local spellId = ns.SafeNumber and ns.SafeNumber(rawSpellId) or nil
+    if not spellId or type(spellId) ~= "number" or spellId <= 0 then
+        return
+    end
+    if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+        ns.activeSpellOverlays[spellId] = true
+    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+        ns.activeSpellOverlays[spellId] = nil
+    end
+end
+
+---@param spellId integer?
+---@return boolean
+function ns.IsSpellKnownSafe(spellId)
+    if not spellId or type(spellId) ~= "number" or spellId <= 0 then
+        return false
+    end
+    ---@type table?
+    local cSpellBook = rawget(_G, "C_SpellBook")
+    ---@type table?
+    local enumTbl = rawget(_G, "Enum")
+    ---@type number
+    local playerBank = enumTbl and enumTbl.SpellBookSpellBank and enumTbl.SpellBookSpellBank.Player or 0
+    if type(cSpellBook) == "table" then
+        if type(cSpellBook.IsSpellKnownOrInSpellBook) == "function" then
+            local ok, known = pcall(cSpellBook.IsSpellKnownOrInSpellBook, spellId, playerBank, true)
+            if ok and known == true then return true end
+        end
+        if type(cSpellBook.IsSpellKnown) == "function" then
+            local ok, known = pcall(cSpellBook.IsSpellKnown, spellId, playerBank)
+            if ok and known == true then return true end
+        end
+    end
+    ---@type (fun(spellID: number):boolean)?
+    local isPlayerSpell = rawget(_G, "IsPlayerSpell")
+    if type(isPlayerSpell) == "function" then
+        local ok, known = pcall(isPlayerSpell, spellId)
+        if ok and known == true then return true end
+    end
+    ---@type (fun(spellID: number, isPet?: boolean):boolean)?
+    local isSpellKnown = rawget(_G, "IsSpellKnown")
+    if type(isSpellKnown) == "function" then
+        local ok, known = pcall(isSpellKnown, spellId)
+        if ok and known == true then return true end
+        ok, known = pcall(isSpellKnown, spellId, false)
+        if ok and known == true then return true end
+    end
+    return false
+end
+
+---@param spellId integer?
+---@return boolean, boolean
+function ns.IsSpellUsableSafe(spellId)
+    if not spellId or type(spellId) ~= "number" or spellId <= 0 then
+        return false, false
+    end
+    ---@type table?
+    local cSpell = rawget(_G, "C_Spell")
+    if type(cSpell) == "table" and type(cSpell.IsSpellUsable) == "function" then
+        ---@type boolean, SSTLuaValue, SSTLuaValue
+        local ok, usable, noPower = pcall(cSpell.IsSpellUsable, spellId)
+        if ok then
+            local u = (not ns.IsSecretValue(usable)) and usable == true
+            local p = (not ns.IsSecretValue(noPower)) and noPower == true
+            return u, p
+        end
+    end
+    ---@type (fun(spell: number|string):(boolean, boolean))?
+    local usableFn = rawget(_G, "IsUsableSpell")
+    if type(usableFn) == "function" then
+        ---@type boolean, SSTLuaValue, SSTLuaValue
+        local ok, usable, noPower = pcall(usableFn, spellId)
+        if ok then
+            local u = (not ns.IsSecretValue(usable)) and usable == true
+            local p = (not ns.IsSecretValue(noPower)) and noPower == true
+            return u, p
+        end
+    end
+    return false, false
+end
+
+---@param spellId integer?
+---@return boolean
+function ns.IsSpellOverlayActiveSafe(spellId)
+    if not spellId or type(spellId) ~= "number" or spellId <= 0 then
+        return false
+    end
+    if ns.activeSpellOverlays and ns.activeSpellOverlays[spellId] == true then
+        return true
+    end
+    ---@type table?
+    local overlay = rawget(_G, "C_SpellActivationOverlay")
+    ---@type (fun(spellId: number|string):boolean)?
+    local fn = type(overlay) == "table" and overlay.IsSpellOverlayed or nil
+    if type(fn) == "function" then
+        local ok, value = pcall(fn, spellId)
+        if ok and not ns.IsSecretValue(value) and value == true then
+            return true
+        end
+    end
+    return false
+end
+
+---@param spellId integer
+---@return boolean
+local function IsReactiveSpellOnLongCooldown(spellId)
+    ---@type table?
+    local cSpell = rawget(_G, "C_Spell")
+    if type(cSpell) == "table" and type(cSpell.GetSpellCooldown) == "function" then
+        ---@type boolean, SSTLuaValue
+        local ok, info = pcall(cSpell.GetSpellCooldown, spellId)
+        if ok and type(info) == "table" and ns.CanAccessTable(info) then
+            local start = ns.SafeNumber(info.startTime)
+            local dur = ns.SafeNumber(info.duration)
+            if start and dur and start > 0 and dur > 2.5 then
+                local now = (ns.GetAlignedTime and ns.GetAlignedTime()) or GetTime() or 0
+                if (start + dur) > now then
+                    return true
+                end
+            end
+        end
+    elseif type(GetSpellCooldown) == "function" then
+        local ok, rawStart, rawDur = pcall(GetSpellCooldown, spellId)
+        if ok then
+            local start = ns.SafeNumber(rawStart)
+            local dur = ns.SafeNumber(rawDur)
+            if start and dur and start > 0 and dur > 2.5 then
+                local now = (ns.GetAlignedTime and ns.GetAlignedTime()) or GetTime() or 0
+                if (start + dur) > now then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+--- Return true and the active spell ID when a reactive proc ability is currently
+--- available via SpellActivationOverlay or IsSpellUsable (known-spell gated).
+---@param entry SSTReactiveProcEntry|{ spellId: integer?, spellIDs: integer[]?, altSpellIds: table<integer, boolean>? }?
+---@return boolean active, integer? activeSpellId
+function ns.IsReactiveProcActive(entry)
+    if type(entry) ~= "table" then
+        return false, nil
+    end
+    local ids = entry.spellIDs
+    if type(ids) == "table" then
+        for i = #ids, 1, -1 do
+            local id = ids[i]
+            if ns.IsSpellOverlayActiveSafe(id) then
+                return true, id
+            end
+        end
+        for i = #ids, 1, -1 do
+            local id = ids[i]
+            if ns.IsSpellKnownSafe(id) then
+                local usable, insufficientPower = ns.IsSpellUsableSafe(id)
+                if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(id) then
+                    return true, id
+                end
+            end
+        end
+    else
+        local baseId = entry.spellId
+        if type(baseId) == "number" then
+            local id = baseId --[[@as integer]]
+            if ns.IsSpellOverlayActiveSafe(id) then
+                return true, id
+            end
+        end
+        local alts = entry.altSpellIds
+        if type(alts) == "table" then
+            for altId in pairs(alts) do
+                if type(altId) == "number" and ns.IsSpellOverlayActiveSafe(altId) then
+                    return true, altId
+                end
+            end
+        end
+        if type(baseId) == "number" then
+            local id = baseId --[[@as integer]]
+            if ns.IsSpellKnownSafe(id) then
+                local usable, insufficientPower = ns.IsSpellUsableSafe(id)
+                if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(id) then
+                    return true, id
+                end
+            end
+        end
+        if type(alts) == "table" then
+            for altId in pairs(alts) do
+                if type(altId) == "number" and ns.IsSpellKnownSafe(altId) then
+                    local usable, insufficientPower = ns.IsSpellUsableSafe(altId)
+                    if (usable or insufficientPower) and not IsReactiveSpellOnLongCooldown(altId) then
+                        return true, altId
+                    end
+                end
+            end
+        end
+    end
+    return false, nil
 end

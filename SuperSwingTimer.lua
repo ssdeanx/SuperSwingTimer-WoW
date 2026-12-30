@@ -301,6 +301,7 @@ local function RegisterEvents()
     RegisterOptionalEvent(frame, "RUNE_UPDATED")
     RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
     RegisterOptionalEvent(frame, "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+    RegisterOptionalEvent(frame, "SPELL_UPDATE_USABLE")
     -- Item slots (trinkets/consumables) appear/disappear with bags/gear.
     RegisterOptionalEvent(frame, "BAG_UPDATE_DELAYED")
     RegisterOptionalEvent(frame, "PLAYER_EQUIPMENT_CHANGED")
@@ -724,8 +725,24 @@ local function OnEvent(_, event, ...)
             ns.SyncRangedTimerSpeed(nil, true)
         end
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+        if ns.OnSpellActivationOverlayEvent then
+            ns.OnSpellActivationOverlayEvent(event, (...))
+        end
         if ns.OnCooldownHUDEvent then
             ns.OnCooldownHUDEvent(event)
+        end
+        if ns.UpdateForeverReactiveProcs then
+            ns.UpdateForeverReactiveProcs()
+        end
+        if ns.UpdateProcAlerts then
+            ns.UpdateProcAlerts()
+        end
+    elseif event == "SPELL_UPDATE_USABLE" then
+        if ns.UpdateForeverReactiveProcs then
+            ns.UpdateForeverReactiveProcs()
+        end
+        if ns.UpdateProcAlerts then
+            ns.UpdateProcAlerts()
         end
     elseif event == "SPELL_UPDATE_COOLDOWN" then
         if ns.OnCooldownHUDEvent then

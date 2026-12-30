@@ -526,7 +526,7 @@ local function ResolveDashboardSlotIcon(entry)
         return nil
     end
     ---@type string|number?
-    local icon = tryIcon(entry.spellId or entry.spellID or entry.previewSpellId or entry.knownSpellId)
+    local icon = tryIcon(entry.knownSpellId or entry.spellId or entry.spellID or entry.previewSpellId)
     if icon == nil and type(entry.spellIDs) == "table" then
         -- Backwards (highest rank first), matching
         -- ResolveKnownEntrySpellID / the HUD paint path: previewSpellId
@@ -549,6 +549,10 @@ local function ResolveDashboardSlotIcon(entry)
                 break
             end
         end
+    end
+    local fallback = entry.fallbackIcon --[[@as (string|number)?]]
+    if icon == nil and fallback ~= nil and not isSecret(fallback) then
+        icon = fallback
     end
     return icon
 end
@@ -838,7 +842,8 @@ local function OpenColorPicker(options)
         ColorPickerFrame.hasOpacity = allowAlpha
         ColorPickerFrame.opacity = info.opacity or 0
         ColorPickerFrame.previousValues = { r = c.r or 1, g = c.g or 1, b = c.b or 1, a = c.a or 1 }
-        ColorPickerFrame.func = info.swatchFunc
+        local legacyPicker = ColorPickerFrame --[[@as table]]
+        legacyPicker.func = info.swatchFunc
         ColorPickerFrame.opacityFunc = info.swatchFunc
         ---@param prev SSTLuaValue
         local function HandleLegacyCancel(prev)
@@ -2504,7 +2509,7 @@ end
 -- ============================================================
 -- Page Content Builders (One Builder Per Sidebar Tab)
 -- ============================================================
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildGeneralTab(addRow, content)
     addRow("general", CreateNoticeBox(
@@ -2729,7 +2734,7 @@ local function BuildGeneralTab(addRow, content)
     ), "glow effects libcustomglow proc aura")
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildSizingTab(addRow, content)
     addRow("sizing", CreateSectionBanner(content, "CORE BAR DIMENSIONS", "Master scale, bar geometry, and border thickness."), "size scale width height")
@@ -2882,7 +2887,7 @@ local function BuildSizingTab(addRow, content)
 
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildVisualsTab(addRow, content)
     panel.textureRows = {}
@@ -3165,7 +3170,7 @@ local function BuildVisualsTab(addRow, content)
     , nil, nil, "weaveTriangleAlpha"), "weave triangle alpha", true)
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildColorsTab(addRow, content)
     panel.colorRows = {}
@@ -3230,7 +3235,7 @@ local function BuildColorsTab(addRow, content)
     end
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildClassModulesTab(addRow, content)
     local pClass = GetPlayerClassToken()
@@ -3674,7 +3679,7 @@ local function BuildClassModulesTab(addRow, content)
     ), "generic player cast bar channel")
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildForeverTab(addRow, content)
     local foreverStatus = (ns.isForever and "ACTIVE CLIENT: WoW Forever") or ("DETECTED CLIENT: " .. GetClientLabelText())
@@ -3776,7 +3781,7 @@ local function RefreshCooldownHudNow(rebuild)
     end
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildCooldownsTab(addRow, content)
     local pClass = GetPlayerClassToken()
@@ -4043,10 +4048,36 @@ local function BuildCooldownsTab(addRow, content)
     ), "cooldowns category offensive rotation dps main hud")
 
     local catalog = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(pClass) or {}
+    ---@type table<string, table>
+    local cachedLiveByKey = {}
+    local cachedLiveClass = nil
+    local cachedLiveAt = -1
+
+    ---@return table<string, table>
+    local function GetLiveCatalogByKey()
+        local now = (ns.GetAlignedTime and ns.GetAlignedTime()) or (GetTime and GetTime()) or 0
+        if cachedLiveClass == pClass and now >= 0 and (now - cachedLiveAt) < 0.05 then
+            return cachedLiveByKey
+        end
+        cachedLiveClass = pClass
+        cachedLiveAt = now
+        for k in pairs(cachedLiveByKey) do
+            cachedLiveByKey[k] = nil
+        end
+        local liveList = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(pClass)
+        if type(liveList) == "table" then
+            for _, entry in ipairs(liveList) do
+                if entry.key then
+                    cachedLiveByKey[entry.key] = entry
+                end
+            end
+        end
+        return cachedLiveByKey
+    end
 
     ---@param item table
     local function AddCatalogSpellRow(item)
-        local statusTag = item.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
+        local statusTag = item.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Unlearned]|r"
         local catTag = tostring(item.category or "offensive"):gsub("^%l", string.upper)
         local itemRef = item
         local spellRow = CreateAbilityToggleCard(
@@ -4078,16 +4109,20 @@ local function BuildCooldownsTab(addRow, content)
         ---@type string?
         local itemName = item.name
         spellRow.refresh = function()
-            if origSpellRefresh then origSpellRefresh() end
-            local liveList = ns.GetCooldownHUDCatalogForClass and ns.GetCooldownHUDCatalogForClass(pClass)
-            if type(liveList) == "table" and spellRow.text and spellRow.text.SetText then
-                for _, entry in ipairs(liveList) do
-                    if entry.key == itemKey then
-                        local liveTag = entry.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Not Learned Yet]|r"
-                        spellRow.text:SetText(string.format("%s  %s", entry.name or itemName, liveTag))
-                        break
-                    end
+            local liveMap = GetLiveCatalogByKey()
+            local liveEntry = itemKey and liveMap[itemKey] or nil
+            if liveEntry then
+                itemRef.knownSpellId = liveEntry.knownSpellId
+                itemRef.previewSpellId = liveEntry.previewSpellId
+                itemRef.isKnown = liveEntry.isKnown
+                if liveEntry.name then
+                    itemRef.name = liveEntry.name
                 end
+            end
+            if origSpellRefresh then origSpellRefresh() end
+            if liveEntry and spellRow.text and spellRow.text.SetText then
+                local liveTag = liveEntry.isKnown and "|cffE02000[Known]|r" or "|cff7d8699[Unlearned]|r"
+                spellRow.text:SetText(string.format("%s  %s", liveEntry.name or itemName, liveTag))
             end
         end
         addRow("cooldowns", spellRow, "cooldown ability " .. tostring(item.name) .. " " .. tostring(item.category) .. " " .. (item.isKnown and "known" or "unlearned"))
@@ -4260,7 +4295,7 @@ local function BuildCooldownsTab(addRow, content)
     end
 end
 
----@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?)
+---@param addRow fun(tabId: string, widget: Frame, searchLabel: string?, isAdvanced: boolean?, classReq: boolean?):Frame?
 ---@param content Frame
 local function BuildResetTab(addRow, content)
     local hero = CreateOptionalBackdropFrame("Frame", nil, content)

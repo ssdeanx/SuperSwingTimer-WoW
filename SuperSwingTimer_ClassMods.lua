@@ -87,7 +87,23 @@ local _, ns = ...
 ---@field _lastChannelName string?
 ---@field _lastChannelRemTenth number?
 ---@field _lastRangedLabel string?
----@field _lastCastSpellId any
+---@field _lastCastSpellId SSTLuaValue?
+---@field _sstSingleVal number?
+---@field _sstSingleStyle string?
+---@field _sstSingleW number?
+---@field _sstSingleH number?
+---@field _sstSingleR number?
+---@field _sstSingleG number?
+---@field _sstSingleB number?
+---@field _sstSingleA number?
+---@field _sstSegX number?
+---@field _sstSegW number?
+---@field _sstSegH number?
+---@field _sstSegVal number?
+---@field _sstSegR number?
+---@field _sstSegG number?
+---@field _sstSegB number?
+---@field _sstSegA number?
 ---@field _dispSwingKey number?
 ---@field _dispElapsed number?
 ---@field _dispAt number?
@@ -2472,9 +2488,9 @@ local function SetupRetPaladin()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
         end
         return nil, nil, nil
     end
@@ -3991,18 +4007,34 @@ local procAlertPersistentIcon = nil
 local nextProcAlertRefreshAt = 0
 local riposteAlertUntil = 0
 
----@param spellId number|string
----@return boolean?
-local function IsSpellOverlayActive(spellId)
-    ---@type table?
-    local overlay = rawget(_G, "C_SpellActivationOverlay")
-    ---@type (fun(spellId: number|string):boolean)?
-    local fn = type(overlay) == "table" and overlay.IsSpellOverlayed or nil
-    if type(fn) ~= "function" then return nil end
-    local ok, value = pcall(fn, spellId)
-    if not ok then return nil end
-    if ns.IsSecretValue and ns.IsSecretValue(value) then return nil end
-    return value == true
+local PROC_TINT_GOLD = { 1.0, 0.85, 0.25, 0.9 }
+local PROC_TINT_RED = { 1.0, 0.3, 0.2, 0.95 }
+local PROC_TINT_AMBER = { 1.0, 0.65, 0.2, 0.9 }
+---@type { spellId: integer?, spellName: string?, tint: number[] }
+local procTransientResult = { spellId = nil, spellName = nil, tint = PROC_TINT_GOLD }
+---@type { spellId: integer?, spellName: string?, tint: number[] }
+local procPersistentResult = { spellId = nil, spellName = nil, tint = PROC_TINT_RED }
+
+---@param spellId integer?
+---@param spellName string?
+---@param tint number[]
+---@return { spellId: integer?, spellName: string?, tint: number[] }
+local function MakeTransientAlert(spellId, spellName, tint)
+    procTransientResult.spellId = spellId
+    procTransientResult.spellName = spellName
+    procTransientResult.tint = tint
+    return procTransientResult
+end
+
+---@param spellId integer?
+---@param spellName string?
+---@param tint number[]
+---@return { spellId: integer?, spellName: string?, tint: number[] }
+local function MakePersistentAlert(spellId, spellName, tint)
+    procPersistentResult.spellId = spellId
+    procPersistentResult.spellName = spellName
+    procPersistentResult.tint = tint
+    return procPersistentResult
 end
 
 ---@param spellId number?
@@ -4036,31 +4068,52 @@ end
 local function GetProcAlertTransient()
     local class = ns.playerClass
     local now = GetCurrentTime()
+    local reactiveList = ns.REACTIVE_PROC_SPELLS and class and ns.REACTIVE_PROC_SPELLS[class] or nil
     if class == "WARRIOR" then
         local procUntil = ns.SafeNumber and ns.SafeNumber(ns.warriorOverpowerProcUntil) or nil
         if procUntil and now < procUntil then
-            return { spellId = 7384, tint = { 1.0, 0.85, 0.25, 0.9 } }
+            return MakeTransientAlert(7384, nil, PROC_TINT_GOLD)
+        end
+        if reactiveList and ns.IsReactiveProcActive then
+            for i = 1, #reactiveList do
+                local active, activeId = ns.IsReactiveProcActive(reactiveList[i])
+                if active then
+                    return MakeTransientAlert(activeId or reactiveList[i].spellId, nil, PROC_TINT_GOLD)
+                end
+            end
         end
     elseif class == "ROGUE" then
-        if IsSpellOverlayActive(14251) == true or HasPlayerBuff(14251, "Riposte") then
+        local riposteActive, riposteId = false, nil
+        if reactiveList and reactiveList[1] and ns.IsReactiveProcActive then
+            riposteActive, riposteId = ns.IsReactiveProcActive(reactiveList[1])
+        end
+        if riposteActive or HasPlayerBuff(14251, "Riposte") then
             riposteAlertUntil = now + 3.0
         end
         if riposteAlertUntil > now then
-            return { spellId = 14251, tint = { 1.0, 0.85, 0.25, 0.9 } }
+            return MakeTransientAlert(riposteId or 14251, nil, PROC_TINT_GOLD)
         end
     elseif class == "HUNTER" then
-        if IsSpellOverlayActive(19306) == true or HasPlayerBuff(19306, "Counterattack") then
-            return { spellId = 19306, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        if reactiveList and ns.IsReactiveProcActive then
+            for i = 1, #reactiveList do
+                local active, activeId = ns.IsReactiveProcActive(reactiveList[i])
+                if active then
+                    return MakeTransientAlert(activeId or reactiveList[i].spellId, nil, PROC_TINT_GOLD)
+                end
+            end
         end
-        if IsSpellOverlayActive(1495) == true or HasPlayerBuff(1495, "Mongoose Bite") then
-            return { spellId = 1495, tint = { 1.0, 0.85, 0.25, 0.9 } }
+        if HasPlayerBuff(19306, "Counterattack") then
+            return MakeTransientAlert(19306, nil, PROC_TINT_GOLD)
+        end
+        if HasPlayerBuff(1495, "Mongoose Bite") then
+            return MakeTransientAlert(1495, nil, PROC_TINT_GOLD)
         end
         if HasPlayerBuff(nil, "Lock and Load") then
-            return { spellName = "Lock and Load", tint = { 1.0, 0.85, 0.25, 0.9 } }
+            return MakeTransientAlert(nil, "Lock and Load", PROC_TINT_GOLD)
         end
     elseif class == "PALADIN" then
         if HasPlayerBuff(nil, "Art of War") then
-            return { spellId = 879, tint = { 1.0, 0.85, 0.25, 0.9 } }
+            return MakeTransientAlert(879, nil, PROC_TINT_GOLD)
         end
     end
     return nil
@@ -4080,10 +4133,7 @@ local function GetProcAlertPersistent()
             end
         end
         if mhMissing or ohMissing then
-            return {
-                spellId = class == "ROGUE" and 8679 or 6694,
-                tint = { 1.0, 0.3, 0.2, 0.95 },
-            }
+            return MakePersistentAlert(class == "ROGUE" and 8679 or 6694, nil, PROC_TINT_RED)
         end
     elseif class == "HUNTER" then
         -- UnitExists/UnitIsDead booleans may be secret on WoW Forever:
@@ -4097,16 +4147,16 @@ local function GetProcAlertPersistent()
                 local petDeadSecret = petDeadRaw ~= nil and ns.IsSecretValue ~= nil and
                     ns.IsSecretValue(petDeadRaw) == true
                 if petDeadRaw == true and not petDeadSecret then
-                    return { spellId = 982, tint = { 1.0, 0.3, 0.2, 0.95 } }
+                    return MakePersistentAlert(982, nil, PROC_TINT_RED)
                 end
                 local hp = ns.SafeNumber and type(UnitHealth) == "function" and ns.SafeNumber(UnitHealth("pet")) or nil
                 local hpMax = ns.SafeNumber and type(UnitHealthMax) == "function" and ns.SafeNumber(UnitHealthMax("pet")) or
                     nil
                 if hp and hpMax and hpMax > 0 and (hp / hpMax) < 0.30 then
-                    return { spellId = 3662, tint = { 1.0, 0.65, 0.2, 0.9 } }
+                    return MakePersistentAlert(3662, nil, PROC_TINT_AMBER)
                 end
             elseif type(UnitExists) == "function" then
-                return { spellId = 883, tint = { 1.0, 0.65, 0.2, 0.9 } }
+                return MakePersistentAlert(883, nil, PROC_TINT_AMBER)
             end
         end
         -- Viper prompt: low mana in combat without Aspect of the Viper up.
@@ -4123,7 +4173,7 @@ local function GetProcAlertPersistent()
                 if ok then manaMax = ns.SafeNumber(value) end
             end
             if mana ~= nil and manaMax ~= nil and manaMax > 0 and (mana / manaMax) < 0.3 then
-                return { spellName = "Aspect of the Viper", tint = { 1.0, 0.65, 0.2, 0.9 } }
+                return MakePersistentAlert(nil, "Aspect of the Viper", PROC_TINT_AMBER)
             end
         end
     end
@@ -5836,7 +5886,10 @@ local function SetupWarrior()
     local WARRIOR_TRACKED_SPELLS = {
         -- v0.4.0: Battle Shout moved to the Class Utility row
         -- (ns.CLASS_UTILITY_SPELLS) — it is a 120-300s upkeep buff, not a proc.
-        { spellId = 7384, name = "Overpower",    label = "OP", kind = "buff" },
+        { spellId = 7384, name = "Overpower",    label = "OP", kind = "buff",
+          altSpellIds = { [7887] = true, [11584] = true, [11585] = true } },
+        { spellId = 6572, name = "Revenge",      label = "Rev", kind = "buff",
+          altSpellIds = { [6574] = true, [7379] = true, [11600] = true, [11601] = true, [25288] = true, [30357] = true } },
         { spellId = 2565, name = "Shield Block", label = "SB", kind = "buff" },
         {
             spellId = 12319,
@@ -5906,9 +5959,9 @@ local function SetupWarrior()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
         end
         -- Classic dodge-proc timer for Overpower (no self aura on Classic/TBC):
         -- feeds the Warrior Buff/Proc aura row instead of a separate badge.
@@ -5916,6 +5969,11 @@ local function SetupWarrior()
             local rem = ns.warriorOverpowerProcUntil - GetCurrentTime()
             if rem > 0 then
                 return rem, 5, 0
+            end
+        end
+        if (info.spellId == 7384 or info.spellId == 6572) and ns.IsReactiveProcActive then
+            if ns.IsReactiveProcActive(info) then
+                return 99999, 99999, 0
             end
         end
         return nil, nil, nil
@@ -7064,9 +7122,9 @@ local function SetupEnhShaman()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
         end
         return nil, nil, nil
     end
@@ -8184,9 +8242,9 @@ local function SetupDruid()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
         end
         return nil, nil, nil
     end
@@ -9390,9 +9448,14 @@ local function SetupHunter()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
+        end
+        if (info.spellId == 19306 or info.spellId == 1495) and ns.IsReactiveProcActive then
+            if ns.IsReactiveProcActive(info) then
+                return 99999, 99999, 0
+            end
         end
         return nil, nil, nil
     end
@@ -12905,9 +12968,14 @@ local function SetupRogue()
             if cdDuration <= 2.5 then
                 return nil, nil, nil
             end
-            local remaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
-            if remaining <= 0 then return nil, nil, nil end
-            return remaining, cdDuration, 0
+            local cdRemaining = math.max((startTime + cdDuration) - GetCurrentTime(), 0)
+            if cdRemaining <= 0 then return nil, nil, nil end
+            return cdRemaining, cdDuration, 0
+        end
+        if info.spellId == 14251 and ns.IsReactiveProcActive then
+            if ns.IsReactiveProcActive(info) then
+                return 99999, 99999, 0
+            end
         end
         return nil, nil, nil
     end

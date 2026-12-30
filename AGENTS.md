@@ -14,7 +14,7 @@ Verify APIs per-client (`wow-ui-source`: `classic_era`,
 ## Commands
 
 ```bash
-lua5.1 run_tests.lua      # headless suite (347 tests); system lua is 5.5 — use lua5.1
+lua5.1 run_tests.lua      # headless suite (350 tests); system lua is 5.5 — use lua5.1
 ```
 
 - Analyzers: `wowlua_ls` (`luacheck` is retired) and `lua-language-server` (`luals`), both run **in-place** at the repo root (never copy files outside the repo to lint, and never disable diagnostics in `.luarc.json` or `.wowluarc.json`):

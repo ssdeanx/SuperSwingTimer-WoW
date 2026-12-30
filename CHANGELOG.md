@@ -4,7 +4,32 @@
 > Sections: **Added** / **Changed** / **Fixed** / **Removed** / **Performance** / **Security** / **Docs** / **Internal** / **Notes**
 > DB schema migrations are listed under **Notes** per version.
 
-# i
+## v0.4.8 - 2026-12-30
+
+### Added
+
+- **Secret-Safe Reactive Proc Engine (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer.lua`, `SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_Forever.lua`).** Added `ns.REACTIVE_PROC_SPELLS`, `ns.activeSpellOverlays`, `ns.OnSpellActivationOverlayEvent`, `ns.IsSpellKnownSafe`, `ns.IsSpellUsableSafe`, `ns.IsSpellOverlayActiveSafe`, and `ns.IsReactiveProcActive` using `C_SpellActivationOverlay.IsSpellOverlayed` + `SPELL_ACTIVATION_OVERLAY_GLOW_SHOW`/`_HIDE` + `C_Spell.IsSpellUsable` / `IsUsableSpell` + `SPELL_UPDATE_USABLE`. On WoW Forever (`16001`), `ns.UpdateForeverReactiveProcs()` renders reactive procs inline on the **Buffs/Procs** row (`BOTTOMLEFT` anchored to `state.buffContainer` `BOTTOMRIGHT` via `ApplyContainerAnchors`) so **Hunter Counterattack & Mongoose Bite**, **Warrior Overpower / Revenge / Victory Rush**, and **Rogue Riposte** appear reliably in combat even while unit aura data is secret. On Classic/TBC/Titanforge, `GetHunterSpellRemaining`, `GetWarriorSpellRemaining`, `GetRogueSpellRemaining`, and `GetProcAlertTransient` also consume `ns.IsReactiveProcActive`.
+- **WoW Forever Orc Racial: Shatter Curse (`SuperSwingTimer_CooldownHUD.lua`).** Added `shatter_curse` (`spellID = 1299026`, `fallbackIcon = 136082`) to `SHARED_RACIAL_CATALOG` for Forever Orcs.
+- **Dashboard HUD Client-Flavor & Race Filtering (`SuperSwingTimer_CooldownHUD.lua`).** Tagged `SHARED_RACIAL_CATALOG` with `races` (`UnitRace("player")` file token) and `CLASS_COOLDOWN_CATALOG` with explicit flavor flags (`foreverOnly`, `excludeForever`, `sodOnly`, `tbcPlus`, `wotlkPlus`, `wotlkOrSoD`, `requireKnown`), plus a live Forever `C_Spell.DoesSpellExist` check in `IsEntryAllowedForClient` so abilities from other expansions/races no longer appear in the wrong client's Dashboard HUD.
+
+### Fixed
+
+- **Dashboard HUD Missing Icons & Stale Refresh (`SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_Config.lua`).** `ns.GetCooldownHUDCatalogForClass()` now preserves `spellIDs` and `fallbackIcon`, selects the highest-rank existing texture for unlearned `previewSpellId` (instead of freezing on TBC/Retail IDs like `27065` / `185358`), and `ResolveDashboardSlotIcon()` checks `knownSpellId` first with `fallbackIcon` support. `AddCatalogSpellRow`'s `spellRow.refresh` now updates `itemRef` from a `0.05s`-cached live catalog map before re-resolving icons (eliminating both stale `ADDON_LOADED` grey swatches and the $O(N^2)$ refresh loop), and shortens `[Not Learned Yet]` to `[Unlearned]` to prevent card text truncation.
+- **Cooldown HUD Mana & Range Tinting (`SuperSwingTimer_CooldownHUD.lua`).** Replaced the non-existent `_G.IsSpellUsable` probe in `ApplyButtonResourceTints()` with `ns.IsSpellUsableSafe(entry.spellID)` and fixed range checking to use `C_Spell.IsSpellInRange(spellID, "target")` (Forever boolean) with Classic fallback `IsSpellInRange(spellName, "target")` (`0` or `false`).
+
+### Performance & Code Quality
+
+- **Hot-Path Optimizations (`SuperSwingTimer_Constants.lua`, `SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_ClassMods.lua`).** Streamlined `ns.SafeNumber` on Forever numbers to avoid redundant `ShouldCheckSecrets()`/`IsSecretValue()`/`ToPlainNumber()` pcalls; replaced `LayoutPollFingerprint` string/table/sort allocations with zero-allocation `ShallowTablesEqual` / `CopyShallowTable`; reused pre-allocated alert tables in `GetProcAlertTransient()` / `GetProcAlertPersistent()`.
+- **Static Analysis Cleanups (`SuperSwingTimer_ClassMods.lua`, `SuperSwingTimer_CooldownHUD.lua`, `SuperSwingTimer_Config.lua`, `SuperSwingTimer_Constants.lua`).** Cleared 53 `wowlua_ls` hints (`shadowed-local`, `inject-field`, `unknown-field-type`) and 10 `Lua Diagnostics.` `cast-local-type` warnings in `UnitAuraForever` (`s1..s11` locals).
+
+### Notes
+
+- **DB Schema (`v77`).** Unchanged from `v0.4.7` (`ns.DB_CURRENT_VERSION = 77`).
+- **Tests (`SuperSwingTimer_Tests.lua`).** Added `SST-V048` (`ForeverReactiveProcs_HunterWarriorRogue`, `ForeverOrcCatalog_ShatterCurseAndFlavorFiltering`, `CooldownHUD_ManaAndRangeTints`); headless suite **350/350** passing.
+
+## v0.4.7 - 2026-12-27
+
+### Fixed
 
 - **Spark Sync & Combat-End Stuck Spark (`SuperSwingTimer_UI.lua`).** Rewrote `UpdateSparkPosition(bar, explicitFraction)` to compute position directly from `explicitFraction` (falling back to `GetBarProgressFraction(bar)` only when `nil`) instead of querying 1-frame-lagged `fill:GetRight() - sparkAnchor:GetLeft()` frame geometry. Removed the rightward `(sparkWidth - 1) * 0.25` bias, initialized `sparkTexture` hidden in `CreateBar()`, and explicitly hid both `sparkTexture` and `swingFlashTexture` in `ResetBarDisplay(bar)` so sparks never remain stuck on screen when combat ends or progress is `0`.
 - **Hunter Cast Bar Own Coloring (`SuperSwingTimer_UI.lua`).** `ns.ResolveHunterCastBarColor` and `ApplyHunterCastBarColor` now always paint the cast bar's own configured `hunterCastBar` color (cached per-frame via `_lastCastColorR/G/B/A`), preventing the ranged bar's green/red safe-zone tint from bleeding onto the Hunter cast bar or Auto Shot bar.

@@ -142,7 +142,8 @@
             "ApplyRogueEnergyTickColor",
             "ROGUE_ENERGY_TICK_BAR_WIDTH",
             "ApplyRogueCueColor",
-            "os"
+            "os",
+            "io"
     ]
   }
 }

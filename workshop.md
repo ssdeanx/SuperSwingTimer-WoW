@@ -48,8 +48,8 @@ repo, so workshop files are never addon code:
 - Never reference `desks/`, `bench/`, `types/`, `workshop.md`, `CAIRN.md`, or
   `hands-up.md` from any `.toc` load list.
 - Exclude all of them from release zips.
-- Gates (verified 2026-12-27, v0.4.7): `lua5.1 run_tests.lua` →
-  **347/347**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
+- Gates (verified 2026-12-30, v0.4.8): `lua5.1 run_tests.lua` →
+  **350/350**; in-place `wowlua_ls check .` → **0 errors**, 8 baseline
   `unused-function` warnings (non-signals, see below), type coverage
   **99.7%** (hints 778 hidden; `missing-*-annotation` at 0); in-place
   `lua-language-server --check . --checklevel=Warning` → **0 errors, 0
@@ -176,8 +176,16 @@ repo, so workshop files are never addon code:
 - **v0.4.4 is the last committed release** at HEAD `e670ce4` (2026-12-21,
   "feat: v0.4.4 class/hud fixes"). DB schema `75`; version surfaces
   aligned across TOC, Constants fallback, harness mock, and test assertion.
-- **v0.4.7 is uncommitted on top of it** (2026-12-27; includes v0.4.5,
-  v0.4.6 migration split, and v0.4.7): spark sync & combat-end hide, Hunter
+- **v0.4.8** (2026-12-30, `feat-v0-4-4-class-hud-fixes`): secret-safe
+  Reactive Proc Engine (inline on Forever Buffs/Procs row for Hunter
+  Counterattack/Mongoose Bite, Warrior Overpower/Revenge/Victory Rush, Rogue
+  Riposte), Forever Orc racial Shatter Curse (`1299026`, icon `136082`),
+  Dashboard HUD race/flavor filtering & icon/refresh fixes, Cooldown HUD
+  mana/range tinting fix, `SafeNumber` / `ShallowTablesEqual` hot-path
+  optimizations, **350/350** tests (`SST-V048`), and dual-linter clean
+  (`wowlua_ls` 0 errors / 8 baseline `unused-function` / 99.7% coverage;
+  `lua-language-server` 0 problems). DB schema remains `v77`.
+- **v0.4.7** (2026-12-27; committed on `feat-v0-4-4-class-hud-fixes`): spark sync & combat-end hide, Hunter
   cast bar independent color, `0.85` darker bar background alpha, hit-only
   swing landing flash, 3-HUD organization (**Main HUD** rotation, 6-icon
   **Cooldown HUD** with 2–12 slider, movable **Class Utility HUD** on WoW

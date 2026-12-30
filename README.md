@@ -1,4 +1,4 @@
-<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.7</span>**</h1>
+<h1 style="text-align:center;">**Super Swing Timer <span style="color:#0cf">v0.4.8</span>**</h1>
 
 ---
 
@@ -17,6 +17,12 @@
 <p style="text-align:center;">**<span style="color:#2ecc71">20,000+ downloads</span>** — thank you to everyone using the addon and reporting feedback! If you have any issues, please report them in the discord channel.</p>
 
 ---
+
+<h2 style="text-align:center;">What's New in v0.4.8</h2>
+
+* **WoW Forever Reactive Procs (Inline on Buffs/Procs Row).** Counterattack &amp; Mongoose Bite (Hunter), Overpower &amp; Revenge (Warrior), and Riposte (Rogue) now reliably appear inline on your Buffs/Procs row across clients using secret-safe `C_SpellActivationOverlay` and `C_Spell.IsSpellUsable` / `IsUsableSpell` checks; **Victory Rush** is also tracked on WoW Forever's inline reactive strip and proc alerts.
+* **Cleaner Class &amp; Race Filtering + Fixed Dashboard Icons.** Added WoW Forever Orc racial **Shatter Curse** (`1299026`), filtered racials by your character's race and abilities by client flavor (removing TBC/WotLK/SoD spells that don't exist in Forever), and fixed missing/stale grey-box icons in the `/sst` Dashboard HUD.
+* **Working Cooldown HUD Mana &amp; Range Tinting + Performance.** Fixed out-of-mana (blue) and out-of-range (red) icon tinting across all clients, streamlined Forever secret-number checks, and eliminated periodic HUD layout polling allocations (**350/350** tests passing).
 
 <h2 style="text-align:center;">What's New in v0.4.7</h2>
 
@@ -225,7 +231,7 @@ Type `/sst` in chat to open the settings window. Bars stay hidden out of combat 
 
 ```text
 +------------------------------------------------------------------------------+
-| Super Swing Timer v0.4.7          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
+| Super Swing Timer v0.4.8          [ Unlock Bars ]  [ Preview 20s ]     [ X ] |
 +--------------------+---------------------------------------------------------+
 | [Search settings]  |                                                         |
 | > Overview & Bars  |  Global Scale, Bar Visibility, Minimal & Lock Toggles   |
@@ -267,6 +273,11 @@ Diagnostics load first in the addon load order so `/sst diag` (or `/stt diag`) r
 ---
 
 ## Recent Releases
+
+### <span style="color:#0cf">v0.4.8</span> (2026-12-30)
+
+* **WoW Forever Reactive Procs &amp; Shatter Curse.** Added a secret-safe Reactive Proc Engine (`C_SpellActivationOverlay` + `C_Spell.IsSpellUsable` / `IsUsableSpell`) rendering Counterattack, Mongoose Bite, Overpower, Revenge, and Riposte inline on the Buffs/Procs row across clients (plus Victory Rush on WoW Forever's inline reactive strip and proc alerts); added Forever Orc racial **Shatter Curse** (`1299026`, icon `136082`).
+* **Dashboard HUD Filtering, Icons &amp; Tinting.** Filtered `SHARED_RACIAL_CATALOG` by player race and `CLASS_COOLDOWN_CATALOG` by client flavor (`DoesSpellExist` safety net on Forever), fixed missing/stale Dashboard HUD spell icons and $O(N^2)$ refresh, fixed Cooldown HUD mana/range tinting across all clients, and verified **350/350** tests with zero analyzer errors.
 
 ### <span style="color:#0cf">v0.4.7</span> (2026-12-27)
 
